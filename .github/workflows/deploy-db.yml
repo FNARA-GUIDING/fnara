@@ -48,4 +48,4 @@ jobs:
         run: supabase db push --remote --dry-run
       - name: Apply migrations
         if: steps.secrets.outputs.ready == 'true'
-        run: supabase db push --remote
+        run: supabase db push --remote --yes
