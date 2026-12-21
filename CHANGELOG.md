@@ -5,6 +5,8 @@ The Release workflow folds Unreleased into a dated version entry.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Added
 - Dashboard: email and password sign in, sign up, auth guards and an empty `/dash` page.
 
