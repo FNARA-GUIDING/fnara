@@ -11,6 +11,7 @@ Fnara monorepo: pnpm workspaces + Turborepo. See `.ai/plan.md` for decisions and
 - Do not upgrade PrimeNG past 21 (v22 needs a commercial licence) or TypeScript past 6 (Angular 21).
 - Never commit `.env` files. Dev Supabase keys in `docker/dev` are demo values only.
 - No business logic in the scaffold.
+- Angular components keep the template in a separate `.html` file (`templateUrl`), next to the `.ts`. No inline `template:`.
 
 ## Verify
 `pnpm verify` (boundaries, lint, typecheck, test, build, size)
