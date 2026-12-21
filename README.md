@@ -67,7 +67,7 @@ The local demo keys are in `docker/dev/dev.env`. They work only against the loca
 | | Local | Staging | Production |
 |---|---|---|---|
 | Dashboard | http://localhost:4200 | https://fnara.aymkh.tn, and a preview for every PR (`pr-<number>--fnara.netlify.app`) | Published by the manual Release workflow |
-| Supabase | Docker stack (`pnpm dev:db`) | Staging cloud project | Not decided yet |
+| Supabase | Docker stack (`pnpm dev:db`) | Staging cloud project (migrations applied when `main` changes them) | Production cloud project (migrations applied by the Release workflow) |
 | How the dashboard gets its Supabase URL and key | `apps/dashboard/src/environments/environment.ts` (local demo values, committed) | Build-time, from the `staging` GitHub environment | Build-time, from the `production` GitHub environment |
 
 The dashboard has no runtime config: the Supabase URL and public key are compiled in by `pnpm turbo run build:deploy --filter=@fnara/dashboard`,
@@ -107,7 +107,7 @@ Rules most likely to catch you out (full list in [`AGENTS.md`](AGENTS.md)):
 | **CI** | Every PR, and every push to `main` | Boundaries, lint, typecheck, test, build (changed packages only), SDK size |
 | **Deploy dashboard** | PRs that touch `apps/dashboard`, `packages/` or the lockfile | Builds a preview on Netlify against **staging** Supabase and comments the URL on the PR. Never touches production |
 | **Deploy database** | Push to `main` that changes `supabase/migrations/**`, or run manually | Applies the migrations to the staging Supabase project |
-| **Release** | Manual only (Actions tab, on `main`) | Picks patch, minor or major, folds `CHANGELOG.md`, verifies, builds with the production config, publishes the dashboard to Netlify, tags and creates a GitHub Release |
+| **Release** | Manual only (Actions tab, on `main`) | Picks patch, minor or major, folds `CHANGELOG.md`, verifies, applies the migrations to the **production** Supabase project, builds with the production config, publishes the dashboard to Netlify, tags and creates a GitHub Release. A dry run only lists the migrations that would be applied |
 
 Merging to `main` does **not** publish the dashboard. Only the Release workflow does.
 
@@ -115,7 +115,7 @@ GitHub setup (maintainers):
 
 - Repository secrets: `NETLIFY_AUTH_TOKEN`, `NETLIFY_SITE_ID`.
 - `staging` environment: secrets `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_ID`, and **variables** `SUPABASE_URL`, `SUPABASE_ANON_KEY`.
-- `production` environment: **variables** `SUPABASE_URL`, `SUPABASE_ANON_KEY`.
+- `production` environment: **variables** `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and secrets `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_ID`. The Release fails, even as a dry run, if any of them is missing.
 - The URL and public (anon or publishable) key are public by design, so they are variables, not secrets. Never use the service-role key for them.
 - In the staging Supabase project, Authentication, URL configuration must list the app addresses (`https://fnara.aymkh.tn/**`, `https://pr-*--fnara.netlify.app/**`), or email confirmation links are rejected.
 

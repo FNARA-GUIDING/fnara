@@ -9,7 +9,7 @@
 ## Changelog and releases
 - Every PR that changes behaviour adds a bullet under `## [Unreleased]` in `CHANGELOG.md` (Added, Changed, Fixed...).
 - Releases are manual: Actions tab, **Release**, **Run workflow** on `main`, pick `patch`, `minor` or `major`.
-  It folds Unreleased into a dated entry, bumps the root version, runs `pnpm verify`, publishes the dashboard to Netlify,
-  then commits, tags `vX.Y.Z` and creates a GitHub Release. Tick **Dry run** first to see the notes without publishing.
+  It folds Unreleased into a dated entry, bumps the root version, runs `pnpm verify`, applies the new migrations to the production Supabase project, publishes the dashboard to Netlify,
+  then commits, tags `vX.Y.Z` and creates a GitHub Release. Tick **Dry run** first to see the notes and the pending migrations without publishing or changing anything.
 - Merging to `main` does not publish anything. Only PR previews and the Release workflow deploy the dashboard.
 - Preview locally: `pnpm release --bump minor --dry-run`.
