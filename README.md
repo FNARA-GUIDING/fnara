@@ -26,6 +26,20 @@ pnpm dev:db:reset    # wipe volumes and start again
 - Studio: http://127.0.0.1:54323. Postgres: 54322.
 - Demo keys: `docker/dev/dev.env`. Alternative: `npx supabase start` (same ports, run only one).
 
+## CI and deployments
+
+| Workflow | When it runs | What it does |
+|---|---|---|
+| **CI** | Every PR, and every push to `main` | `pnpm verify` equivalent: boundaries, lint, typecheck, test, build (changed packages only), SDK size |
+| **Deploy dashboard** | PRs that touch `apps/dashboard`, `packages/` or the lockfile | Builds a preview on Netlify and comments the URL on the PR. Never touches production |
+| **Deploy database** | Push to `main` that changes `supabase/migrations/**`, or run manually | Applies the migrations to the staging Supabase project |
+| **Release** | Manual only (Actions tab, on `main`) | Picks patch/minor/major, folds `CHANGELOG.md`, verifies, publishes the dashboard to Netlify, tags and creates a GitHub Release |
+
+Merging to `main` does **not** publish the dashboard. Only the Release workflow does.
+Add a line under `## [Unreleased]` in `CHANGELOG.md` for user-visible changes. See `CONTRIBUTING.md` for the PR and release steps.
+
+Required GitHub secrets: `NETLIFY_AUTH_TOKEN`, `NETLIFY_SITE_ID`, and in the `staging` environment `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_ID`.
+
 ## Layout
 
 - `apps/` dashboard, api, sdk, studio.   
