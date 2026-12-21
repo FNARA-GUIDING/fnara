@@ -12,6 +12,7 @@ Fnara monorepo: pnpm workspaces + Turborepo. See `.ai/plan.md` for decisions and
 - Never commit `.env` files. Dev Supabase keys in `docker/dev` are demo values only.
 - No business logic in the scaffold.
 - Angular components keep the template in a separate `.html` file (`templateUrl`), next to the `.ts`. No inline `template:`.
+- No catch-all `types.ts`. Keep a type next to the code that uses it (`<feature>.types.ts` once a feature has several). Types shared by the dashboard and API go in `@fnara/contracts`.
 
 ## Verify
 `pnpm verify` (boundaries, lint, typecheck, test, build, size)

@@ -36,7 +36,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo run build:deploy --filter=@fnara/dashboard
-      - run: npm install --global netlify-cli@27
+      # Pinned: netlify-cli@27 currently fails to install (@netlify/build 37.11.4 needs @netlify/edge-bundler 16.2.2, not on npm). Revisit when fixed.
+      - run: npm install --global netlify-cli@26.2.0
 
       # Deploy from an empty folder: inside the repo the CLI detects the pnpm workspace and refuses to pick a project.
       - name: Prepare site folder
