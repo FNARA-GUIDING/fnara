@@ -48,10 +48,10 @@ fnara/
 │  ├─ docker-compose.dev.yml    local Supabase for developers
 │  └─ dev/                      gateway config, roles.sql, migration script, env defaults
 ├─ supabase/                config.toml, seed.sql, migrations/
-├─ scripts/                 check-boundaries.mjs, check-size.mjs
+├─ scripts/                 check-boundaries.mjs, check-size.mjs, release.mjs
 ├─ docs/env.md
 ├─ turbo.json, pnpm-workspace.yaml, package.json, eslint.config.mjs
-├─ .env.example, .nvmrc, .dockerignore
+├─ CHANGELOG.md, .env.example, .nvmrc, .dockerignore
 └─ AGENTS.md, CONTRIBUTING.md, README.md
 ```
 
@@ -118,8 +118,8 @@ instance that the operator supplies. It contains no dev keys.
   `TURBO_TOKEN` and `TURBO_TEAM`, with no code change.
 - `ci.yml`: boundary check, then lint, typecheck, test and build for affected packages,
   then size check.
-- `release.yml`: builds artifacts on `v*` tags. Publishing is a placeholder.
-- `deploy-dashboard.yml`: PR previews and production dashboard deploys to Netlify.
+- `release.yml`: manual. Picks patch/minor/major, folds `CHANGELOG.md` (`scripts/release.mjs`), runs `pnpm verify`, publishes the dashboard to Netlify, then commits, tags and creates a GitHub Release.
+- `deploy-dashboard.yml`: PR previews on Netlify. Merging to `main` does not publish.
 - `deploy-db.yml`: applies `supabase/migrations` to the staging Supabase project on pushes to `main`.
 
 ## Implementation order
@@ -152,4 +152,4 @@ GitHub Actions and Netlify can only be verified after a push.
 - GitHub Environments `staging` and `production`, and their secrets (`deploy-db.yml` needs `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_ID` in `staging`).
 - Netlify site (created empty, no git link) deployed from `deploy-dashboard.yml`; secrets `NETLIFY_AUTH_TOKEN` and `NETLIFY_SITE_ID`. Netlify free blocks private org repos, so its git integration is not used.
 - Staging API allows Netlify preview origins.
-- Release publishing target.
+- First real release run: do a dry run, then a real one. Release pushes to `main` directly, so it breaks if main gets protected to PR-only.

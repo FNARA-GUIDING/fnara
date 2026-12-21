@@ -1,17 +1,14 @@
 # Builds the dashboard in Actions and uploads the result to Netlify with the CLI.
-# Pull requests get a preview URL, pushes to main update production.
+# Pull requests get a preview URL. Production is published by the manual Release workflow.
 # Needs repository secrets NETLIFY_AUTH_TOKEN and NETLIFY_SITE_ID. Without them the deploy step is skipped.
 name: Deploy dashboard
 
 on:
   pull_request:
     paths: [apps/dashboard/**, packages/**, pnpm-lock.yaml, .github/workflows/deploy-dashboard.yml]
-  push:
-    branches: [main]
-    paths: [apps/dashboard/**, packages/**, pnpm-lock.yaml, .github/workflows/deploy-dashboard.yml]
 
 concurrency:
-  group: deploy-dashboard-${{ github.event.pull_request.number || 'main' }}
+  group: deploy-dashboard-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions:
@@ -22,7 +19,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     # Secrets are not available to PRs from forks.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.repo.full_name == github.repository
     env:
       NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
       NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
@@ -44,7 +41,7 @@ jobs:
       - name: Deploy preview
         id: preview
         working-directory: ${{ runner.temp }}/site
-        if: github.event_name == 'pull_request' && env.NETLIFY_AUTH_TOKEN != ''
+        if: env.NETLIFY_AUTH_TOKEN != ''
         run: |
           netlify deploy --no-build --dir=. \
             --alias="pr-${{ github.event.pull_request.number }}" \
@@ -65,10 +62,3 @@ jobs:
             const existing = comments.find((c) => c.body?.includes(marker));
             if (existing) await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
             else await github.rest.issues.createComment({ owner, repo, issue_number, body });
-
-      - name: Deploy production
-        working-directory: ${{ runner.temp }}/site
-        if: github.event_name == 'push' && env.NETLIFY_AUTH_TOKEN != ''
-        run: |
-          netlify deploy --no-build --prod --dir=. \
-            --message="main ${{ github.sha }}"

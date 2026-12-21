@@ -17,3 +17,7 @@ Fnara monorepo: pnpm workspaces + Turborepo. See `.ai/plan.md` for decisions and
 
 ## Git
 - Never commit, push or open PRs unless the user explicitly asks in that message. Leave changes in the working tree.
+
+## Releases
+- Add a line under `## [Unreleased]` in `CHANGELOG.md` for user-visible changes. Never edit released sections.
+- Releases are cut only by the manual Release workflow (`scripts/release.mjs`). Do not bump the version, tag or deploy by hand.

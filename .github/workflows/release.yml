@@ -1,28 +1,84 @@
+# Manual release: bump the version, fold CHANGELOG.md, verify, publish the dashboard to Netlify,
+# then commit, tag and create a GitHub Release. Run it from the Actions tab on main.
+# Needs secrets NETLIFY_AUTH_TOKEN and NETLIFY_SITE_ID.
 name: Release
+
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      dry_run:
+        description: Dry run (verify and show the release notes, but change and publish nothing)
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
 
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    env:
+      NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+      NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm turbo run build
-      - run: pnpm check:size
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-${{ github.ref_name }}
-          path: |
-            apps/sdk/dist
-            apps/studio/dist
-            apps/dashboard/dist
-            apps/api/dist
-      # Placeholder: publishing target (npm, CDN, registry) is not decided yet.
-      - run: echo "Publish step not configured"
+
+      - name: Bump version and fold changelog
+        id: version
+        run: node scripts/release.mjs --bump "${{ inputs.bump }}" --notes-file "$RUNNER_TEMP/notes.md" ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      # Everything must pass before anything is published.
+      - run: pnpm verify
+
+      - name: Stop here on dry run
+        if: inputs.dry_run
+        run: echo "Dry run finished. Nothing was committed, tagged or published."
+
+      - name: Check Netlify secrets
+        if: '!inputs.dry_run'
+        run: |
+          if [ -z "$NETLIFY_AUTH_TOKEN" ] || [ -z "$NETLIFY_SITE_ID" ]; then
+            echo "::error::NETLIFY_AUTH_TOKEN and NETLIFY_SITE_ID must be set"; exit 1
+          fi
+
+      # Publish first: if this fails nothing is committed or tagged, so the release can simply be re-run.
+      # Deploy from an empty folder: inside the repo the CLI detects the pnpm workspace and refuses to pick a project.
+      - name: Publish to Netlify
+        if: '!inputs.dry_run'
+        run: |
+          npm install --global netlify-cli@27
+          cp -r apps/dashboard/dist/dashboard/browser "$RUNNER_TEMP/site"
+          cd "$RUNNER_TEMP/site"
+          netlify deploy --no-build --prod --dir=. --message="v${{ steps.version.outputs.version }}"
+
+      - name: Commit, tag and push
+        if: '!inputs.dry_run'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json CHANGELOG.md
+          git commit -m "chore(release): v${{ steps.version.outputs.version }}"
+          git tag -a "v${{ steps.version.outputs.version }}" -m "v${{ steps.version.outputs.version }}"
+          git push origin HEAD:main "v${{ steps.version.outputs.version }}"
+
+      - name: Create GitHub Release
+        if: '!inputs.dry_run'
+        run: gh release create "v${{ steps.version.outputs.version }}" --title "v${{ steps.version.outputs.version }}" --notes-file "$RUNNER_TEMP/notes.md"
