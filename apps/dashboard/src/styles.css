@@ -1,2 +1,16 @@
+@layer theme, base, primeng, components, utilities;
+
 @import 'tailwindcss';
 @import 'tailwindcss-primeui';
+
+/* Light only: `dark:` utilities apply only under .app-dark, which is never set. */
+@custom-variant dark (&:where(.app-dark, .app-dark *));
+
+html {
+  color-scheme: light;
+}
+
+body {
+  background: var(--p-surface-0);
+  color: var(--p-surface-900);
+}

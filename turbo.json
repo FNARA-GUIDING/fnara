@@ -3,6 +3,7 @@
   "globalDependencies": ["eslint.config.mjs", "pnpm-lock.yaml"],
   "tasks": {
     "build": { "dependsOn": ["^build"], "outputs": ["dist/**", ".angular/**"] },
+    "build:deploy": { "dependsOn": ["^build"], "env": ["SUPABASE_URL", "SUPABASE_ANON_KEY"], "outputs": ["dist/**", ".angular/**"] },
     "lint": { "dependsOn": ["^build"] },
     "typecheck": { "dependsOn": ["^build"] },
     "test": { "dependsOn": ["^build"], "outputs": ["coverage/**"] },

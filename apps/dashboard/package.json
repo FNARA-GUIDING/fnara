@@ -8,34 +8,36 @@
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "lint": "eslint src",
     "test": "ng test",
-    "dev": "ng serve"
+    "dev": "ng serve",
+    "build:deploy": "node ../../scripts/write-dashboard-env.mjs && ng build --configuration deploy"
   },
   "private": true,
   "dependencies": {
+    "@angular/cdk": "^21.2.0",
     "@angular/common": "^21.2.0",
     "@angular/compiler": "^21.2.0",
     "@angular/core": "^21.2.0",
     "@angular/forms": "^21.2.0",
     "@angular/platform-browser": "^21.2.0",
     "@angular/router": "^21.2.0",
-    "rxjs": "~7.8.0",
-    "tslib": "^2.3.0",
     "@fnara/contracts": "workspace:*",
-    "primeng": "^21.1.9",
     "@primeuix/themes": "^3.1.1",
-    "@angular/cdk": "^21.2.0"
+    "@supabase/supabase-js": "^2.120.1",
+    "primeng": "^21.1.9",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.3.0"
   },
   "devDependencies": {
     "@angular/build": "^21.2.34",
     "@angular/cli": "^21.2.34",
     "@angular/compiler-cli": "^21.2.0",
-    "jsdom": "^28.0.0",
-    "typescript": "~6.0.3",
-    "vitest": "^4.0.8",
-    "tailwindcss": "^4.3.5",
+    "@fnara/tsconfig": "workspace:*",
     "@tailwindcss/postcss": "^4.3.5",
+    "jsdom": "^28.0.0",
     "postcss": "^8.5.0",
+    "tailwindcss": "^4.3.5",
     "tailwindcss-primeui": "^0.6.1",
-    "@fnara/tsconfig": "workspace:*"
+    "typescript": "~6.0.3",
+    "vitest": "^4.0.8"
   }
 }

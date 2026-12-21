@@ -1,0 +1,48 @@
+<div class="mx-auto mt-24 max-w-sm">
+  <p-card header="Create your account">
+    @if (confirmationSent()) {
+      <p-message severity="success" text="Check your email to confirm your account, then sign in." />
+      <p class="mt-4 text-sm"><a routerLink="/signin" class="underline">Back to sign in</a></p>
+    } @else {
+      <form [formGroup]="form" (ngSubmit)="submit()" class="flex flex-col gap-4">
+        <div class="flex flex-col gap-1">
+          <label for="email">Email</label>
+          <input pInputText id="email" type="email" formControlName="email" autocomplete="email" />
+        </div>
+        <div class="flex flex-col gap-1">
+          <label for="password">Password</label>
+          <p-password
+            inputId="password"
+            formControlName="password"
+            [feedback]="false"
+            [toggleMask]="true"
+            autocomplete="new-password"
+            styleClass="w-full"
+            inputStyleClass="w-full"
+          />
+          <small>At least {{ minLength }} characters.</small>
+        </div>
+        <div class="flex flex-col gap-1">
+          <label for="confirm">Confirm password</label>
+          <p-password
+            inputId="confirm"
+            formControlName="confirm"
+            [feedback]="false"
+            [toggleMask]="true"
+            autocomplete="new-password"
+            styleClass="w-full"
+            inputStyleClass="w-full"
+          />
+          @if (form.hasError('mismatch') && form.controls.confirm.dirty) {
+            <small class="text-red-600">Passwords do not match.</small>
+          }
+        </div>
+        @if (error()) {
+          <p-message severity="error" [text]="error()!" />
+        }
+        <p-button type="submit" label="Sign up" [loading]="loading()" [disabled]="form.invalid" styleClass="w-full" />
+        <p class="text-sm">Have an account? <a routerLink="/signin" [queryParamsHandling]="'preserve'" class="underline">Sign in</a></p>
+      </form>
+    }
+  </p-card>
+</div>
