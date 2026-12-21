@@ -15,6 +15,14 @@ pnpm check:boundaries    # import rules for sdk/studio
 pnpm check:size          # SDK size budget
 ```
 
+## Run locally
+
+```sh
+pnpm dev:db   # once per session (Docker Desktop must be running): Supabase on http://127.0.0.1:54321
+pnpm dev      # dashboard on http://localhost:4200 and API on http://localhost:3000, with reload
+```
+The dashboard and API start without the database, but anything that talks to Supabase needs `pnpm dev:db` first.
+
 ## Local Supabase
 
 ```sh

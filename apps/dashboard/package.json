@@ -7,7 +7,8 @@
     "build": "ng build",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "lint": "eslint src",
-    "test": "ng test"
+    "test": "ng test",
+    "dev": "ng serve"
   },
   "private": true,
   "dependencies": {

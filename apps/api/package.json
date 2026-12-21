@@ -10,7 +10,8 @@
     "start:prod": "node dist/main",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint src",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dev": "nest start --watch"
   },
   "dependencies": {
     "@fnara/contracts": "workspace:*",
