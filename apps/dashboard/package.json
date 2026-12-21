@@ -8,7 +8,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "lint": "eslint src",
     "test": "ng test",
-    "dev": "ng serve"
+    "dev": "ng serve",
+    "build:deploy": "node ../../scripts/write-dashboard-env.mjs && ng build --configuration deploy"
   },
   "private": true,
   "dependencies": {

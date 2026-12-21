@@ -1,0 +1,26 @@
+<div class="mx-auto mt-24 max-w-sm">
+  <p-card header="Sign in">
+    <form [formGroup]="form" (ngSubmit)="submit()" class="flex flex-col gap-4">
+      <div class="flex flex-col gap-1">
+        <label for="email">Email</label>
+        <input pInputText id="email" type="email" formControlName="email" autocomplete="email" />
+      </div>
+      <div class="flex flex-col gap-1">
+        <label for="password">Password</label>
+        <p-password
+          inputId="password"
+          formControlName="password"
+          [feedback]="false"
+          [toggleMask]="true"
+          autocomplete="current-password"
+          inputStyleClass="w-full"
+        />
+      </div>
+      @if (error()) {
+        <p-message severity="error" [text]="error()!" />
+      }
+      <p-button type="submit" label="Sign in" [loading]="loading()" [disabled]="form.invalid" styleClass="w-full" />
+      <p class="text-sm">No account? <a routerLink="/signup" [queryParamsHandling]="'preserve'" class="underline">Sign up</a></p>
+    </form>
+  </p-card>
+</div>
