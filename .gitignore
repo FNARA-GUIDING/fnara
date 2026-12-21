@@ -155,3 +155,12 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Fnara
+node_modules
+dist
+.angular
+.turbo
+.env
+.env.*
+!.env.example

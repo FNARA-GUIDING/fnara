@@ -1,0 +1,5 @@
+{
+  "extends": "@fnara/tsconfig/sdk.json",
+  "compilerOptions": { "module": "NodeNext", "moduleResolution": "NodeNext", "types": [] },
+  "include": ["src"]
+}

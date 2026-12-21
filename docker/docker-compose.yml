@@ -1,0 +1,25 @@
+# Single-tenant Enterprise template.
+# Runs the API and dashboard only. The operator supplies a Postgres or Supabase instance
+# and sets the variables below in their own environment file. No dev keys are included.
+name: fnara
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: docker/api.Dockerfile
+    environment:
+      API_PORT: "3000"
+      API_CORS_ORIGINS: ${API_CORS_ORIGINS:?set the dashboard origin}
+      SUPABASE_URL: ${SUPABASE_URL:?set the Supabase URL}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?set the service role key}
+    ports: ["3000:3000"]
+    restart: unless-stopped
+
+  dashboard:
+    build:
+      context: ..
+      dockerfile: docker/dashboard.Dockerfile
+    depends_on: [api]
+    ports: ["8080:80"]
+    restart: unless-stopped
