@@ -108,7 +108,8 @@ jobs:
       - name: Publish to Netlify
         if: '!inputs.dry_run'
         run: |
-          npm install --global netlify-cli@27
+          # Pinned like the preview workflow: netlify-cli@27 currently fails to install (missing @netlify/edge-bundler 16.2.2 on npm).
+          npm install --global netlify-cli@26.2.0
           cp -r apps/dashboard/dist/dashboard/browser "$RUNNER_TEMP/site"
           cd "$RUNNER_TEMP/site"
           netlify deploy --no-build --prod --dir=. --message="v${{ steps.version.outputs.version }}"
