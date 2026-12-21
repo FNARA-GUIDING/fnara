@@ -1,6 +1,6 @@
 # Manual release: bump the version, fold CHANGELOG.md, verify, publish the dashboard to Netlify,
 # then commit, tag and create a GitHub Release. Run it from the Actions tab on main.
-# Needs secrets NETLIFY_AUTH_TOKEN and NETLIFY_SITE_ID.
+# Needs secrets NETLIFY_AUTH_TOKEN and NETLIFY_SITE_ID, and variables SUPABASE_URL and SUPABASE_ANON_KEY in the `production` GitHub environment.
 name: Release
 
 on:
@@ -27,7 +27,10 @@ jobs:
   release:
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main'
+    environment: production
     env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
       NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
       NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
       GH_TOKEN: ${{ github.token }}
@@ -58,6 +61,11 @@ jobs:
           if [ -z "$NETLIFY_AUTH_TOKEN" ] || [ -z "$NETLIFY_SITE_ID" ]; then
             echo "::error::NETLIFY_AUTH_TOKEN and NETLIFY_SITE_ID must be set"; exit 1
           fi
+
+      # pnpm verify builds with the local dev config, so build the dashboard again with the production one.
+      - name: Build dashboard for production
+        if: '!inputs.dry_run'
+        run: pnpm turbo run build:deploy --filter=@fnara/dashboard
 
       # The release commit must sit on top of the current main, so stop if main moved while we were verifying.
       - name: Make sure main has not moved

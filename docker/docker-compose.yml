@@ -20,6 +20,9 @@ services:
     build:
       context: ..
       dockerfile: docker/dashboard.Dockerfile
+      args:
+        SUPABASE_URL: ${SUPABASE_URL:?set the Supabase URL}
+        SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?set the Supabase public (anon) key}
     depends_on: [api]
     ports: ["8080:80"]
     restart: unless-stopped

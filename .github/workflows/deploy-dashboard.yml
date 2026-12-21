@@ -1,6 +1,7 @@
 # Builds the dashboard in Actions and uploads the result to Netlify with the CLI.
 # Pull requests get a preview URL. Production is published by the manual Release workflow.
 # Needs repository secrets NETLIFY_AUTH_TOKEN and NETLIFY_SITE_ID. Without them the deploy step is skipped.
+# Previews point at staging: SUPABASE_URL and SUPABASE_ANON_KEY come from the `staging` GitHub environment variables.
 name: Deploy dashboard
 
 on:
@@ -20,7 +21,10 @@ jobs:
     runs-on: ubuntu-latest
     # Secrets are not available to PRs from forks.
     if: github.event.pull_request.head.repo.full_name == github.repository
+    environment: staging
     env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
       NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
       NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
     steps:
@@ -31,7 +35,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm turbo run build --filter=@fnara/dashboard
+      - run: pnpm turbo run build:deploy --filter=@fnara/dashboard
       - run: npm install --global netlify-cli@27
 
       # Deploy from an empty folder: inside the repo the CLI detects the pnpm workspace and refuses to pick a project.
