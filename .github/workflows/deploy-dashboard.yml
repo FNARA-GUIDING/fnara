@@ -5,10 +5,10 @@ name: Deploy dashboard
 
 on:
   pull_request:
-    paths: [apps/dashboard/**, packages/**, pnpm-lock.yaml, netlify.toml, .github/workflows/deploy-dashboard.yml]
+    paths: [apps/dashboard/**, packages/**, pnpm-lock.yaml, .github/workflows/deploy-dashboard.yml]
   push:
     branches: [main]
-    paths: [apps/dashboard/**, packages/**, pnpm-lock.yaml, netlify.toml, .github/workflows/deploy-dashboard.yml]
+    paths: [apps/dashboard/**, packages/**, pnpm-lock.yaml, .github/workflows/deploy-dashboard.yml]
 
 concurrency:
   group: deploy-dashboard-${{ github.event.pull_request.number || 'main' }}
@@ -37,15 +37,20 @@ jobs:
       - run: pnpm turbo run build --filter=@fnara/dashboard
       - run: npm install --global netlify-cli@27
 
+      # Deploy from an empty folder: inside the repo the CLI detects the pnpm workspace and refuses to pick a project.
+      - name: Prepare site folder
+        run: cp -r apps/dashboard/dist/dashboard/browser "$RUNNER_TEMP/site"
+
       - name: Deploy preview
         id: preview
+        working-directory: ${{ runner.temp }}/site
         if: github.event_name == 'pull_request' && env.NETLIFY_AUTH_TOKEN != ''
         run: |
-          netlify deploy --no-build --dir=apps/dashboard/dist/dashboard/browser \
+          netlify deploy --no-build --dir=. \
             --alias="pr-${{ github.event.pull_request.number }}" \
             --message="PR #${{ github.event.pull_request.number }} ${{ github.event.pull_request.head.sha }}" \
-            --json > deploy.json
-          echo "url=$(jq -r .deploy_url deploy.json)" >> "$GITHUB_OUTPUT"
+            --json > "$RUNNER_TEMP/deploy.json"
+          echo "url=$(jq -r .deploy_url "$RUNNER_TEMP/deploy.json")" >> "$GITHUB_OUTPUT"
 
       - name: Comment preview URL
         if: steps.preview.outputs.url != ''
@@ -62,7 +67,8 @@ jobs:
             else await github.rest.issues.createComment({ owner, repo, issue_number, body });
 
       - name: Deploy production
+        working-directory: ${{ runner.temp }}/site
         if: github.event_name == 'push' && env.NETLIFY_AUTH_TOKEN != ''
         run: |
-          netlify deploy --no-build --prod --dir=apps/dashboard/dist/dashboard/browser \
+          netlify deploy --no-build --prod --dir=. \
             --message="main ${{ github.sha }}"

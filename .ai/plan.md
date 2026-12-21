@@ -51,7 +51,7 @@ fnara/
 ├─ scripts/                 check-boundaries.mjs, check-size.mjs
 ├─ docs/env.md
 ├─ turbo.json, pnpm-workspace.yaml, package.json, eslint.config.mjs
-├─ netlify.toml, .env.example, .nvmrc, .dockerignore
+├─ .env.example, .nvmrc, .dockerignore
 └─ AGENTS.md, CONTRIBUTING.md, README.md
 ```
 

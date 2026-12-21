@@ -1,9 +1,0 @@
-# Deploys are done from GitHub Actions (.github/workflows/deploy-dashboard.yml) with the Netlify CLI,
-# not by Netlify's git integration. This file only carries the SPA redirect.
-[build]
-  publish = "apps/dashboard/dist/dashboard/browser"
-
-[[redirects]]
-  from = "/*"
-  to = "/index.html"
-  status = 200
