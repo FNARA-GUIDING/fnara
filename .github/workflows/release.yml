@@ -59,6 +59,15 @@ jobs:
             echo "::error::NETLIFY_AUTH_TOKEN and NETLIFY_SITE_ID must be set"; exit 1
           fi
 
+      # The release commit must sit on top of the current main, so stop if main moved while we were verifying.
+      - name: Make sure main has not moved
+        if: '!inputs.dry_run'
+        run: |
+          git fetch origin main --quiet
+          if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+            echo "::error::main changed since this run started. Nothing was published. Re-run the release."; exit 1
+          fi
+
       # Publish first: if this fails nothing is committed or tagged, so the release can simply be re-run.
       # Deploy from an empty folder: inside the repo the CLI detects the pnpm workspace and refuses to pick a project.
       - name: Publish to Netlify
@@ -77,7 +86,8 @@ jobs:
           git add package.json CHANGELOG.md
           git commit -m "chore(release): v${{ steps.version.outputs.version }}"
           git tag -a "v${{ steps.version.outputs.version }}" -m "v${{ steps.version.outputs.version }}"
-          git push origin HEAD:main "v${{ steps.version.outputs.version }}"
+          # Atomic: the commit and the tag both land, or neither does.
+          git push --atomic origin HEAD:main "v${{ steps.version.outputs.version }}"
 
       - name: Create GitHub Release
         if: '!inputs.dry_run'
