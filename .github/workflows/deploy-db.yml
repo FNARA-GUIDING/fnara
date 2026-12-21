@@ -45,14 +45,7 @@ jobs:
         run: supabase link --project-ref "$SUPABASE_PROJECT_ID"
       - name: Show pending migrations
         if: steps.secrets.outputs.ready == 'true'
-<<<<<<< HEAD
         run: supabase db push --remote --dry-run
       - name: Apply migrations
         if: steps.secrets.outputs.ready == 'true'
         run: supabase db push --remote
-=======
-        run: supabase db push --dry-run
-      - name: Apply migrations
-        if: steps.secrets.outputs.ready == 'true'
-        run: supabase db push
->>>>>>> a03157f322df05adac63eeea8331bd619c353f89
