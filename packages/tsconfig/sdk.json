@@ -1,0 +1,4 @@
+{
+  "extends": "./app.json",
+  "compilerOptions": { "lib": ["ES2022", "DOM"], "noEmit": true, "declaration": false, "exactOptionalPropertyTypes": true }
+}

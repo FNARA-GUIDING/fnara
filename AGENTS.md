@@ -1,0 +1,19 @@
+# AGENTS.md
+
+Fnara monorepo: pnpm workspaces + Turborepo. See `.ai/plan.md` for decisions and `README.md` for commands.
+
+## Rules
+- `apps/sdk` and `apps/studio` may import only `@fnara/contracts` (types) and `@fnara/ui-primitives`.
+  No Zod, no third-party runtime packages, no Node built-ins, no apps. The studio is loaded by script injection.
+- `@fnara/contracts` root entry is types only. Zod lives in `@fnara/contracts/schemas`.
+- `ui-primitives` is used only by sdk and studio.
+- SDK budget: 15 KB minified and gzipped (`pnpm check:size`).
+- Do not upgrade PrimeNG past 21 (v22 needs a commercial licence) or TypeScript past 6 (Angular 21).
+- Never commit `.env` files. Dev Supabase keys in `docker/dev` are demo values only.
+- No business logic in the scaffold.
+
+## Verify
+`pnpm verify` (boundaries, lint, typecheck, test, build, size)
+
+## Git
+- Never commit, push or open PRs unless the user explicitly asks in that message. Leave changes in the working tree.

@@ -1,0 +1,26 @@
+{
+  "name": "fnara",
+  "private": true,
+  "version": "0.0.0",
+  "packageManager": "pnpm@12.11.2",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "verify": "pnpm check:boundaries && turbo run lint typecheck test build && pnpm check:size",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "check:size": "node scripts/check-size.mjs",
+    "dev:db": "docker compose -f docker/docker-compose.dev.yml up -d",
+    "dev:db:reset": "docker compose -f docker/docker-compose.dev.yml down -v && docker compose -f docker/docker-compose.dev.yml up -d"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "eslint": "^10.17.0",
+    "globals": "^16.0.0",
+    "turbo": "^2.11.17",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}
