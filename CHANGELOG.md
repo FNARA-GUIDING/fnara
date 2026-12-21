@@ -5,5 +5,7 @@ The Release workflow folds Unreleased into a dated version entry.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-21
+
 ### Added
 - Monorepo scaffold: dashboard, API, SDK, studio, shared contracts, local Supabase and CI.
