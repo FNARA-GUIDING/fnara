@@ -1,0 +1,155 @@
+# Fnara monorepo scaffold: plan
+
+**Status:** scaffold implemented on `chore/scaffold` and verified locally (not committed). GitHub Actions and Netlify are unverified until a push.
+
+## Goal and scope
+
+Boilerplate for a 3-developer team: scaffolding, contracts, tooling and guardrails.
+No product features or business logic.
+
+## Decisions
+
+| Topic | Decision |
+|---|---|
+| Runtime and tooling | Node 24, pnpm 12 (pinned in `packageManager`), Turborepo 2 |
+| Dashboard | Angular 21 (standalone, Signals), PrimeNG 21.1.9 (MIT), Tailwind 4 |
+| API | NestJS 12 |
+| Language | TypeScript 6.0 (Angular 21 does not accept 7) |
+| Schemas and tests | Zod 4, Vitest |
+| SDK and studio build | esbuild |
+| Hosting | Netlify, deployed from GitHub Actions with the Netlify CLI (free plan blocks private org repos). PR previews point at the shared staging API |
+
+PrimeNG stays on 21 because 22 is commercially licensed and needs a licence key.
+Do not upgrade it without a licensing decision.
+
+## Directory tree
+
+```text
+fnara/
+├─ .ai/plan.md
+├─ .github/
+│  ├─ workflows/{ci,release}.yml
+│  ├─ ISSUE_TEMPLATE/{bug_report,feature_request}.yml
+│  └─ PULL_REQUEST_TEMPLATE.md
+├─ apps/
+│  ├─ dashboard/            shell route, /health, Tailwind, PrimeNG
+│  ├─ api/                  /health, CORS placeholder, env validation
+│  ├─ sdk/                  fnara.js, fnara.mjs, init/identify stubs
+│  └─ studio/               fnara-studio.js stub
+├─ packages/
+│  ├─ contracts/            types; /schemas holds Zod
+│  ├─ ui-primitives/        Shadow DOM and token helpers
+│  └─ tsconfig/             base, strict app, strict SDK
+├─ docker/
+│  ├─ api.Dockerfile
+│  ├─ dashboard.Dockerfile
+│  ├─ nginx.conf
+│  ├─ docker-compose.yml        single-tenant Enterprise template
+│  ├─ docker-compose.dev.yml    local Supabase for developers
+│  └─ dev/                      gateway config, roles.sql, migration script, env defaults
+├─ supabase/                config.toml, seed.sql, migrations/
+├─ scripts/                 check-boundaries.mjs, check-size.mjs
+├─ docs/env.md
+├─ turbo.json, pnpm-workspace.yaml, package.json, eslint.config.mjs
+├─ .env.example, .nvmrc, .dockerignore
+└─ AGENTS.md, CONTRIBUTING.md, README.md
+```
+
+Each app also gets its own `.env.example` or env notes.
+
+## Contracts and boundaries
+
+- `@fnara/contracts`: types only, no runtime dependencies. Covers `FlowManifest`, `Step`,
+  `Block`, ranked fallback selectors and batched telemetry events.
+- `@fnara/contracts/schemas`: Zod schemas for the same shapes. A type-level test keeps
+  the schemas and types in step.
+- `sdk` and `studio` may import only `@fnara/contracts` and `@fnara/ui-primitives`.
+  They may not import `@fnara/contracts/schemas`, any app, or any third-party runtime package.
+- `ui-primitives` is used only by `sdk` and `studio`.
+- Enforced by ESLint and by `scripts/check-boundaries.mjs` in CI.
+- `sdk` size budget: 15 KB minified and gzipped, checked by `scripts/check-size.mjs`.
+- `sdk` loads `studio` at runtime by injecting a script, never by static import.
+- Shadow roots: `#fnara-overlay-root` and `#fnara-banner-root`.
+
+## Database starter
+
+Tables `projects`, `flows`, `flow_versions` and `telemetry_events`, all with row-level
+security enabled. `seed.sql` adds one demo project and flow.
+
+## Local Supabase
+
+Primary path: `docker compose -f docker/docker-compose.dev.yml up -d`.
+
+| Service | Purpose | Host port |
+|---|---|---|
+| `db` | Supabase Postgres | 54322 |
+| `auth` | GoTrue | via gateway |
+| `rest` | PostgREST | via gateway |
+| `storage` | Supabase Storage API, files kept in a named volume | via gateway |
+| `gateway` | nginx routing `/auth/v1`, `/rest/v1` and `/storage/v1` | 54321 |
+| `meta`, `studio` | Database UI | 54323 |
+| `migrate` | Applies `supabase/migrations/`, then `seed.sql`, then exits | none |
+
+- Left out: Realtime, Edge Functions, analytics, mail server, image transformation (imgproxy).
+- `storage` uses the local file backend, so no S3 or MinIO container is needed. It runs its
+  own migrations in the `storage` schema and needs `rest` and `auth` up first.
+- Ports bind to `127.0.0.1` only. Keys are local demo values and must never be used elsewhere.
+- Image tags are pinned, matched to those used by the pinned Supabase CLI.
+- Reset: `docker compose -f docker/docker-compose.dev.yml down -v`, then `up -d`.
+- The nginx gateway is lighter than the Kong gateway Supabase uses. Kong rejects any
+  request that lacks a valid `apikey` header, while nginx forwards everything. Row-level
+  security and JWT checks still run in PostgREST, Auth and Storage, so data stays protected.
+  The only difference is that a request missing `apikey` fails in dev but not on hosted Supabase.
+  Dev code must therefore always send `apikey`, which `supabase-js` does by default.
+
+`supabase/config.toml` is kept, so `npx supabase start` and `npx supabase db reset` still
+work as an alternative. Both use the same migrations, seed and ports, so run only one at a time.
+
+`docker-compose.yml` (Enterprise) runs `api` and `dashboard` against a Postgres or Supabase
+instance that the operator supplies. It contains no dev keys.
+
+## Caching and CI
+
+- Local Turborepo cache by default, no accounts needed.
+- GitHub Actions persists the Turborepo cache directory with `actions/cache`, shared
+  between CI runs.
+- Netlify never builds: Actions builds the dashboard and uploads it, so it uses the same cache setup.
+- No Vercel. A self-hosted remote cache server can be added later through `TURBO_API`,
+  `TURBO_TOKEN` and `TURBO_TEAM`, with no code change.
+- `ci.yml`: boundary check, then lint, typecheck, test and build for affected packages,
+  then size check.
+- `release.yml`: builds artifacts on `v*` tags. Publishing is a placeholder.
+- `deploy-dashboard.yml`: PR previews and production dashboard deploys to Netlify.
+- `deploy-db.yml`: applies `supabase/migrations` to the staging Supabase project on pushes to `main`.
+
+## Implementation order
+
+Work happens on `chore/scaffold`. No commit or push without a request.
+
+1. Workspace root, `turbo.json`, `tsconfig` package.
+2. `contracts` and `ui-primitives`.
+3. `sdk` and `studio`, with boundary and size checks.
+4. `api`, then `dashboard`.
+5. Supabase files and dev compose.
+6. Dockerfiles and Enterprise compose.
+7. GitHub workflows, templates, docs.
+
+## Done when
+
+- `pnpm install`, `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` pass.
+- A deliberate forbidden import in `sdk` fails both boundary checks.
+- `sdk` bundle is under budget.
+- Dev compose starts healthy, migrations and seed apply, a REST query returns the seed row, and a file can be uploaded to
+  and read back from a test bucket through `/storage/v1`.
+- `npx supabase start` and `npx supabase db reset` succeed.
+- `GET /health` answers on the API, and the dashboard `/health` route renders.
+- Both Dockerfiles build.
+
+GitHub Actions and Netlify can only be verified after a push.
+
+## To verify later
+
+- GitHub Environments `staging` and `production`, and their secrets (`deploy-db.yml` needs `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_ID` in `staging`).
+- Netlify site (created empty, no git link) deployed from `deploy-dashboard.yml`; secrets `NETLIFY_AUTH_TOKEN` and `NETLIFY_SITE_ID`. Netlify free blocks private org repos, so its git integration is not used.
+- Staging API allows Netlify preview origins.
+- Release publishing target.
