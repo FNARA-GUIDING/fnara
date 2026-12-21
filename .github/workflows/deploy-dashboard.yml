@@ -35,12 +35,13 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo run build --filter=@fnara/dashboard
+      - run: npm install --global netlify-cli@27
 
       - name: Deploy preview
         id: preview
         if: github.event_name == 'pull_request' && env.NETLIFY_AUTH_TOKEN != ''
         run: |
-          pnpm dlx netlify-cli@27 deploy --no-build --dir=apps/dashboard/dist/dashboard/browser \
+          netlify deploy --no-build --dir=apps/dashboard/dist/dashboard/browser \
             --alias="pr-${{ github.event.pull_request.number }}" \
             --message="PR #${{ github.event.pull_request.number }} ${{ github.event.pull_request.head.sha }}" \
             --json > deploy.json
@@ -63,5 +64,5 @@ jobs:
       - name: Deploy production
         if: github.event_name == 'push' && env.NETLIFY_AUTH_TOKEN != ''
         run: |
-          pnpm dlx netlify-cli@27 deploy --no-build --prod --dir=apps/dashboard/dist/dashboard/browser \
+          netlify deploy --no-build --prod --dir=apps/dashboard/dist/dashboard/browser \
             --message="main ${{ github.sha }}"
