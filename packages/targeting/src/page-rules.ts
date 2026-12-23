@@ -17,6 +17,9 @@ function readable(text: string): string {
   }
 }
 
+/** The time a pattern takes grows much faster than the address. The page waits for it. */
+const PATTERN_ADDRESS_LENGTH = 500;
+
 const withoutEndSlash = (path: string) => path.replace(/(.)\/+$/, '$1');
 
 function passes({ op, value }: PageRule, address: string): boolean {
@@ -27,7 +30,8 @@ function passes({ op, value }: PageRule, address: string): boolean {
   try {
     if (op === 'url_matches') {
       const pattern = new RegExp(value);
-      return pattern.test(address) || pattern.test(url);
+      const matches = (text: string) => pattern.test(text.slice(0, PATTERN_ADDRESS_LENGTH));
+      return matches(address) || (url !== address && matches(url));
     }
     const { pathname, searchParams } = new URL(address);
     const path = readable(pathname);

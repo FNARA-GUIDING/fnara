@@ -98,6 +98,10 @@ const pageRows: [op: PageRule['op'], value: string, address: string, matches: bo
   ['url_matches', '/café$', 'https://app.example.com/caf%C3%A9', true],
   ['url_matches', '/caf%C3%A9$', 'https://app.example.com/caf%C3%A9', true],
   ['url_matches', '(', HOME, false],
+  // Only the start of a very long address counts for a pattern.
+  ['url_matches', '/home.*a', `${HOME}?q=${'a'.repeat(600)}z`, true],
+  ['url_matches', 'z$', `${HOME}?q=${'a'.repeat(600)}z`, false],
+  ['url_contains', 'az', `${HOME}?q=${'a'.repeat(600)}z`, true],
   ['has_param', 'tab', `${HOME}?a=1&tab=2`, true],
   ['has_param', 'tab', `${HOME}?tab`, true],
   ['has_param', 'tab', `${HOME}?table=2#tab`, false],

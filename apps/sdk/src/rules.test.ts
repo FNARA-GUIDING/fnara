@@ -309,6 +309,32 @@ describe('limits', () => {
   });
 });
 
+describe('a guide that was left open and waits for its delay', () => {
+  beforeEach(() => {
+    frequency = { hoursBetween: 1 };
+    const now = Date.now();
+    const tour = { state: 'started', shownAt: now - 2 * HOUR };
+    localStorage.setItem('fnara:demo:progress', JSON.stringify({ visitAt: now, seenAt: now, flows: { tour } }));
+  });
+
+  it('does not push out another guide that waits when the person is identified', async () => {
+    flows = [guide('tour', { delaySeconds: 5 }), guide('b', { delaySeconds: 5 })];
+    const core = await load();
+    await wait(1000);
+    core.identify('u1');
+    await wait(5000);
+    expect(shown).toEqual(['tour', 'b']);
+  });
+
+  it('does not hold back a guide that starts on an event', async () => {
+    flows = [guide('tour', { delaySeconds: 5 }), guide('b', { trigger: { type: 'event', name: 'saved' } })];
+    const core = await load();
+    core.track('saved');
+    await wait(5000);
+    expect(shown).toEqual(['b', 'tour']);
+  });
+});
+
 describe('a guide that waits, but no longer fits', () => {
   const on = (path: string) => [{ op: 'path_is' as const, value: path, join: 'and' as const }];
 

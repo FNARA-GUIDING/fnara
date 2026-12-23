@@ -82,8 +82,9 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     const { flows, visitAt } = progress.read();
     const history = { ...flows };
     // Chosen but not seen yet: the limits count these too, or two guides could slip in together.
+    // One that was left open goes on. It is no new guide, so it keeps its time.
     for (const [id, { shown }] of active) {
-      if (!shown && id !== except) history[id] = { state: 'started', ...history[id], shownAt: now };
+      if (!shown && id !== except && history[id]?.state !== 'started') history[id] = { state: 'started', ...history[id], shownAt: now };
     }
     return { cause, url: location.href, traits: person.traits(), now, pageAt, visitAt, history };
   }

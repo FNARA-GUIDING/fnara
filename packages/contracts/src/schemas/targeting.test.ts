@@ -41,6 +41,20 @@ describe('targeting', () => {
     expect(ok(pageRuleSchema, { op: 'url_matches', value, join: 'and' })).toBe(false);
   });
 
+  it.each([
+    '.*-.*-.*-.*/edit', '.*.*x9', '.*.*.*x9', '(.*)(.*)x', '(?:.+)(?:.*)x', '.+?.*x', 'a+b+c+', '\\w{2,}-\\w{2,}-\\w{2,}',
+    '.?'.repeat(30) + 'x', '(a|a)'.repeat(20) + 'x', '.{0,500}-.{0,500}x',
+  ])('refuses the pattern %s, which has too many ways to match', (value) => {
+    expect(ok(pageRuleSchema, { op: 'url_matches', value, join: 'and' })).toBe(false);
+  });
+
+  it.each([
+    '^https?://(www\\.)?app\\.(com|nl)/.*/tasks/.*/edit', '/(en|fr|de|nl|es|it|pt|pl|sv|da|no|fi)/.*', '^(?!.*draft).*/edit$',
+    '/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/?$', '/\\d{2,4}/.*?/\\w+$', '\\*\\+\\?[*+?]+', '/a/.*|/b/.*',
+  ])('accepts the pattern %s, which stays quick', (value) => {
+    expect(ok(pageRuleSchema, { op: 'url_matches', value, join: 'and' })).toBe(true);
+  });
+
   it.each(['/projects/\\d+$', '^https://(www\\.)?app\\.', '/(en|fr)/.*', '(ab)+', '(\\d+)?$', '(?!.*draft)', '([+*]){2}', '(\\+)+'])('accepts the pattern %s', (value) => {
     expect(ok(pageRuleSchema, { op: 'url_matches', value, join: 'and' })).toBe(true);
   });
