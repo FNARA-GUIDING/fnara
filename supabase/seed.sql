@@ -99,3 +99,6 @@ values
 on conflict do nothing;
 
 drop table demo_flows;
+
+-- The API's own database role (docker/dev/dev.env).
+alter role fnara_api login password 'fnara_api';

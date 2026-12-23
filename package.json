@@ -17,6 +17,7 @@
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "check:size": "node scripts/check-size.mjs",
     "test:db": "node --test --test-concurrency=1 \"supabase/tests/*.test.mjs\"",
+    "test:api": "turbo run test:int --filter=@fnara/api",
     "dev:db": "node scripts/dev-db.mjs",
     "dev:db:reset": "node scripts/dev-db.mjs --reset",
     "dev:db:stop": "node scripts/dev-db.mjs --stop"

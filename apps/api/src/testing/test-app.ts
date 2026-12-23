@@ -1,0 +1,42 @@
+import { type Type } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { Test } from '@nestjs/testing';
+import type { AddressInfo } from 'node:net';
+import { AppModule, configureApp } from '../app.module.js';
+import { Database, type Queryable } from '../database.js';
+import type { Env } from '../env.js';
+import { AppLogger } from '../http/app-logger.js';
+import { type WebsiteCheck, WEBSITE_CHECK } from '../http/cors.js';
+
+interface Options {
+  controllers?: Type[];
+  /** Instead of Postgres. */
+  database?: Queryable;
+  mayCallSdk?: WebsiteCheck;
+}
+
+/** The real application on a free port, with extra controllers. */
+export async function startApp(env: Env, { controllers = [], database, mayCallSdk }: Options = {}) {
+  const builder = Test.createTestingModule({ imports: [AppModule.with(env)], controllers });
+  if (database) builder.overrideProvider(Database).useValue(database);
+  if (mayCallSdk) builder.overrideProvider(WEBSITE_CHECK).useValue(mayCallSdk);
+  const app = (await builder.compile()).createNestApplication<NestExpressApplication>({ logger: new AppLogger({ json: true }) });
+  configureApp(app);
+  await app.listen(0, '127.0.0.1');
+  const url = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
+  return { app, call: (path: string, init?: RequestInit) => fetch(url + path, init) };
+}
+
+export const withToken = (token: string): RequestInit => ({ headers: { authorization: `Bearer ${token}` } });
+
+/** Collects what the application prints. */
+export function captureLogs() {
+  const lines: string[] = [];
+  const write = (chunk: unknown) => lines.push(String(chunk)) > 0;
+  const spies = [vi.spyOn(process.stdout, 'write').mockImplementation(write), vi.spyOn(process.stderr, 'write').mockImplementation(write)];
+  return {
+    text: () => lines.join(''),
+    records: () => lines.filter((line) => line.startsWith('{')).map((line) => JSON.parse(line) as Record<string, unknown>),
+    stop: () => spies.forEach((spy) => spy.mockRestore()),
+  };
+}

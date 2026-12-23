@@ -4,14 +4,40 @@
 |---|---|---|
 | `API_PORT` | api | Default 3000 |
 | `API_CORS_ORIGINS` | api | Comma-separated browser origins. Add Netlify preview origins on staging |
-| `SUPABASE_URL` | api | Dev: `http://127.0.0.1:54321` |
-| `SUPABASE_SERVICE_ROLE_KEY` | api | Server only. Never ship to a browser. It opens Auth and Storage, but none of the tables in `public` |
+| `API_DATABASE_URL` | api | Required. Signs in as `fnara_api`, see [below](#the-apis-database-role). The API refuses to start as an administrator (`postgres`, `supabase_admin`) |
+| `SUPABASE_URL` | api | Required. Dev: `http://127.0.0.1:54321`. Access tokens must come from `<SUPABASE_URL>/auth/v1` |
+| `SUPABASE_JWT_SECRET` | api | Set it only when Supabase Auth signs tokens with a shared secret (HS256), like the local stack. Unset: the API reads the public keys of `SUPABASE_URL` |
+| `NODE_ENV` | api | `production` (set in the Docker image) prints logs as JSON |
+| `SUPABASE_SERVICE_ROLE_KEY` | none yet | Server only. Never ship to a browser. It opens Auth and Storage, but none of the tables in `public` |
 | `SUPABASE_ANON_KEY` | clients | Public key |
-| `DATABASE_URL` | tooling | Dev: port 54322 |
+| `DATABASE_URL` | tooling and tests | The administrator (`postgres`). The API never reads it. Dev: port 54322 |
 
 Local demo values are in `docker/dev/dev.env`. They work only against the dev compose stack
 (`pnpm dev:db`) and must never be used elsewhere.
 Copy `.env.example` to `.env` and fill it in. `.env` files are git-ignored.
+
+`pnpm dev` starts the API with `docker/dev/dev.env`, so it needs no `.env`. Values in `apps/api/.env` win over that file.
+Outside `pnpm dev`, the API stops at start when a required variable is missing.
+
+## The API's database role
+
+The API signs in to Postgres as `fnara_api`. It reads and writes rows in `public`, and cannot create tables or open `auth`.
+A migration creates the role without a password, so it cannot sign in until someone sets one:
+
+| Where | Password |
+|---|---|
+| Local | Set by `supabase/seed.sql` on every `pnpm dev:db` |
+| Staging, production, Enterprise | Once, after the migrations ran and before the API starts: run `alter role fnara_api login password '<long random password>';` as `postgres`, and store the address as a secret |
+
+- Encode special characters in the password: `@` is `%40`, `#` is `%23`, `/` is `%2F`, `?` is `%3F`.
+- Hosted Supabase: use the direct connection. On hosts without IPv6, use the session pooler (port 5432) with the user `fnara_api.<project ref>`.
+- Outside the local stack, add `?sslmode=verify-full&sslrootcert=/path/to/ca.crt`. Hosted Supabase has its own certificate
+  authority: download the file under Database, Settings. Without `sslmode`, the connection is not encrypted.
+- To change the password, run the same statement again and restart the API with the new address.
+
+Set `SUPABASE_JWT_SECRET` in a hosted project only if its JWT keys page still shows the legacy secret as the one in use.
+A self-hosted Supabase Auth must set `GOTRUE_JWT_ISSUER` to `<SUPABASE_URL>/auth/v1`, or every token is refused.
+The log says why a sign-in was refused: a wrong issuer is `ERR_JWT_CLAIM_VALIDATION_FAILED iss`.
 
 ## Dashboard
 
