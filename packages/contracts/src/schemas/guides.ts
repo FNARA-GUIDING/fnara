@@ -13,7 +13,8 @@ import {
 import { targetingSchema } from './targeting.js';
 
 const nameSchema = z.string().trim().min(1, 'Must not be empty').max(200);
-const revisionSchema = z.number().int().positive();
+/** Up to the largest integer of Postgres. */
+const revisionSchema = z.number().int().positive().max(2_147_483_647);
 
 export const guideStageSchema = z.enum(['draft', 'published', 'paused', 'archived']);
 
@@ -48,13 +49,13 @@ export interface DraftProblem {
 }
 
 /**
- * What stops a draft from being saved: a wrong shape, an unknown field, too much content, or ids that are missing or
- * used twice. What is only unfinished passes, and `finishedGuideSchemas` refuses it at publishing.
+ * What stops a draft from being saved: a wrong shape, an unknown field, too much content, ids that are missing or used
+ * twice, or a character that cannot be stored. What is only unfinished passes, and `finishedGuideSchemas` refuses it at publishing.
  */
 export function checkGuideDraft(type: FlowType, draft: unknown): DraftProblem[] {
   const { error } = finishedGuideSchemas[type].safeParse(draft);
   const wrong = (error?.issues ?? []).filter((issue) => !isUnfinished(issue));
-  return [...wrong.map(({ path, message }) => ({ path, message })), ...repeatedIds(draft)];
+  return wrong.length > 0 ? wrong.map(({ path, message }) => ({ path, message })) : problemsInside(draft);
 }
 
 function isUnfinished(issue: z.core.$ZodIssue): boolean {
@@ -73,13 +74,20 @@ function isUnfinished(issue: z.core.$ZodIssue): boolean {
   }
 }
 
-function repeatedIds(value: unknown, path: PropertyKey[] = []): DraftProblem[] {
+/** Goes as deep as the draft does, so only for one that passed the schema. */
+function problemsInside(value: unknown, path: PropertyKey[] = []): DraftProblem[] {
+  if (typeof value === 'string') return isStorable(value) ? [] : [{ path, message: 'Contains a broken character. Remove it and try again' }];
   if (typeof value !== 'object' || value === null) return [];
   const problems: DraftProblem[] = [];
   if (Array.isArray(value)) {
     const ids = value.map((entry: { id?: unknown } | null) => entry?.id).filter((id) => id !== undefined);
     if (new Set(ids).size < ids.length) problems.push({ path, message: 'Ids must be unique' });
   }
-  for (const [key, child] of Object.entries(value)) problems.push(...repeatedIds(child, [...path, Array.isArray(value) ? Number(key) : key]));
+  for (const [key, child] of Object.entries(value)) problems.push(...problemsInside(child, [...path, Array.isArray(value) ? Number(key) : key]));
   return problems;
+}
+
+/** Postgres refuses JSON with a NUL character or half an emoji, which is left when a text is cut at a fixed length. */
+function isStorable(value: string): boolean {
+  return !value.includes('\0') && !/\p{Surrogate}/u.test(value);
 }

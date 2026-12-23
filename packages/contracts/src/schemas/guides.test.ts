@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import release from '../../fixtures/release.json' with { type: 'json' };
 import type { FlowType } from '../flows.js';
-import { checkGuideDraft, finishedGuideSchemas } from './index.js';
+import { checkGuideDraft, finishedGuideSchemas, restoreGuideVersionSchema, saveGuideDraftSchema } from './index.js';
 
 const flows = release.flows.map(({ type, targeting, content }) => ({ type: type as FlowType, draft: { targeting, content } }));
 const targeting = { pages: [], people: { match: 'all', rules: [] }, trigger: { type: 'page_load' }, repeat: 'once', delaySeconds: 0, priority: 1 };
@@ -11,6 +11,7 @@ const step = {
   placement: 'center', size: 'medium', dim: true, advance: { type: 'button' }, onMissing: 'wait',
 };
 const tour = (steps: unknown[], change: object = {}) => ({ targeting: { ...targeting, ...change }, content: { steps, showProgress: true, showBack: true } });
+const heading = (text: string) => tour([{ ...step, blocks: [{ type: 'heading', id: 'title', text }, ...step.blocks.slice(1)] }]);
 const paths = (draft: unknown) => checkGuideDraft('tour', draft).map((p) => p.path.join('.'));
 
 describe('a guide draft', () => {
@@ -46,7 +47,28 @@ describe('a guide draft', () => {
     ['too many steps', tour(Array.from({ length: 51 }, (_, i) => ({ ...step, id: `s${i}` }))), 'content.steps'],
     ['an id with a dot', tour([{ ...step, id: 'a.b' }]), 'content.steps.0.id'],
     ['the same id twice', tour([step, step]), 'content.steps'],
+    ['the first half of an emoji', heading('a\ud83d'), 'content.steps.0.blocks.0.text'],
+    ['the second half of an emoji', heading('\ude00a'), 'content.steps.0.blocks.0.text'],
+    ['a NUL character', heading('a\0b'), 'content.steps.0.blocks.0.text'],
+    ['a broken character in an unfinished field', tour([step], { pages: [{ op: 'path_is', value: '\ud83d', join: 'and' }] }), 'targeting.pages.0.value'],
   ])('refuses %s', (_, draft, path) => {
     expect(paths(draft)).toContain(path);
   });
+
+  it('may hold a whole emoji', () => {
+    expect(paths(heading('Hi \u{1f600}'))).toEqual([]);
+  });
+
+  it('refuses an unknown field of any depth', () => {
+    let deep: unknown = [];
+    for (let i = 0; i < 20_000; i++) deep = [deep];
+    expect(paths({ ...tour([step]), deep })).toEqual(['']);
+  });
+});
+
+it('takes a revision that Postgres can hold', () => {
+  for (const [revision, success] of [[2_147_483_647, true], [2_147_483_648, false], [0, false]] as const) {
+    expect(saveGuideDraftSchema.safeParse({ revision, draft: {} }).success).toBe(success);
+    expect(restoreGuideVersionSchema.safeParse({ revision }).success).toBe(success);
+  }
 });

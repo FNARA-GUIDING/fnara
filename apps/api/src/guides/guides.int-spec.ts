@@ -194,6 +194,33 @@ describe('the draft', () => {
     expect(await get(guide)).toMatchObject({ revision: 2 });
   });
 
+  it.each(['a\ud83d', 'a\0b'])('names the text that cannot be stored: %j', async (text) => {
+    const guide = await create('tour');
+    expect(await refusal('PUT', `/guides/${guide.id}/draft`, { revision: 1, draft: withTitle(guide, text) })).toMatchObject({
+      status: 400,
+      body: { code: 'invalid_input', fields: [{ path: 'draft.content.steps.0.blocks.0.text' }] },
+    });
+    expect(await get(guide)).toEqual(guide);
+  });
+
+  it('refuses a revision that is too large', async () => {
+    const guide = await create('tour');
+    await publish(guide);
+    const tooLarge = { status: 400, body: { fields: [{ path: 'revision' }] } };
+    expect(await refusal('PUT', `/guides/${guide.id}/draft`, { revision: 99_999_999_999, draft: guide.draft })).toMatchObject(tooLarge);
+    expect(await refusal('POST', `/guides/${guide.id}/versions/1/restore`, { revision: 99_999_999_999 })).toMatchObject(tooLarge);
+  });
+
+  it('refuses an unknown field of any depth', async () => {
+    const guide = await create('tour');
+    const response = await call(`/v1/projects/${project}/guides/${guide.id}/draft`, {
+      method: 'PUT',
+      headers: { authorization: `Bearer ${sam.token}`, 'content-type': 'application/json' },
+      body: `{"revision":1,"draft":{"deep":${'['.repeat(20_000)}${']'.repeat(20_000)}}}`,
+    });
+    expect(response.status).toBe(400);
+  });
+
   it('may be long, while other bodies may not', async () => {
     const guide = await create('tour');
     const [step] = guide.draft.content.steps;
