@@ -1,0 +1,224 @@
+import pointer from '@fnara/contracts/fixtures/pointer.json';
+import release from '@fnara/contracts/fixtures/release.json';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createCore, type Core } from './core.js';
+import type { Player, PlayerContext } from './players.js';
+import type { ChooseFlows } from './targeting.js';
+import { fakeFetch } from './testing/fake-fetch.js';
+
+const POINTER = 'https://cdn.example.com/demo.json';
+const API = 'https://api.example.com';
+const TOUR = 'welcome-tour';
+
+const { pushState, replaceState } = history;
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+const chooseFlows = vi.fn<ChooseFlows>();
+const player = vi.fn<Player>();
+const loadPlayer = vi.fn();
+const stop = vi.fn();
+const onRoute = vi.fn();
+let requests: string[];
+/** Errors that got out of the SDK. */
+const escaped = vi.fn();
+
+const create = (): Core =>
+  createCore({ projectKey: 'demo', pointerUrl: POINTER, apiUrl: API }, { chooseFlows, loadPlayer, findElement: () => null });
+const context = (): PlayerContext => player.mock.calls[0]![1];
+
+beforeEach(() => {
+  localStorage.clear();
+  history.replaceState(null, '', '/home');
+  vi.resetAllMocks();
+  chooseFlows.mockReturnValue([]);
+  loadPlayer.mockResolvedValue(player);
+  player.mockReturnValue({ stop, onRoute });
+  const { fetch, calls } = fakeFetch({ [POINTER]: pointer, [pointer.url]: release });
+  requests = calls;
+  vi.stubGlobal('fetch', fetch);
+  addEventListener('error', escaped);
+  addEventListener('unhandledrejection', escaped);
+});
+afterEach(() => {
+  Object.assign(history, { pushState, replaceState });
+  removeEventListener('error', escaped);
+  removeEventListener('unhandledrejection', escaped);
+  vi.unstubAllGlobals();
+  document.body.innerHTML = '';
+});
+
+describe('core', () => {
+  it('runs from the fixture release and asks the API nothing', async () => {
+    chooseFlows.mockImplementation((r) => r.flows.filter((f) => f.id === TOUR));
+    const core = create();
+    core.identify('u1', { plan: 'pro' });
+    core.track('project_created');
+    history.pushState(null, '', '/projects');
+    await settle();
+    expect(player).toHaveBeenCalledExactlyOnceWith(release.flows.find((f) => f.id === TOUR), expect.anything());
+    expect(requests).toEqual([POINTER, pointer.url]);
+  });
+
+  it('chooses again on every page change, identify and event', async () => {
+    const core = create();
+    await settle();
+    core.identify('u1', { plan: 'pro' });
+    core.track('project_created');
+    core.page();
+    await settle();
+    history.pushState(null, '', '/projects');
+    await settle();
+    const url = 'https://app.example.com/home';
+    const traits = { plan: 'pro' };
+    expect(chooseFlows.mock.calls.map(([, situation]) => situation)).toEqual([
+      { cause: { type: 'page_load' }, url, traits: {} },
+      { cause: { type: 'identify' }, url, traits },
+      { cause: { type: 'event', name: 'project_created' }, url, traits },
+      { cause: { type: 'page_load' }, url, traits },
+      { cause: { type: 'page_load' }, url: 'https://app.example.com/projects', traits },
+    ]);
+  });
+
+  it('starts a flow by id, once while it is on the page', async () => {
+    const core = create();
+    core.start(TOUR);
+    core.start(TOUR);
+    core.start('no-such-flow');
+    await settle();
+    expect(player).toHaveBeenCalledOnce();
+    context().ended();
+    core.start(TOUR);
+    await settle();
+    expect(player).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives a player what it needs', async () => {
+    const core = create();
+    core.start(TOUR);
+    await settle();
+    expect(context().root().host.id).toBe('fnara-overlay-root');
+    context().emit({ type: 'step_viewed', stepId: 'hello' });
+    expect(core.events.entries.map((e) => e.event)).toEqual([
+      expect.objectContaining({ type: 'step_viewed', stepId: 'hello', flowId: TOUR, release: 12 }),
+    ]);
+    context().startFlow('quarterly-nps');
+    await settle();
+    expect(loadPlayer.mock.calls.map(([type]) => type)).toEqual(['tour', 'survey']);
+    history.pushState(null, '', '/projects');
+    await settle();
+    expect(onRoute).toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('puts nothing on the page when no flow is shown', async () => {
+    create();
+    await settle();
+    expect(chooseFlows).toHaveBeenCalled();
+    expect(document.body.innerHTML).toBe('');
+  });
+
+  it('records valid host events only', () => {
+    const core = create();
+    for (const name of ['ok', '', ' ', 'x'.repeat(101), undefined, {}]) core.track(name as string);
+    expect(core.events.entries.map((e) => e.event)).toEqual([expect.objectContaining({ type: 'custom', name: 'ok' })]);
+  });
+
+  it('removes the guides when the person signs out or changes, not when they sign in', async () => {
+    const core = create();
+    core.start(TOUR);
+    await settle();
+    core.identify('u1');
+    expect(stop).not.toHaveBeenCalled();
+    core.identify('u2');
+    expect(stop).toHaveBeenCalledOnce();
+    core.start(TOUR);
+    await settle();
+    core.reset();
+    expect(stop).toHaveBeenCalledTimes(2);
+    expect(core.person.current().type).toBe('anonymous');
+  });
+
+  it('does not show a guide that was still loading at reset', async () => {
+    let loaded: (player: Player) => void = () => {};
+    loadPlayer.mockReturnValue(new Promise((resolve) => (loaded = resolve)));
+    const core = create();
+    core.start(TOUR);
+    await settle();
+    expect(loadPlayer).toHaveBeenCalled();
+    core.reset();
+    loaded(player);
+    await settle();
+    expect(player).not.toHaveBeenCalled();
+
+    const early = create();
+    early.start(TOUR);
+    early.reset();
+    await settle();
+    expect(loadPlayer).toHaveBeenCalledOnce();
+  });
+
+  it.each<[string, (core: Core) => void]>([
+    ['reset', (core) => core.reset()],
+    ['another person', (core) => void core.identify('u2')],
+  ])('forgets what was asked before the release came at %s, but not the page load', async (_, leave) => {
+    const core = create();
+    core.identify('u1', { plan: 'pro' });
+    core.track('project_created');
+    core.start(TOUR);
+    leave(core);
+    await settle();
+    expect(player).not.toHaveBeenCalled();
+    const situations = chooseFlows.mock.calls.map(([, situation]) => situation);
+    expect(situations).toContainEqual({ cause: { type: 'page_load' }, url: 'https://app.example.com/home', traits: {} });
+    expect(situations.map(({ cause }) => cause.type)).not.toContain('event');
+  });
+
+  it('still starts when the page froze its history', async () => {
+    vi.spyOn(globalThis, 'history', 'get').mockReturnValue(Object.freeze({ pushState, replaceState }) as unknown as History);
+    create();
+    await settle();
+    vi.restoreAllMocks();
+    expect(chooseFlows).toHaveBeenCalled();
+  });
+});
+
+describe('an error inside the SDK', () => {
+  const boom = () => {
+    throw new Error('SDK bug');
+  };
+
+  it.each<[string, () => void]>([
+    ['choosing flows', () => chooseFlows.mockImplementation(boom)],
+    ['loading a player', () => loadPlayer.mockRejectedValue(new Error('SDK bug'))],
+    ['a player', () => player.mockImplementation(boom)],
+    ['a player on a page change', () => onRoute.mockImplementation(boom)],
+  ])('in %s stays inside, and the page goes on', async (_, breakIt) => {
+    chooseFlows.mockImplementation((r) => r.flows.filter((f) => f.id === TOUR));
+    breakIt();
+    create();
+    await settle();
+    history.pushState({ host: true }, '', '/projects');
+    await settle();
+    expect(history.state).toEqual({ host: true });
+    expect(location.pathname).toBe('/projects');
+    expect(chooseFlows).toHaveBeenCalledTimes(2);
+    expect(escaped).not.toHaveBeenCalled();
+  });
+
+  it('in one guide does not keep another from showing', async () => {
+    chooseFlows.mockImplementation((r) => r.flows.slice(0, 2));
+    player.mockImplementationOnce(boom);
+    create();
+    await settle();
+    expect(player).toHaveBeenCalledTimes(2);
+  });
+
+  it('while removing a guide does not keep the others on the page', async () => {
+    chooseFlows.mockImplementation((r) => r.flows.slice(0, 2));
+    stop.mockImplementationOnce(boom);
+    const core = create();
+    await settle();
+    core.reset();
+    expect(stop).toHaveBeenCalledTimes(2);
+  });
+});
