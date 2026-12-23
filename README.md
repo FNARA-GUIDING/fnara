@@ -109,7 +109,7 @@ Rules most likely to catch you out (full list in [`AGENTS.md`](AGENTS.md)):
 | Workflow | When it runs | What it does |
 |---|---|---|
 | **CI** | Every PR, and every push to `main` | Boundaries, lint, typecheck, test, build (changed packages only), SDK size |
-| **Database tests** | PRs and pushes to `main` that touch `supabase/`, `docker/`, `apps/api/`, `packages/contracts/` or the scripts behind them | Starts the local stack and runs `pnpm test:db` and `pnpm test:api` |
+| **Database tests** | PRs and pushes to `main` or `dev` that touch `supabase/`, `docker/`, `apps/api/`, `packages/contracts/` or the scripts behind them | Starts the local stack and runs `pnpm test:db` and `pnpm test:api` |
 | **Deploy dashboard** | PRs that touch `apps/dashboard`, `packages/` or the lockfile | Builds a preview on Netlify against **staging** Supabase and comments the URL on the PR. Never touches production |
 | **Deploy database** | Push to `main` that changes `supabase/migrations/**`, or run manually | Applies the migrations to the staging Supabase project |
 | **Release** | Manual only (Actions tab, on `main`) | Picks patch, minor or major, folds `CHANGELOG.md`, verifies, applies the migrations to the **production** Supabase project, builds with the production config, publishes the dashboard to Netlify, tags and creates a GitHub Release. A dry run only lists the migrations that would be applied |
