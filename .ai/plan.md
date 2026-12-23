@@ -33,7 +33,7 @@ fnara/
 │  └─ PULL_REQUEST_TEMPLATE.md
 ├─ apps/
 │  ├─ dashboard/            shell route, /health, Tailwind, PrimeNG
-│  ├─ api/                  /health, CORS placeholder, env validation
+│  ├─ api/                  /health, /v1/me, sign-in, database access, errors
 │  ├─ sdk/                  core (fnara.js, fnara.mjs), snippet, separately loaded files
 │  └─ studio/               fnara-studio.js stub
 ├─ packages/
@@ -92,7 +92,9 @@ Each app also gets its own `.env.example` or env notes.
 | Events | `events`, one partition per month |
 
 - **Closed to browsers.** Row-level security without policies, and no rights for `anon`, `authenticated` or `service_role`,
-  on tables that later migrations create too. The dashboard and the SDK go through the API, which gets a database role of its own.
+  on tables that later migrations create too. The dashboard and the SDK go through the API, which has a database role of its own:
+  `fnara_api` reads and writes rows, skips row-level security, and reaches events only through the parent table.
+  A migration that adds a table grants `fnara_api` its rights; `pnpm test:db` fails when it forgets.
 - **One project per row.** Every foreign key between a project's tables carries `project_id`, so the database refuses a row
   that points at another project. Deleting a project removes everything under it, except its files in storage: their paths start with the project id.
 - **Drafts and versions.** A guide, article or update is a `content_items` row plus a row with the same id in `flows`, `articles`
@@ -102,6 +104,30 @@ Each app also gets its own `.env.example` or env notes.
 - **Files.** Buckets `assets` and `releases`: public to read, written only by the API.
 
 `seed.sql` adds the dev account, one demo project and one live flow of each type.
+
+## API
+
+`CoreModule` (`apps/api/src/core.module.ts`) applies the same rules to every route:
+
+- **Signed in by default.** `@Public()` opens a route (`/health`, and later `/sdk/*`). The configuration picks how tokens are checked:
+  a shared secret, or the public keys of Supabase Auth.
+- **Project in the path.** A route about a project is `/v1/projects/:projectId/...`. That name alone turns on the membership check:
+  404 for strangers, 403 for editors on `@OwnerOnly()`. Another parameter name after `projects/` fails every request.
+  An id further down the path (`.../guides/:guideId`) is the handler's job: every query also filters on `project_id`.
+- **Checked input.** `@Body`, `@Query` and `@Param` need a `{ schema }`. Without one the route fails every request.
+  For ids use `z.guid()`: `z.uuid()` refuses the ids in the seed.
+- **One error shape,** `ApiErrorBody` in the contracts. Throw `ApiError`: any other error is answered with a general message.
+- **Logs** carry the request id, and the route's pattern instead of the address. No tokens, bodies, queries or values from database errors.
+- **Database.** `Database.query` and `Database.transaction`, with `$1` parameters. Statements stop after 15 seconds.
+  A connection that breaks or stops answering is closed, and the request gets 503.
+- **CORS.** `/v1` for `API_CORS_ORIGINS`, `/sdk` for the allowed websites of the project. A `/sdk` preflight always gets a yes: it has no
+  key to look at, and refusing it would hide the website from the turned-away list.
+- **`/sdk/*`.** `SdkGuard` checks every route there: `projectKey` in the body, then the `Origin`, then the limits (`person` in the body, address, key).
+  A route adds `@Public()` and gets its project from `@SdkProjectId()`. Keys and websites are kept in memory for 30 seconds, so a removal
+  reaches every instance within a minute. Limits are counted in memory too: each instance of the API has its own.
+- **Keys.** A new project needs `ProjectKeys.create(tx, projectId, 'public')`. `signingSecrets(projectId)` gives every secret to check a signature with.
+
+`pnpm test` runs without Docker. `*.int-spec.ts` runs against the local stack with `pnpm test:api`.
 
 ## Local Supabase
 
@@ -145,7 +171,7 @@ instance that the operator supplies. It contains no dev keys.
   `TURBO_TOKEN` and `TURBO_TEAM`, with no code change.
 - `ci.yml`: boundary check, then lint, typecheck, test and build for affected packages,
   then size check.
-- `database.yml`: starts the local stack and runs `pnpm test:db` when `supabase/`, `docker/` or the scripts change.
+- `database.yml`: starts the local stack and runs `pnpm test:db` and `pnpm test:api` when the database, the API, the contracts or the scripts change.
 - `release.yml`: manual. Picks patch/minor/major, folds `CHANGELOG.md` (`scripts/release.mjs`), runs `pnpm verify`, publishes the dashboard to Netlify, then commits, tags and creates a GitHub Release.
 - `deploy-dashboard.yml`: PR previews on Netlify. Merging to `main` does not publish.
 - `deploy-db.yml`: applies `supabase/migrations` to the staging Supabase project on pushes to `main`.

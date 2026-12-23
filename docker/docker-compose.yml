@@ -12,7 +12,14 @@ services:
       API_PORT: "3000"
       API_CORS_ORIGINS: ${API_CORS_ORIGINS:?set the dashboard origin}
       SUPABASE_URL: ${SUPABASE_URL:?set the Supabase URL}
-      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?set the service role key}
+      # The fnara_api role, over TLS. For a private CA, mount its file and add &sslrootcert=/path/to/ca.crt.
+      API_DATABASE_URL: ${API_DATABASE_URL:?set postgres://fnara_api:<password>@<host>:5432/<database>?sslmode=verify-full}
+      # Only when Supabase Auth signs tokens with a shared secret (HS256).
+      SUPABASE_JWT_SECRET: ${SUPABASE_JWT_SECRET:-}
+      # Encrypts signing secrets. Make it once with: openssl rand -base64 32
+      API_SECRETS_KEY: ${API_SECRETS_KEY:-}
+      # How many proxies stand in front of the API. Rate limits need the caller's real address.
+      API_PROXY_HOPS: ${API_PROXY_HOPS:-0}
     ports: ["3000:3000"]
     restart: unless-stopped
 
