@@ -1,3 +1,4 @@
+import { get } from 'node:http';
 import { expect, test } from '@playwright/test';
 
 /** Guards the places the example release points at, and the behaviour the guides will be tried on. */
@@ -70,3 +71,12 @@ for (const path of ['/home', '/projects', '/ar', '/strict']) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   });
 }
+
+test('an address that cannot be parsed does not stop the server', async ({ request, baseURL }) => {
+  // Sent with node:http, because a browser would clean up the address first.
+  const status = await new Promise((resolve, reject) => {
+    get(baseURL!, { path: '//' }, (response) => resolve(response.resume().statusCode)).on('error', reject);
+  });
+  expect(status).toBe(400);
+  expect((await request.get('/home')).status()).toBe(200);
+});

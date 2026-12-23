@@ -59,8 +59,11 @@ async function answer(host, path) {
 }
 
 createServer(async (request, response) => {
-  const { pathname } = new URL(request.url ?? '/', SITE);
   try {
+    // An address such as `//` cannot be parsed, and an error outside this `try` would stop the server.
+    const url = URL.parse(request.url ?? '/', SITE);
+    if (!url) return void response.writeHead(400, { 'content-type': 'text/plain' }).end('Bad address');
+    const { pathname } = url;
     const { status = 200, headers = {}, body } = (await answer(request.headers.host, pathname)) ?? { status: 404, body: 'Not found' };
     const type = status === 404 ? 'text/plain' : (TYPES[extname(pathname)] ?? 'text/html');
     response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', ...headers }).end(body);
