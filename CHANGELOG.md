@@ -7,6 +7,7 @@ The Release workflow folds Unreleased into a dated version entry.
 
 ### Added
 - Contracts: shapes and checks for the six guide types, release files and events, with an example release.
+- Element finder: finds the element a guide points at, says how far the match can be trusted, and never picks between two equal matches.
 
 ## [0.2.0] - 2026-12-21
 
