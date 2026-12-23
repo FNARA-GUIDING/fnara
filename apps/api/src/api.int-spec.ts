@@ -1,48 +1,32 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { ApiErrorBody } from '@fnara/contracts';
 import { decodeJwt, type JWTPayload, SignJWT, UnsecuredJWT } from 'jose';
-import { Client } from 'pg';
+import type { Client } from 'pg';
 import { Database } from './database.js';
-import { loadEnv } from './env.js';
+import { connectAsAdmin, env, type Person, signUp } from './testing/local-stack.js';
 import { ProjectController } from './testing/project.controller.js';
 import { captureLogs, startApp, withToken } from './testing/test-app.js';
 
 // Against the local stack (`pnpm dev:db`), with people who really sign up. Everything made here is deleted at the end.
-const env = loadEnv();
 const DEMO = '00000000-0000-0000-0000-000000000001';
 const run = crypto.randomUUID();
 const project = crypto.randomUUID();
 const otherProject = crypto.randomUUID();
 
-// Variables of the shell win over docker/dev/dev.env.
-if (![process.env.DATABASE_URL, env.API_DATABASE_URL, env.SUPABASE_URL].every((url) => new URL(url!).hostname === '127.0.0.1')) {
-  throw new Error('These tests write to the database: they run only against the local stack');
-}
-const admin = new Client({ connectionString: process.env.DATABASE_URL });
+let admin: Client;
 let app: NestExpressApplication;
 let call: Awaited<ReturnType<typeof startApp>>['call'];
 let db: Database;
-let owner: { id: string; token: string };
-let editor: { id: string; token: string };
-
-async function signUp(name: string) {
-  const response = await fetch(`${env.SUPABASE_URL}/auth/v1/signup`, {
-    method: 'POST',
-    headers: { apikey: process.env.SUPABASE_ANON_KEY!, 'content-type': 'application/json' },
-    body: JSON.stringify({ email: `${name}-${run}@example.com`, password: crypto.randomUUID() }),
-  });
-  const { access_token: token } = (await response.json()) as { access_token?: string };
-  if (!token) throw new Error(`Sign-up failed: ${response.status}. Is the local stack running (pnpm dev:db)?`);
-  return { id: decodeJwt(token).sub!, token };
-}
+let owner: Person;
+let editor: Person;
 
 /** The owner's own token, changed and signed again. */
 const forged = (change: JWTPayload, secret = env.SUPABASE_JWT_SECRET!) =>
   new SignJWT({ ...decodeJwt(owner.token), ...change }).setProtectedHeader({ alg: 'HS256' }).sign(new TextEncoder().encode(secret));
 
 beforeAll(async () => {
-  await admin.connect();
-  [owner, editor] = await Promise.all([signUp('owner'), signUp('editor')]);
+  admin = await connectAsAdmin();
+  [owner, editor] = await Promise.all([signUp(`owner-${run}`), signUp(`editor-${run}`)]);
   await admin.query('insert into projects (id, name) values ($1, $3), ($2, $3)', [project, otherProject, run]);
   await admin.query(`insert into memberships values ($1, $2, 'owner'), ($1, $3, 'editor')`, [project, owner.id, editor.id]);
   ({ app, call } = await startApp(env, { controllers: [ProjectController], mayCallSdk: (origin) => origin === 'https://customer.example.com' }));
@@ -85,7 +69,7 @@ describe('GET /v1/me', () => {
   });
 
   it('refuses a valid token whose account was deleted', async () => {
-    const gone = await signUp('gone');
+    const gone = await signUp(`gone-${run}`);
     expect(await status('/v1/me', withToken(gone.token))).toBe(200);
     await admin.query('delete from auth.users where id = $1', [gone.id]);
     expect(await status('/v1/me', withToken(gone.token))).toBe(401);
@@ -94,8 +78,8 @@ describe('GET /v1/me', () => {
 
 describe('a project', () => {
   it('opens for its members, with their role', async () => {
-    expect(await (await call(`/v1/projects/${project}`, withToken(owner.token))).json()).toEqual({ id: project, role: 'owner' });
-    expect(await (await call(`/v1/projects/${project.toUpperCase()}`, withToken(editor.token))).json()).toEqual({ id: project, role: 'editor' });
+    expect(await (await call(`/v1/projects/${project}`, withToken(owner.token))).json()).toEqual({ id: project, name: run, role: 'owner' });
+    expect(await (await call(`/v1/projects/${project.toUpperCase()}`, withToken(editor.token))).json()).toEqual({ id: project, name: run, role: 'editor' });
   });
 
   it("answers the same 404 for someone else's, an unknown and a wrong id", async () => {

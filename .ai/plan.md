@@ -116,6 +116,10 @@ Each app also gets its own `.env.example` or env notes.
 - **Logs** carry the request id, and the route's pattern instead of the address. No tokens, bodies, queries or values from database errors.
 - **Database.** `Database.query` and `Database.transaction`, with `$1` parameters. Statements stop after 15 seconds.
   A connection that breaks or stops answering is closed, and the request gets 503.
+- **Members.** Everything that changes who belongs to a workspace runs in `changeMembers` or `changeMembersAsOwner`
+  (`apps/api/src/workspaces/member-changes.ts`). They lock the project, so the last owner stays even with two requests at once.
+- **Email.** `Mailer` (`apps/api/src/email/mailer.ts`) is one method, `send`. In development it writes to the log. In production it fails until a
+  provider is chosen, because invitation links let people in and must not be in a log.
 - **CORS.** `/v1` for `API_CORS_ORIGINS`. `/sdk` asks `WEBSITE_CHECK`, which refuses everyone until `allowed_origins` is used.
 
 `pnpm test` runs without Docker. `*.int-spec.ts` runs against the local stack with `pnpm test:api`.

@@ -8,6 +8,7 @@ const originsSchema = z.string().transform((list, ctx) => {
       ctx.addIssue(`"${origin}" is not an origin. Write it like https://app.example.com, without a path or a slash at the end`);
     }
   }
+  if (!origins.length) ctx.addIssue('Give at least one origin');
   return origins;
 });
 
@@ -31,7 +32,7 @@ function databaseProblem(address: string): string | undefined {
 const envSchema = z.object({
   NODE_ENV: z.string().optional(),
   API_PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
-  /** Comma-separated origins of the dashboard. */
+  /** Comma-separated origins of the dashboard. Links in emails open the first one. */
   API_CORS_ORIGINS: originsSchema.prefault('http://localhost:4200'),
   /** Not `DATABASE_URL`, which is the administrator's and used by tooling. */
   API_DATABASE_URL: z.string().superRefine((address, ctx) => {

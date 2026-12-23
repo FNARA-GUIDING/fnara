@@ -6,11 +6,12 @@ import { HealthController } from './health.controller.js';
 import { corsPolicies, WEBSITE_CHECK } from './http/cors.js';
 import { withRequestContext } from './http/request-context.js';
 import { MeController } from './me.controller.js';
+import { WorkspacesModule } from './workspaces/workspaces.module.js';
 
 @Module({ controllers: [HealthController, MeController] })
 export class AppModule {
   static with(env: Env): DynamicModule {
-    return { module: AppModule, imports: [CoreModule.with(env)] };
+    return { module: AppModule, imports: [CoreModule.with(env), WorkspacesModule] };
   }
 }
 

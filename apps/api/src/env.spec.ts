@@ -29,6 +29,7 @@ describe('loadEnv', () => {
     ["Supabase's own administrator", { API_DATABASE_URL: 'postgres://supabase_admin:x@db/postgres' }],
     ['another kind of address', { API_DATABASE_URL: 'https://fnara_api:x@db/postgres' }],
     ['a short secret', { SUPABASE_JWT_SECRET: 'short' }],
+    ['no origin', { API_CORS_ORIGINS: ',' }],
     ['any origin', { API_CORS_ORIGINS: '*' }],
     ['an origin with a slash', { API_CORS_ORIGINS: 'https://a.example.com/' }],
   ])('refuses %s, without printing the password', (_, change) => {
