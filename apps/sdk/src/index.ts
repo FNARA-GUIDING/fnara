@@ -1,4 +1,4 @@
-import type { FlowManifest } from '@fnara/contracts';
+import type { Flow } from '@fnara/contracts';
 import { OVERLAY_ROOT_ID, ensureShadowRoot } from '@fnara/ui-primitives';
 
 export interface InitOptions {
@@ -35,6 +35,6 @@ export function loadStudio(): void {
   document.head.appendChild(script);
 }
 
-export function getState(): { options: InitOptions | undefined; identity: Identity | undefined; flows: FlowManifest[] } {
+export function getState(): { options: InitOptions | undefined; identity: Identity | undefined; flows: Flow[] } {
   return { options, identity, flows: [] };
 }

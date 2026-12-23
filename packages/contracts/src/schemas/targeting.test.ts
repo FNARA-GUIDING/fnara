@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { elementTargetSchema, pageRuleSchema, personRuleSchema, targetingSchema, traitsSchema } from './index.js';
+
+const ok = (schema: { safeParse(v: unknown): { success: boolean } }, value: unknown) => schema.safeParse(value).success;
+
+describe('targeting', () => {
+  const base = {
+    pages: [], people: { match: 'all', rules: [] }, trigger: { type: 'page_load' }, repeat: 'once', delaySeconds: 0, priority: 1,
+  };
+
+  it('refuses an end before the start, across time zones', () => {
+    expect(ok(targetingSchema, { ...base, startsAt: '2026-01-01T10:00:00Z', endsAt: '2026-01-01T10:30:00Z' })).toBe(true);
+    expect(ok(targetingSchema, { ...base, startsAt: '2026-01-01T10:00:00Z', endsAt: '2026-01-01T10:30:00+02:00' })).toBe(false);
+    expect(ok(targetingSchema, { ...base, startsAt: '2026-01-01T10:00:00' })).toBe(false);
+  });
+
+  it('refuses unknown repeat and trigger values', () => {
+    expect(ok(targetingSchema, { ...base, repeat: 'weekly' })).toBe(false);
+    expect(ok(targetingSchema, { ...base, trigger: { type: 'event' } })).toBe(false);
+  });
+
+  it('checks page rules', () => {
+    expect(ok(pageRuleSchema, { op: 'url_matches', value: '^https://app\\.', join: 'and' })).toBe(true);
+    expect(ok(pageRuleSchema, { op: 'url_matches', value: '(', join: 'and' })).toBe(false);
+    expect(ok(pageRuleSchema, { op: 'path_is', value: 'home', join: 'and' })).toBe(false);
+    expect(ok(pageRuleSchema, { op: 'path_is', value: '/home' })).toBe(false);
+  });
+
+  it.each([
+    ['path_is', '/home?tab=1'],
+    ['path_starts_with', '/home#top'],
+    ['path_starts_with', 'home'],
+    ['has_param', '=1'],
+    ['has_param', ' =1'],
+    ['url_contains', ' '],
+  ])('refuses the page rule %s %j, which can never match', (op, value) => {
+    expect(ok(pageRuleSchema, { op, value, join: 'and' })).toBe(false);
+  });
+
+  it('accepts a parameter with or without a value', () => {
+    for (const value of ['tab', 'tab=1', 'tab=']) expect(ok(pageRuleSchema, { op: 'has_param', value, join: 'and' })).toBe(true);
+  });
+
+  it('checks that a person rule has the value its operator needs', () => {
+    expect(ok(personRuleSchema, { trait: 'age', op: 'greater_than', value: 3 })).toBe(true);
+    expect(ok(personRuleSchema, { trait: 'age', op: 'greater_than', value: 'old' })).toBe(false);
+    expect(ok(personRuleSchema, { trait: 'plan', op: 'is' })).toBe(false);
+    expect(ok(personRuleSchema, { trait: 'plan', op: 'is_set', value: 'x' })).toBe(false);
+  });
+
+  it('allows only primitive traits', () => {
+    expect(ok(traitsSchema, { plan: 'pro', seats: 3, admin: true, company: null })).toBe(true);
+    expect(ok(traitsSchema, { company: { name: 'x' } })).toBe(false);
+    expect(ok(traitsSchema, { tags: ['a'] })).toBe(false);
+  });
+
+  it('refuses blank and __proto__ trait names', () => {
+    expect(ok(traitsSchema, { ' ': 1 })).toBe(false);
+    expect(ok(traitsSchema, JSON.parse('{ "plan": "pro", "__proto__": "x" }'))).toBe(false);
+    expect(ok(personRuleSchema, { trait: ' ', op: 'is_set' })).toBe(false);
+  });
+
+  it('an element needs a selector and a known grade', () => {
+    expect(ok(elementTargetSchema, { selectors: [], grade: 'stable' })).toBe(false);
+    expect(ok(elementTargetSchema, { selectors: [{ kind: 'css', value: '#a' }], grade: 'good' })).toBe(false);
+    expect(ok(elementTargetSchema, { selectors: [{ kind: 'css', value: '#a' }], grade: 'stable' })).toBe(true);
+    expect(ok(elementTargetSchema, { selectors: [{ kind: 'css', value: ' ' }], grade: 'stable' })).toBe(false);
+  });
+});
