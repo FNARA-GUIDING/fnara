@@ -1,0 +1,61 @@
+import type { Flow, FlowType, Release } from '@fnara/contracts';
+import type { FlowEventInput } from './events.js';
+import { loadScript, origin } from './files.js';
+import type { FindElement } from './finder.js';
+
+/** What a player gets from the core. */
+export interface PlayerContext {
+  release: Release;
+  /** Shadow root for everything the player draws. Made on first use. */
+  root(): ShadowRoot;
+  find: FindElement;
+  emit(event: FlowEventInput): void;
+  startFlow(flowId: string): void;
+  /** The flow ended by itself. The core forgets it and does not call `stop`. */
+  ended(): void;
+}
+
+/** A flow on the page. */
+export interface Playing {
+  /** Remove every trace from the page. */
+  stop(): void;
+  /** The address changed. */
+  onRoute?(): void;
+}
+
+/** Shows one flow. Returns nothing when there is nothing to show. Wrap own event listeners in `guard`. */
+export type Player<F extends Flow = Flow> = (flow: F, context: PlayerContext) => Playing | undefined;
+
+type PlayerOf<T extends FlowType> = Player<Extract<Flow, { type: T }>>;
+type LoadPlayer = (type: FlowType, filesUrl?: string) => Promise<Player | undefined>;
+
+declare global {
+  /** Each separate file adds its exports here, under its flow type. See `build.mjs`. */
+  var FnaraParts: { [T in FlowType]?: { play: PlayerOf<T> } } | undefined;
+}
+
+/** Players inside the core file: tour, announcement and hotspot, once they exist. */
+const builtIn: { [T in FlowType]?: PlayerOf<T> } = {};
+
+/** Players in a file of their own. */
+const separate: { [T in FlowType]?: string } = {
+  checklist: 'fnara-checklist.js',
+  survey: 'fnara-survey.js',
+  resource_center: 'fnara-resource-center.js',
+};
+
+const loading = new Map<FlowType, Promise<void>>();
+
+/** Undefined when this SDK cannot show the type. A failed file is tried again next time. */
+export const loadPlayer: LoadPlayer = async (type, filesUrl = origin.filesUrl) => {
+  const file = separate[type];
+  // A bundled SDK without `filesUrl` does not know where the files are.
+  if (file && !filesUrl) return undefined;
+  if (file && !globalThis.FnaraParts?.[type]) {
+    if (!loading.has(type)) {
+      loading.set(type, loadScript(filesUrl.replace(/\/?$/, '/') + file).finally(() => loading.delete(type)));
+    }
+    await loading.get(type);
+  }
+  return (builtIn[type] ?? globalThis.FnaraParts?.[type]?.play) as Player | undefined;
+};

@@ -7,6 +7,7 @@ The Release workflow folds Unreleased into a dated version entry.
 
 ### Added
 - Contracts: shapes and checks for the six guide types, release files and events, with an example release.
+- SDK: loads the published release and keeps the last good one, knows the person, follows page changes in single-page apps, and never lets its own errors reach the site.
 
 ## [0.2.0] - 2026-12-21
 

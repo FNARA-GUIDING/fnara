@@ -34,7 +34,7 @@ fnara/
 ├─ apps/
 │  ├─ dashboard/            shell route, /health, Tailwind, PrimeNG
 │  ├─ api/                  /health, CORS placeholder, env validation
-│  ├─ sdk/                  fnara.js, fnara.mjs, init/identify stubs
+│  ├─ sdk/                  core (fnara.js, fnara.mjs), snippet, separately loaded files
 │  └─ studio/               fnara-studio.js stub
 ├─ packages/
 │  ├─ contracts/            types; /schemas holds Zod
@@ -69,7 +69,8 @@ Each app also gets its own `.env.example` or env notes.
   They may not import `@fnara/contracts/schemas`, any app, or any third-party runtime package.
 - `ui-primitives` is used only by `sdk` and `studio`.
 - Enforced by ESLint and by `scripts/check-boundaries.mjs` in CI.
-- `sdk` size budget: 15 KB minified and gzipped, checked by `scripts/check-size.mjs`.
+- `sdk` size budget: 15 KB minified and gzipped for the core. Survey, checklist and resource center are separate
+  files, loaded when a page needs one, with their own budgets. All checked by `scripts/check-size.mjs`.
 - `sdk` loads `studio` at runtime by injecting a script, never by static import.
 - Shadow roots: `#fnara-overlay-root` and `#fnara-banner-root`.
 
