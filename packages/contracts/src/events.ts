@@ -34,6 +34,7 @@ export interface StepViewedEvent extends FlowEventBase {
   stepId: string;
 }
 
+/** See `Flow` for what completes each type. */
 export interface GuideCompletedEvent extends FlowEventBase {
   type: 'guide_completed';
 }

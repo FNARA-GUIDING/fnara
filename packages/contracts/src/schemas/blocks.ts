@@ -44,9 +44,12 @@ export const tourBlocksSchema = listOf(blockSchema, 1, 20);
 export const hasButton = (blocks: Block[], ...types: string[]) =>
   blocks.some((b) => b.type === 'button' && types.includes(b.action.type));
 
-/** A button that goes on, ends the flow or leaves the page. Opening a new tab does none of these. */
-export const hasWayOn = (blocks: Block[]) =>
-  blocks.some((b) => b.type === 'button' && !(b.action.type === 'open_page' && b.action.newTab));
+/** A button that opens a page in place of this one. `mailto:` and `tel:` open another app and leave the page as it is. */
+export const leavesPage = (blocks: Block[]) =>
+  blocks.some((b) => b.type === 'button' && b.action.type === 'open_page' && !b.action.newTab && !/^(?:mailto|tel):/i.test(b.action.url));
+
+/** A button that goes on, ends the flow or leaves the page. */
+export const hasWayOn = (blocks: Block[]) => hasButton(blocks, 'next', 'done', 'close', 'start_flow') || leavesPage(blocks);
 
 /** Blocks outside a tour, where there is no next step. */
 export const blocksSchema = tourBlocksSchema.refine((blocks) => !hasButton(blocks, 'next'), 'Only tours have a next step');

@@ -1,11 +1,16 @@
 export type ButtonAction =
-  /** Tours only. On the last step it finishes the tour. */
+  /** Tours only. Moves to the next step. */
   | { type: 'next' }
   /** Ends the flow as completed. */
   | { type: 'done' }
   /** Ends the flow as dismissed. */
   | { type: 'close' }
+  /**
+   * Never completes an announcement or a hotspot flow. In a tour, a page opened in the same tab also moves to the
+   * next step, which shows on the new page. A new tab, `mailto:` and `tel:` leave the step as it is.
+   */
   | OpenPageAction
+  /** Ends the flow without completing it, then starts the other one. */
   | StartFlowAction;
 
 export interface OpenPageAction {
