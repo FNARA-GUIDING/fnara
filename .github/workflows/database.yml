@@ -1,0 +1,36 @@
+# Starts the local Supabase stack and runs `pnpm test:db`. Kept out of `pnpm verify`, which needs no Docker.
+name: Database tests
+
+on:
+  pull_request:
+    paths: [supabase/**, docker/**, scripts/dev-db.mjs, package.json, .github/workflows/database.yml]
+  push:
+    branches: [main, dev]
+    paths: [supabase/**, docker/**, scripts/dev-db.mjs, package.json, .github/workflows/database.yml]
+
+concurrency:
+  group: database-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm dev:db
+      # The seed must be safe to run again.
+      - run: pnpm dev:db
+      - run: pnpm test:db
+      - name: Show the stack's logs
+        if: failure()
+        run: docker compose -f docker/docker-compose.dev.yml logs --tail 100
