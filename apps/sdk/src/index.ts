@@ -1,40 +1,45 @@
-import type { Flow } from '@fnara/contracts';
-import { OVERLAY_ROOT_ID, ensureShadowRoot } from '@fnara/ui-primitives';
+import { createCore, type Core, type InitOptions } from './core.js';
+import { guard } from './guard.js';
 
-export interface InitOptions {
-  projectId: string;
-  apiUrl: string;
-  /** Where to load the studio script from. Loaded lazily, never bundled. */
-  studioUrl?: string;
+export type { InitOptions } from './core.js';
+export type { IdentifyOptions } from './person.js';
+
+const MAX_EARLY_CALLS = 100;
+
+let core: Core | undefined;
+/** Calls made before `init`, in order. */
+const early: (() => void)[] = [];
+
+/** A public call. Waits for `init` when it comes first. */
+function call<A extends unknown[]>(run: (core: Core, ...args: A) => void | Promise<void>): (...args: A) => void {
+  const guarded = guard((...args: A) => {
+    if (core) return run(core, ...args);
+    if (early.length < MAX_EARLY_CALLS) early.push(() => guarded(...args));
+  });
+  return guarded;
 }
 
-export interface Identity {
-  userId: string;
-  traits?: Record<string, string>;
-}
+/** Starts the SDK. Only the first valid call counts. */
+export const init = guard((options: InitOptions) => {
+  if (core || !options?.projectKey || !options.pointerUrl) return;
+  core = createCore(options);
+  for (const run of early.splice(0)) run();
+});
 
-let options: InitOptions | undefined;
-let identity: Identity | undefined;
+/** Says who the person is. Traits are added to the ones already known. */
+export const identify = call((core, ...args: Parameters<Core['identify']>) => core.identify(...args));
 
-export function init(opts: InitOptions): void {
-  options = opts;
-  ensureShadowRoot(OVERLAY_ROOT_ID);
-}
+/** Records something the person did, by name. */
+export const track = call((core, name: string) => core.track(name));
 
-export function identify(next: Identity): void {
-  identity = next;
-}
+/** Shows a flow now, whatever its audience. */
+export const start = call((core, flowId: string) => core.start(flowId));
+
+/** Tells the SDK the page changed. Needed only when the address stays the same. */
+export const page = call((core) => core.page());
+
+/** Forgets the person and removes every guide from the page. Call it on sign out. */
+export const reset = call((core) => core.reset());
 
 /** Injects the studio script at runtime. The SDK never imports the studio statically. */
-export function loadStudio(): void {
-  const url = options?.studioUrl;
-  if (!url) return;
-  const script = document.createElement('script');
-  script.src = url;
-  script.async = true;
-  document.head.appendChild(script);
-}
-
-export function getState(): { options: InitOptions | undefined; identity: Identity | undefined; flows: Flow[] } {
-  return { options, identity, flows: [] };
-}
+export const loadStudio = call((core) => core.loadStudio());

@@ -1,6 +1,20 @@
+import { rm } from 'node:fs/promises';
 import { build } from 'esbuild';
 
-const common = { entryPoints: ['src/index.ts'], bundle: true, minify: true, target: 'es2020', legalComments: 'none' };
+const common = { bundle: true, minify: true, target: 'es2020', legalComments: 'none' };
+const separate = { survey: 'survey', checklist: 'checklist', resource_center: 'resource-center' };
 
-await build({ ...common, format: 'iife', globalName: 'Fnara', outfile: 'dist/fnara.js' });
-await build({ ...common, format: 'esm', outfile: 'dist/fnara.mjs' });
+await rm('dist', { recursive: true, force: true });
+await build({ ...common, entryPoints: ['src/browser.ts'], format: 'iife', outfile: 'dist/fnara.js' });
+await build({ ...common, entryPoints: ['src/index.ts'], format: 'esm', outfile: 'dist/fnara.mjs' });
+
+// Loaded by the core when a page needs one (`src/players.ts`). Each needs a budget in `scripts/check-size.mjs`.
+for (const [type, name] of Object.entries(separate)) {
+  await build({
+    ...common,
+    entryPoints: [`src/parts/${name}.ts`],
+    format: 'iife',
+    globalName: `FnaraParts.${type}`,
+    outfile: `dist/fnara-${name}.js`,
+  });
+}
