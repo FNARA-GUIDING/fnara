@@ -1,11 +1,11 @@
-# Applies supabase/migrations to the staging Supabase project whenever migrations change on main.
+# Applies supabase/migrations to the staging Supabase project whenever migrations change on dev.
 # Needs secrets SUPABASE_ACCESS_TOKEN, SUPABASE_DB_PASSWORD and SUPABASE_PROJECT_ID
 # (store them in the `staging` GitHub Environment). Without them the job is skipped.
 name: Deploy database
 
 on:
   push:
-    branches: [main]
+    branches: [dev]
     paths: [supabase/migrations/**, .github/workflows/deploy-db.yml]
   workflow_dispatch:
 

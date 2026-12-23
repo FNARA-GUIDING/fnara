@@ -119,8 +119,8 @@ instance that the operator supplies. It contains no dev keys.
 - `ci.yml`: boundary check, then lint, typecheck, test and build for affected packages,
   then size check.
 - `release.yml`: manual. Picks patch/minor/major, folds `CHANGELOG.md` (`scripts/release.mjs`), runs `pnpm verify`, publishes the dashboard to Netlify, then commits, tags and creates a GitHub Release.
-- `deploy-dashboard.yml`: PR previews on Netlify. Merging to `main` does not publish.
-- `deploy-db.yml`: applies `supabase/migrations` to the staging Supabase project on pushes to `main`.
+- `deploy-dashboard.yml`: PR previews on Netlify. Feature PRs target `dev`. Merging to `dev` or `main` does not publish.
+- `deploy-db.yml`: applies `supabase/migrations` to the staging Supabase project on pushes to `dev`.
 
 ## Implementation order
 
