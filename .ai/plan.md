@@ -28,7 +28,7 @@ Do not upgrade it without a licensing decision.
 fnara/
 ├─ .ai/plan.md
 ├─ .github/
-│  ├─ workflows/{ci,release}.yml
+│  ├─ workflows/{ci,database,release}.yml
 │  ├─ ISSUE_TEMPLATE/{bug_report,feature_request}.yml
 │  └─ PULL_REQUEST_TEMPLATE.md
 ├─ apps/
@@ -47,7 +47,7 @@ fnara/
 │  ├─ docker-compose.yml        single-tenant Enterprise template
 │  ├─ docker-compose.dev.yml    local Supabase for developers
 │  └─ dev/                      gateway config, roles.sql, migration script, env defaults
-├─ supabase/                config.toml, seed.sql, migrations/
+├─ supabase/                config.toml, seed.sql, migrations/, tests/
 ├─ scripts/                 check-boundaries.mjs, check-size.mjs, release.mjs
 ├─ docs/env.md
 ├─ turbo.json, pnpm-workspace.yaml, package.json, eslint.config.mjs
@@ -74,10 +74,30 @@ Each app also gets its own `.env.example` or env notes.
 - `sdk` loads `studio` at runtime by injecting a script, never by static import.
 - Shadow roots: `#fnara-overlay-root` and `#fnara-banner-root`.
 
-## Database starter
+## Database
 
-Tables `projects`, `flows`, `flow_versions` and `telemetry_events`, all with row-level
-security enabled. `seed.sql` adds one demo project and flow.
+`supabase/migrations/20260101000000_init.sql` is the starter. The `20261223…` files build v1 on top of it, by subject:
+
+| Subject | Tables |
+|---|---|
+| Access | `accounts`, `projects`, `memberships`, `invitations`, `project_languages`, `allowed_origins`, `turned_away_origins`, `project_keys`, `builder_sessions` |
+| Content | `content_items`, `content_versions`, `content_translations`, `flows`, `folders`, `flow_elements`, `assets` |
+| Knowledge base and updates | `collections`, `articles`, `article_feedback`, `updates_pages`, `product_updates`, `update_labels`, `product_update_labels`, `update_reactions` |
+| Delivery | `releases` |
+| People | `end_users`, `flow_progress`, `attribute_definitions`, `event_definitions`, `survey_responses`, `survey_answers` |
+| Events | `events`, one partition per month |
+
+- **Closed to browsers.** Row-level security without policies, and no rights for `anon`, `authenticated` or `service_role`,
+  on tables that later migrations create too. The dashboard and the SDK go through the API, which gets a database role of its own.
+- **One project per row.** Every foreign key between a project's tables carries `project_id`, so the database refuses a row
+  that points at another project. Deleting a project removes everything under it, except its files in storage: their paths start with the project id.
+- **Drafts and versions.** A guide, article or update is a `content_items` row plus a row with the same id in `flows`, `articles`
+  or `product_updates`. The draft and the versions are JSON. Versions never change, and hold their translations.
+- **Events.** A daily `pg_cron` job makes the partitions three months ahead. It gives way to writers when the tables are busy. Events that fit none wait in `events_default`.
+  Nothing deletes events: how long to keep them is not decided.
+- **Files.** Buckets `assets` and `releases`: public to read, written only by the API.
+
+`seed.sql` adds the dev account, one demo project and one live flow of each type.
 
 ## Local Supabase
 
@@ -121,6 +141,7 @@ instance that the operator supplies. It contains no dev keys.
   `TURBO_TOKEN` and `TURBO_TEAM`, with no code change.
 - `ci.yml`: boundary check, then lint, typecheck, test and build for affected packages,
   then size check.
+- `database.yml`: starts the local stack and runs `pnpm test:db` when `supabase/`, `docker/` or the scripts change.
 - `release.yml`: manual. Picks patch/minor/major, folds `CHANGELOG.md` (`scripts/release.mjs`), runs `pnpm verify`, publishes the dashboard to Netlify, then commits, tags and creates a GitHub Release.
 - `deploy-dashboard.yml`: PR previews on Netlify. Merging to `main` does not publish.
 - `deploy-db.yml`: applies `supabase/migrations` to the staging Supabase project on pushes to `main`.
@@ -142,7 +163,7 @@ Work happens on `chore/scaffold`. No commit or push without a request.
 - `pnpm install`, `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` pass.
 - A deliberate forbidden import in `sdk` fails both boundary checks.
 - `sdk` bundle is under budget.
-- Dev compose starts healthy, migrations and seed apply, a REST query returns the seed row, and a file can be uploaded to
+- Dev compose starts healthy, migrations and seed apply, `pnpm test:db` passes, and a file can be uploaded to
   and read back from a test bucket through `/storage/v1`.
 - `npx supabase start` and `npx supabase db reset` succeed.
 - `GET /health` answers on the API, and the dashboard `/health` route renders.

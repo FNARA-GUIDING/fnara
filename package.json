@@ -16,6 +16,7 @@
     "release": "node scripts/release.mjs",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "check:size": "node scripts/check-size.mjs",
+    "test:db": "node --test --test-concurrency=1 \"supabase/tests/*.test.mjs\"",
     "dev:db": "node scripts/dev-db.mjs",
     "dev:db:reset": "node scripts/dev-db.mjs --reset",
     "dev:db:stop": "node scripts/dev-db.mjs --stop"
