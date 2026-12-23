@@ -120,3 +120,8 @@ test('functions pin their search path, and only the account trigger runs as its 
   for (const f of functions) assert.ok(f.config?.includes('search_path=""'), f.name);
   assert.deepEqual(functions.filter((f) => f.definer).map((f) => f.name), ['sync_account']);
 });
+
+test('the demo project allows the demo site', () => {
+  const allowed = rows(`select origin from allowed_origins where project_id = '00000000-0000-0000-0000-000000000001' and origin = 'http://localhost:4300'`);
+  assert.equal(allowed.length, 1);
+});

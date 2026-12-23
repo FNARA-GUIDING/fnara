@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>موقع تجريبي</title>
+    <link rel="stylesheet" href="/style.css" />
+    <!-- fnara snippet -->
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav aria-label="الرئيسية">
+        <a href="/ar">المشاريع</a>
+        <a href="/home" lang="en">English</a>
+      </nav>
+      <button type="button" data-testid="new-project">مشروع جديد</button>
+      <div class="menu">
+        <button type="button" data-testid="more-menu" aria-haspopup="menu" aria-expanded="false">المزيد</button>
+        <div role="menu" aria-label="المزيد" hidden>
+          <button type="button" role="menuitem">تصدير</button>
+          <button type="button" role="menuitem">أرشفة</button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <section>
+        <h1>المشاريع</h1>
+        <p>هذه صفحة عربية لتجربة الأدلة من اليمين إلى اليسار.</p>
+        <ul id="projects" aria-label="المشاريع">
+          <li>جارٍ التحميل…</li>
+        </ul>
+        <button type="button" data-start="welcome-tour">ابدأ الجولة</button>
+      </section>
+    </main>
+
+    <template id="project-list">
+      <li>الموقع</li>
+      <li>تطبيق الهاتف</li>
+    </template>
+
+    <template id="new-project">
+      <form id="project-form">
+        <label>اسم المشروع <input name="project-name" required autocomplete="off" /></label>
+        <button>إنشاء</button>
+      </form>
+    </template>
+  </body>
+</html>

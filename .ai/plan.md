@@ -35,7 +35,8 @@ fnara/
 │  ├─ dashboard/            shell route, /health, Tailwind, PrimeNG
 │  ├─ api/                  /health, /v1/me, sign-in, database access, errors
 │  ├─ sdk/                  core (fnara.js, fnara.mjs), snippet, separately loaded files
-│  └─ studio/               fnara-studio.js stub
+│  ├─ studio/               fnara-studio.js stub
+│  └─ demo/                 website to try the SDK on, Playwright tests
 ├─ packages/
 │  ├─ contracts/            types; /schemas holds Zod
 │  ├─ ui-primitives/        Shadow DOM and token helpers
@@ -161,7 +162,7 @@ instance that the operator supplies. It contains no dev keys.
 - No Vercel. A self-hosted remote cache server can be added later through `TURBO_API`,
   `TURBO_TOKEN` and `TURBO_TEAM`, with no code change.
 - `ci.yml`: boundary check, then lint, typecheck, test and build for affected packages,
-  then size check.
+  then size check. A second job runs the browser tests of `apps/demo`.
 - `database.yml`: starts the local stack and runs `pnpm test:db` and `pnpm test:api` when the database, the API, the contracts or the scripts change.
 - `release.yml`: manual. Picks patch/minor/major, folds `CHANGELOG.md` (`scripts/release.mjs`), runs `pnpm verify`, publishes the dashboard to Netlify, then commits, tags and creates a GitHub Release.
 - `deploy-dashboard.yml`: PR previews on Netlify. Merging to `main` does not publish.
