@@ -195,6 +195,22 @@ describe('waitForElement', () => {
     expect(await after(100, waiting)).toEqual({ element: pick('button'), grade: 'stable' });
   });
 
+  it('pauses longer after a slow search, and still looks at the time limit', async () => {
+    let clock = 0;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 200)); // Every search takes 200 ms.
+    const waiting = waitForElement(target(testid('late')), { timeoutMs: 1500 });
+    add(button);
+    expect(await after(900, waiting)).toBeUndefined();
+    expect(await after(200, waiting)).toEqual({ element: pick('button'), grade: 'stable' });
+
+    page('');
+    const cutShort = waitForElement(target(testid('late')), { timeoutMs: 500 });
+    add(button);
+    expect(await after(400, cutShort)).toBeUndefined();
+    expect(await after(100, cutShort)).toEqual({ element: pick('button'), grade: 'stable' });
+    now.mockRestore();
+  });
+
   it('sees an attribute that changes late', async () => {
     page('<p>Loading</p>');
     const waiting = waitForElement(target(testid('late')));

@@ -22,9 +22,11 @@ type Root = Document | ShadowRoot;
 const MISSING: FoundElement = { element: null, grade: 'missing' };
 /** One id or one stable attribute, with an optional tag. Any other CSS depends on classes or structure. */
 const STABLE_CSS = /^[\w-]*(#[\w-]+|\[(id|name|aria-label|data-testid)=("([^"\\]|\\.)*"|'([^'\\]|\\.)*')\])$/;
+/** Everything inside one of these can be what a person typed or chose. A button that opens a listbox shows the choice. */
+const FIELD =
+  '[role=textbox],[role=searchbox],[role=combobox],[aria-haspopup=listbox],[contenteditable]:not([contenteditable=false i])';
 /** Not shown as text, or holds what a person typed or chose. */
-const NO_TEXT =
-  'script,style,noscript,template,title,textarea,select,[role=textbox],[role=searchbox],[role=combobox],[role=listbox]';
+const NO_TEXT = `script,style,noscript,template,title,textarea,select,[role=listbox],${FIELD}`;
 
 const IMPLICIT_ROLES: [role: string, css: string][] = [
   ['button', 'button,summary,input[type=button],input[type=submit],input[type=reset]'],
@@ -50,14 +52,28 @@ const matchesCss = (el: Element, css: string): boolean => Element.prototype.matc
 
 const hidesText = (el: Element): boolean => matchesCss(el, NO_TEXT) || (el as HTMLElement).isContentEditable;
 
+/**
+ * True for a field and for everything in it, also across shadow roots. Not for the options of a listbox:
+ * those are the same for everyone. Asks for the attribute, because `isContentEditable` exists only on HTML elements.
+ */
+export function inField(el: Element): boolean {
+  const nearest = Element.prototype.closest.call(el, `${FIELD},[role=listbox]`);
+  if (nearest) return matchesCss(nearest, FIELD);
+  const { host } = el.getRootNode() as Partial<ShadowRoot>;
+  return !!host && inField(host);
+}
+
 function rawText(node: Node): string {
   if (!isElement(node)) return node.nodeType === 3 ? (node.nodeValue ?? '') : '';
   if (hidesText(node)) return '';
   return [...node.childNodes].map(rawText).join('');
 }
 
-/** The text of an element, without anything a person may have typed in it. */
-export const textOf = (el: Element): string => clean(rawText(el));
+/** The text of an element, without anything a person may have typed or chosen in it or around it. */
+export function textOf(el: Element): string {
+  const text = clean(rawText(el));
+  return text && !inField(el) ? text : '';
+}
 
 export function roleOf(el: Element): string | undefined {
   return clean(el.getAttribute('role')).split(' ')[0] || IMPLICIT_ROLES.find(([, css]) => matchesCss(el, css))?.[0];
@@ -117,7 +133,7 @@ function withText(root: Root, text: string): Element[] {
     }
     if (!isElement(node) || (raw !== '' && hidesText(node))) return '';
     if (raw === undefined || clean(raw).length > text.length) return undefined;
-    if (!filledByChild && clean(raw) === text) found.push(node);
+    if (!filledByChild && clean(raw) === text && !inField(node)) found.push(node);
     return raw;
   };
   read(root);
@@ -181,9 +197,11 @@ export function waitForElement(target: ElementTarget, options: WaitOptions = {})
     let pending: ReturnType<typeof setTimeout> | undefined;
     let done = false;
 
-    /** Joins a burst of changes into one search. */
+    let lastSearchMs = 0;
+
+    /** Joins a burst of changes into one search. The pause grows with the search, so a big page stays responsive. */
     const changed = () => {
-      if (!done) pending ??= setTimeout(safely(look), 50);
+      if (!done) pending ??= setTimeout(safely(look), Math.max(50, 5 * lastSearchMs));
     };
     /** Timers run outside the caller, so an error there would reach the page. */
     const safely = (run: () => void) => () => {
@@ -210,6 +228,7 @@ export function waitForElement(target: ElementTarget, options: WaitOptions = {})
 
     function look() {
       pending = undefined;
+      const start = performance.now();
       const roots = searchRoots(doc);
       const found = findIn(roots, target);
       const first = target.selectors[0];
@@ -228,6 +247,7 @@ export function waitForElement(target: ElementTarget, options: WaitOptions = {})
           el.ownerDocument.defaultView?.customElements.whenDefined(el.localName).then(changed, () => {});
         }
       }
+      lastSearchMs = performance.now() - start;
     }
     safely(look)();
   });

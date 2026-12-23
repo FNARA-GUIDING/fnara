@@ -73,6 +73,44 @@ describe('describeElement', () => {
     expect(describeElement(document.querySelector('section')!).selectors[0]).toEqual({ kind: 'text', value: 'Post' });
   });
 
+  it.each([
+    ['a custom select', '<button role="combobox"><span data-pick>Jane Secret</span></button>'],
+    ['a button that opens a listbox', '<button aria-haspopup="listbox"><span data-pick>Jane Secret</span></button>'],
+    ['a chosen picture', '<div role="combobox"><img data-pick alt="Jane Secret"></div>'],
+    ['a textbox', '<div role="textbox"><p><a href="/" data-pick>Jane Secret</a></p></div>'],
+    ['a searchbox', '<div role="searchbox"><b data-pick>Jane Secret</b></div>'],
+    ['svg text in an editor', '<div contenteditable><svg><text data-pick>Jane Secret</text></svg></div>'],
+    ['MathML in an editor', '<div contenteditable="true"><math><mi data-pick>Jane Secret</mi></math></div>'],
+    [
+      'a mention in an editor',
+      '<div contenteditable="true"><i contenteditable="false" data-pick>Jane Secret</i></div>',
+    ],
+    [
+      'a label that points at a chosen value',
+      '<i role="combobox"><b id="v">Jane Secret</b></i><button data-pick aria-labelledby="v"></button>',
+    ],
+  ])('never writes down what is inside a field: %s', (_, html) => {
+    const saved = described(html);
+    expect(saved.grade).toBe('fragile');
+    expect(JSON.stringify(saved)).not.toContain('Secret');
+  });
+
+  it('never writes down a chosen value that a shadow root in the field shows', () => {
+    document.body.innerHTML = '<div role="combobox"><p></p></div>';
+    const shadow = document.querySelector('p')!.attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<a href="/">Jane Secret</a>';
+    expect(JSON.stringify(describeElement(shadow.querySelector('a')!))).not.toContain('Secret');
+  });
+
+  it('describes the options of a listbox, and does not mix them up with the chosen value', () => {
+    const html = '<span>Red</span><ul role="listbox"><li role="option" data-pick>Red</li><li role="option">Blue</li></ul>';
+    const saved = described(`<div role="combobox">${html}</div>`);
+    expect(saved.selectors.slice(0, 2)).toEqual([
+      { kind: 'role', value: 'option', name: 'Red' },
+      { kind: 'text', value: 'Red' },
+    ]);
+  });
+
   it('survives form fields named like DOM properties', () => {
     const fields = ['id', 'children', 'labels', 'name'].map((name) => `<input name="${name}">`).join('');
     const saved = described(`<form data-pick id="trip">${fields}<button>Book</button></form>`);

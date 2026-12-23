@@ -1,5 +1,5 @@
 import type { ElementTarget, Selector } from '@fnara/contracts';
-import { gradeOf, nameOf, onlyMatch, roleOf, searchRoots, textOf } from './find-element.js';
+import { gradeOf, inField, nameOf, onlyMatch, roleOf, searchRoots, textOf } from './find-element.js';
 
 const MAX_TEXT = 80;
 /** Framework counters and random ids: `mat-input-4`, `ember12`, `:r1:`, `_r_a_`, uuids. */
@@ -47,7 +47,9 @@ function byStructure(el: Element): Selector {
  */
 export function describeElement(el: Element, doc: Document = document): ElementTarget {
   const candidates = byAttribute(el);
-  const role = roleOf(el);
+  const around = el.parentElement ?? (el.getRootNode() as Partial<ShadowRoot>).host;
+  // In a field, the picture or title of a chosen option names it as much as its text does.
+  const role = around && inField(around) ? undefined : roleOf(el);
   const name = nameOf(el);
   const text = textOf(el);
   if (role && name && name.length <= MAX_TEXT) candidates.push({ kind: 'role', value: role, name });
