@@ -7,11 +7,13 @@ export const storage = {
       return null;
     }
   },
-  set(key: string, value: string): void {
+  /** Returns false when nothing was stored. An older value may still be there: callers keep their own copy in memory. */
+  set(key: string, value: string): boolean {
     try {
       localStorage.setItem(key, value);
+      return true;
     } catch {
-      // Callers keep their own copy in memory.
+      return false;
     }
   },
   remove(key: string): void {

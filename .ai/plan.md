@@ -38,6 +38,7 @@ fnara/
 │  └─ studio/               fnara-studio.js stub
 ├─ packages/
 │  ├─ contracts/            types; /schemas holds Zod
+│  ├─ targeting/            who sees which guide, and when
 │  ├─ ui-primitives/        Shadow DOM and token helpers
 │  └─ tsconfig/             base, strict app, strict SDK
 ├─ docker/
@@ -65,7 +66,10 @@ Each app also gets its own `.env.example` or env notes.
   the schemas and types in step.
 - `@fnara/contracts/fixtures/release.json` (and `pointer.json`): a full example release for work without the API.
   In `sdk` and `studio`, only test files may import it.
-- `sdk` and `studio` may import only `@fnara/contracts` and `@fnara/ui-primitives`.
+- `@fnara/targeting`: pure functions that decide who sees which guide, and why not. The SDK runs them in the browser, the API
+  for the person check. `@fnara/targeting/cases` holds inputs with their answers: the tests of the package, the SDK and the API run them all.
+- `sdk` and `studio` may import only `@fnara/contracts` and `@fnara/ui-primitives`. `sdk` may also import `@fnara/targeting`,
+  which itself imports only `@fnara/contracts`.
   They may not import `@fnara/contracts/schemas`, any app, or any third-party runtime package.
 - `ui-primitives` is used only by `sdk` and `studio`.
 - Enforced by ESLint and by `scripts/check-boundaries.mjs` in CI.
