@@ -41,6 +41,16 @@ Set `SUPABASE_JWT_SECRET` in a hosted project only if its JWT keys page still sh
 A self-hosted Supabase Auth must set `GOTRUE_JWT_ISSUER` to `<SUPABASE_URL>/auth/v1`, or every token is refused.
 The log says why a sign-in was refused: a wrong issuer is `ERR_JWT_CLAIM_VALIDATION_FAILED iss`.
 
+## How long events are kept
+
+13 months, plus the running one. A nightly database job deletes older months. To change the period, for example to 24 months, run as `postgres`:
+
+```sql
+select cron.schedule('drop-old-event-partitions', '47 2 * * *', 'select public.drop_old_event_partitions(24)');
+```
+
+To keep everything: `select cron.unschedule('drop-old-event-partitions');`
+
 ## Dashboard
 
 The dashboard has no runtime config. The Supabase URL and public key are compiled into the bundle.

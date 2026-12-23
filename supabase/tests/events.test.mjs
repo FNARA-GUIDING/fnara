@@ -105,3 +105,48 @@ test('two calls at once make a month once', async () => {
     sql(`begin; alter table events detach partition ${name}; insert into events select * from ${name}; drop table ${name}; commit;`);
   }
 });
+
+/** Makes the partition of a month that is over. */
+const oldMonth = (months) => `
+  do $$ declare starts timestamp := ${month(-months)}; begin
+    execute format('create table public.%I partition of public.events for values from (%L) to (%L)',
+      'events_' || to_char(starts, 'YYYY_MM'), starts at time zone 'utc', (starts + interval '1 month') at time zone 'utc');
+  end $$;`;
+
+test('old months go as whole partitions, and the months to keep stay', () => {
+  const days = [`${month(-3)} + interval '10 days'`, `${month(-2)}`, `${month(-2)} - interval '1 second'`, `${month(-9)}`];
+  const left = rows(
+    `select occurred_at at time zone 'utc' >= ${month(-2)} as recent, count(*)::int as count,
+       to_regclass('public.' || ${partition(-2)}) is not null as kept, to_regclass('public.' || ${partition(-3)}) is null as dropped
+     from events where project_id = '${A}' and type = 'custom' group by 1`,
+    `${oldMonth(2)} ${oldMonth(3)} ${TWO_PROJECTS}
+     ${days.map((day, i) => send(ID.slice(0, -1) + i, `(${day}) at time zone 'utc'`)).join('')}
+     select public.drop_old_event_partitions(2);`,
+  );
+  // The last one had no partition and was waiting in `events_default`.
+  assert.deepEqual(left, [{ recent: true, count: 1, kept: true, dropped: true }]);
+});
+
+test('old months are never deleted by accident', () => {
+  for (const months of ['0', '-1', 'null']) assert.throws(() => rows('select 1', `select public.drop_old_event_partitions(${months})`), /22023/);
+});
+
+test('a job deletes events older than 13 months every day', () => {
+  assert.deepEqual(rows(`select schedule, command, active from cron.job where jobname = 'drop-old-event-partitions'`), [
+    { schedule: '47 2 * * *', command: 'select public.drop_old_event_partitions(13)', active: true },
+  ]);
+});
+
+test('deleting old months gives way to a transaction that writes', async () => {
+  const [{ name }] = rows(`select ${partition(-3)} as name`);
+  sql(oldMonth(3));
+  try {
+    const writer = sqlAsync(`begin; ${TWO_PROJECTS} ${send(ID, 'now()')} select pg_sleep(3); update flows set folder_id = null; rollback;`);
+    await waitForSleeper();
+    const job = sqlAsync(`begin; select public.drop_old_event_partitions(2); select to_regclass('public.${name}') is null; rollback;`);
+    const [, dropped] = await Promise.all([writer, job]);
+    assert.match(dropped, /t$/);
+  } finally {
+    sql(`drop table if exists ${name}`);
+  }
+});

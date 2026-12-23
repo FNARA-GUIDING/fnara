@@ -38,6 +38,7 @@ test('it creates, changes and drops nothing', () => {
   refused('drop table public.folders');
   refused('truncate public.events');
   refused('select public.create_event_partitions()');
+  refused('select public.drop_old_event_partitions(13)');
 });
 
 test('it opens no schema but `public`', () => {

@@ -96,7 +96,9 @@ Each app also gets its own `.env.example` or env notes.
 - **Drafts and versions.** A guide, article or update is a `content_items` row plus a row with the same id in `flows`, `articles`
   or `product_updates`. The draft and the versions are JSON. Versions never change, and hold their translations.
 - **Events.** A daily `pg_cron` job makes the partitions three months ahead. It gives way to writers when the tables are busy. Events that fit none wait in `events_default`.
-  Nothing deletes events: how long to keep them is not decided.
+  A second daily job drops the partitions older than 13 months. The period is the argument in the job (docs/env.md).
+- **People who sign in.** `identify` moves what the anonymous person did to the known one. The anonymous row stays with `merged_into`,
+  so late events follow. Every list or count of people needs `merged_into is null`.
 - **Files.** Buckets `assets` and `releases`: public to read, written only by the API.
 
 `seed.sql` adds the dev account, one demo project and one live flow of each type.
@@ -122,6 +124,12 @@ Each app also gets its own `.env.example` or env notes.
   A route adds `@Public()` and gets its project from `@SdkProjectId()`. Keys and websites are kept in memory for 30 seconds, so a removal
   reaches every instance within a minute. Limits are counted in memory too: each instance of the API has its own.
 - **Keys.** A new project needs `ProjectKeys.create(tx, projectId, 'public')`. `signingSecrets(projectId)` gives every secret to check a signature with.
+
+- **Events.** `POST /sdk/events` checks a batch, puts it in memory and answers 202. `EventWriter` writes in groups every 200 ms, tries again while
+  the database is away, and empties itself before a stop. A process that is killed loses what it had not written, at most a moment's worth when the
+  database is healthy. When 50,000 events wait, the answer is 503 and the SDK sends again later. The event id makes that safe: only an event that was not
+  stored before changes progress and answers. An event about an unknown guide is stored without the guide.
+- **Load test.** `node apps/api/load-test.mjs` sends 500 events a second and counts what arrived. Its first lines say how to run it.
 
 `pnpm test` runs without Docker. `*.int-spec.ts` runs against the local stack with `pnpm test:api`.
 

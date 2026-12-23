@@ -27,7 +27,7 @@ async function start(limits?: Limits) {
   } as unknown as Queryable;
   const { app, call } = await startApp(env, { controllers: [SdkController], database, limits });
   const send = (projectKey: unknown, { origin = SITE as string | null, address = '1.1.1.1', person = 'someone', type = 'application/json' } = {}) =>
-    call('/sdk/events', {
+    call('/sdk/test', {
       method: 'POST',
       headers: { 'content-type': type, 'x-forwarded-for': address, ...(origin && { origin }) },
       body: JSON.stringify({ projectKey, person: { type: 'anonymous', id: person } }),
@@ -72,7 +72,7 @@ describe('/sdk', () => {
 
   it('answers every preflight, so that a refused website gets as far as being counted', async () => {
     const { call, state } = await started();
-    const response = await call('/sdk/events', { method: 'OPTIONS', headers: { origin: OTHER, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' } });
+    const response = await call('/sdk/test', { method: 'OPTIONS', headers: { origin: OTHER, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' } });
     expect([response.status, opened(response)]).toEqual([204, OTHER]);
     expect(state.lookups).toBe(0);
   });
