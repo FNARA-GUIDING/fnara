@@ -88,4 +88,6 @@ export type _SchemaTypeChecks = [
   Assert<Equal<z.infer<typeof schemas.hostEventSchema>, types.HostEvent>>,
   Assert<Equal<z.infer<typeof schemas.eventPersonSchema>, types.EventPerson>>,
   Assert<Equal<z.infer<typeof schemas.eventBatchSchema>, types.EventBatch>>,
+  Assert<Equal<z.infer<typeof schemas.pictureTypeSchema>, types.PictureType>>,
+  Assert<Equal<z.infer<typeof schemas.newPictureSchema>, types.NewPicture>>,
 ];

@@ -8,7 +8,7 @@
 | `SUPABASE_URL` | api | Required. Dev: `http://127.0.0.1:54321`. Access tokens must come from `<SUPABASE_URL>/auth/v1` |
 | `SUPABASE_JWT_SECRET` | api | Set it only when Supabase Auth signs tokens with a shared secret (HS256), like the local stack. Unset: the API reads the public keys of `SUPABASE_URL` |
 | `NODE_ENV` | api | `production` (set in the Docker image) prints logs as JSON |
-| `SUPABASE_SERVICE_ROLE_KEY` | none yet | Server only. Never ship to a browser. It opens Auth and Storage, but none of the tables in `public` |
+| `SUPABASE_SERVICE_ROLE_KEY` | api | Opens Storage, for pictures. Unset: the API starts with a warning and answers 503 to uploads. Server only, never ship to a browser. It also opens Auth, but none of the tables in `public` |
 | `SUPABASE_ANON_KEY` | clients | Public key |
 | `DATABASE_URL` | tooling and tests | The administrator (`postgres`). The API never reads it. Dev: port 54322 |
 

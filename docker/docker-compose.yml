@@ -16,6 +16,7 @@ services:
       API_DATABASE_URL: ${API_DATABASE_URL:?set postgres://fnara_api:<password>@<host>:5432/<database>?sslmode=verify-full}
       # Only when Supabase Auth signs tokens with a shared secret (HS256).
       SUPABASE_JWT_SECRET: ${SUPABASE_JWT_SECRET:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?set the Supabase service role key, for storage}
     ports: ["3000:3000"]
     restart: unless-stopped
 
