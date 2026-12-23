@@ -10,6 +10,7 @@ The Release workflow folds Unreleased into a dated version entry.
 - SDK: loads the published release and keeps the last good one, knows the person, follows page changes in single-page apps, and never lets its own errors reach the site.
 - Database: tables for members, guides, articles, updates, people, results and releases, closed to browsers. `pnpm test:db` checks them.
 - API: sign-in with the Supabase access token, access per project and role, one error shape, a request id, and `GET /v1/me`. It needs the new `API_DATABASE_URL` (docs/env.md).
+- API: guides and folders. Drafts are saved apart from the live version and never overwrite a teammate's, with history, restore, pause, archive, duplicate and a list of what publishing would change.
 
 ### Changed
 - Database: `flows` and `flow_versions` are now content items with versions, and `events` replaces `telemetry_events`. The service-role key no longer opens the tables.

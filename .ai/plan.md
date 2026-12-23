@@ -118,6 +118,13 @@ Each app also gets its own `.env.example` or env notes.
   A connection that breaks or stops answering is closed, and the request gets 503.
 - **CORS.** `/v1` for `API_CORS_ORIGINS`. `/sdk` asks `WEBSITE_CHECK`, which refuses everyone until `allowed_origins` is used.
 
+Guides (`apps/api/src/guides`):
+
+- **Drafts** may be unfinished. `checkGuideDraft` refuses only a wrong shape. Publishing must use `finishedGuideSchemas`.
+- **Saving** names the revision it started from. An older one gets 409 with the name of the person who saved last.
+- **The live version** moves only when someone publishes. Pause, archive and restore leave it where it is.
+- **Deleting** is refused while the draft or live version of another item holds the guide's id in a `flowId`.
+
 `pnpm test` runs without Docker. `*.int-spec.ts` runs against the local stack with `pnpm test:api`.
 
 ## Local Supabase

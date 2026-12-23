@@ -1,40 +1,23 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { ApiErrorBody } from '@fnara/contracts';
 import { decodeJwt, type JWTPayload, SignJWT, UnsecuredJWT } from 'jose';
-import { Client } from 'pg';
 import { Database } from './database.js';
 import { loadEnv } from './env.js';
+import { admin, removePeople, run, signUp } from './testing/local-stack.js';
 import { ProjectController } from './testing/project.controller.js';
 import { captureLogs, startApp, withToken } from './testing/test-app.js';
 
 // Against the local stack (`pnpm dev:db`), with people who really sign up. Everything made here is deleted at the end.
 const env = loadEnv();
 const DEMO = '00000000-0000-0000-0000-000000000001';
-const run = crypto.randomUUID();
 const project = crypto.randomUUID();
 const otherProject = crypto.randomUUID();
 
-// Variables of the shell win over docker/dev/dev.env.
-if (![process.env.DATABASE_URL, env.API_DATABASE_URL, env.SUPABASE_URL].every((url) => new URL(url!).hostname === '127.0.0.1')) {
-  throw new Error('These tests write to the database: they run only against the local stack');
-}
-const admin = new Client({ connectionString: process.env.DATABASE_URL });
 let app: NestExpressApplication;
 let call: Awaited<ReturnType<typeof startApp>>['call'];
 let db: Database;
 let owner: { id: string; token: string };
 let editor: { id: string; token: string };
-
-async function signUp(name: string) {
-  const response = await fetch(`${env.SUPABASE_URL}/auth/v1/signup`, {
-    method: 'POST',
-    headers: { apikey: process.env.SUPABASE_ANON_KEY!, 'content-type': 'application/json' },
-    body: JSON.stringify({ email: `${name}-${run}@example.com`, password: crypto.randomUUID() }),
-  });
-  const { access_token: token } = (await response.json()) as { access_token?: string };
-  if (!token) throw new Error(`Sign-up failed: ${response.status}. Is the local stack running (pnpm dev:db)?`);
-  return { id: decodeJwt(token).sub!, token };
-}
 
 /** The owner's own token, changed and signed again. */
 const forged = (change: JWTPayload, secret = env.SUPABASE_JWT_SECRET!) =>
@@ -52,7 +35,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await app?.close();
   await admin.query('delete from projects where name = $1', [run]);
-  await admin.query('delete from auth.users where email like $1', [`%${run}@example.com`]);
+  await removePeople();
   await admin.end();
 });
 
