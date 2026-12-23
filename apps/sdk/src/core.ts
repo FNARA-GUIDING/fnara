@@ -1,4 +1,5 @@
 import type { Flow, Release } from '@fnara/contracts';
+import type { Cause, Situation } from '@fnara/targeting';
 import { OVERLAY_ROOT_ID, ensureShadowRoot } from '@fnara/ui-primitives';
 import { createEventQueue } from './events.js';
 import { loadScript } from './files.js';
@@ -6,9 +7,11 @@ import { findElement } from './finder.js';
 import { guard } from './guard.js';
 import { createPersonStore, type IdentifyOptions } from './person.js';
 import { loadPlayer, type Playing, type PlayerContext } from './players.js';
+import { createProgressStore } from './progress.js';
 import { loadRelease } from './release.js';
 import { watchRoute } from './route.js';
-import { chooseFlows, type Situation } from './targeting.js';
+import { chooseFlows } from './targeting.js';
+import { watchTriggers } from './triggers.js';
 
 export interface InitOptions {
   /** The public key of the project. */
@@ -26,15 +29,28 @@ export interface InitOptions {
 /** The parts later tickets fill in. Tests replace them. */
 const defaults = { chooseFlows, loadPlayer, findElement };
 
+interface Slot {
+  playing?: Playing | undefined;
+  /** Still in the delay the flow asks for. */
+  delayed?: boolean;
+  /** The person saw it, so the progress has it. */
+  shown?: boolean;
+}
+
 export type Core = ReturnType<typeof createCore>;
 
 export function createCore(options: InitOptions, parts: typeof defaults = defaults) {
   const person = createPersonStore(options.projectKey);
+  const progress = createProgressStore(options.projectKey);
   const events = createEventQueue();
-  /** Flows on the page. No `playing` yet: its player is still loading. */
-  const active = new Map<string, { playing?: Playing | undefined }>();
+  /** Flows on the page. No `playing` yet: it waits for its delay, or its player is still loading. */
+  const active = new Map<string, Slot>();
   /** Grows when the person leaves, so a call that waited for the release can tell it was made for someone else. */
   let session = 0;
+  let pageAt = Date.now();
+  /** Flows that already started on this page because their element appeared. */
+  const appeared = new Set<string>();
+  let lookForElements = () => {};
 
   const ready = load();
 
@@ -44,13 +60,52 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     if (document.readyState === 'loading') {
       await new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
     }
+    if (release) guard(watch)(release);
     return release;
   }
 
-  const play = guard(async (release: Release, flow: Flow) => {
+  function watch(release: Release): void {
+    lookForElements = watchTriggers({
+      flows: release.flows,
+      find: parts.findElement,
+      isReady: (flow, type) => !active.has(flow.id) && !(type === 'element' && appeared.has(flow.id)) && mayShow(release, flow, { type }),
+      start(flows, type) {
+        progress.visit(Date.now());
+        choose(release, { type }, flows);
+      },
+    });
+  }
+
+  /** `except`: the flow this is about, when it already has its place on the page. */
+  function situation(cause: Cause, except?: string): Situation {
+    const now = Date.now();
+    const { flows, visitAt } = progress.read();
+    const history = { ...flows };
+    // Chosen but not seen yet: the limits count these too, or two guides could slip in together.
+    for (const [id, { shown }] of active) {
+      if (!shown && id !== except) history[id] = { state: 'started', ...history[id], shownAt: now };
+    }
+    return { cause, url: location.href, traits: person.traits(), now, pageAt, visitAt, history };
+  }
+
+  const mayShow = (release: Release, flow: Flow, cause: Cause) =>
+    parts.chooseFlows(release, situation(cause, flow.id), [flow]).length > 0;
+
+  function choose(release: Release, cause: Cause, flows = release.flows): void {
+    const inactive = flows.filter((flow) => !active.has(flow.id));
+    for (const flow of parts.chooseFlows(release, situation(cause), inactive)) {
+      if (cause.type === 'element') appeared.add(flow.id);
+      play(release, flow, cause);
+    }
+  }
+
+  /** No `cause`: someone asked for this flow, so it shows at once, whatever its rules. */
+  const play = guard(async (release: Release, flow: Flow, cause?: Cause) => {
     const { id } = flow;
-    if (active.has(id)) return;
-    const slot: { playing?: Playing | undefined } = {};
+    const before = active.get(id);
+    if (before && (cause || !before.delayed)) return;
+    const asked = session;
+    const slot: Slot = {};
     active.set(id, slot);
     const forget = () => {
       if (active.get(id) === slot) active.delete(id);
@@ -59,11 +114,25 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       release,
       root: () => ensureShadowRoot(OVERLAY_ROOT_ID),
       find: parts.findElement,
-      emit: guard((event) => events.add({ ...event, flowId: id }, person.current())),
+      emit: guard((event) => {
+        events.add({ ...event, flowId: id }, person.current());
+        // A late event of a guide that was removed is not about the person who is here now.
+        if (asked !== session) return;
+        if (event.type === 'guide_shown') slot.shown = true;
+        progress.record(id, event.type, Date.now());
+      }),
       startFlow: guard(start),
       ended: forget,
     };
     try {
+      const { delaySeconds } = flow.targeting;
+      if (cause && delaySeconds) {
+        slot.delayed = true;
+        await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
+        slot.delayed = false;
+        // The person may have left the page, or seen another guide.
+        if (active.get(id) !== slot || !mayShow(release, flow, cause)) return;
+      }
       const player = await parts.loadPlayer(flow.type, options.filesUrl);
       if (active.get(id) !== slot) return;
       slot.playing = player?.(flow, context);
@@ -77,20 +146,24 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     session++;
     const stopping = [...active.values()];
     active.clear();
+    appeared.clear();
     for (const { playing } of stopping) guard(() => playing?.stop())();
   }
 
-  async function decide(cause: Situation['cause']): Promise<void> {
+  async function decide(cause: Cause): Promise<void> {
     const asked = session;
     const release = await ready;
     // An event belongs to the person who did it. A page load counts for whoever is there now:
     // a page that calls `reset` right after `init` still gets its guides.
     if (!release || (cause.type === 'event' && asked !== session)) return;
-    const situation = { cause, url: location.href, traits: person.traits() };
-    for (const flow of parts.chooseFlows(release, situation)) play(release, flow);
+    progress.visit(Date.now());
+    choose(release, cause);
+    if (cause.type !== 'event') lookForElements();
   }
 
   function page(): Promise<void> {
+    pageAt = Date.now();
+    appeared.clear();
     for (const { playing } of [...active.values()]) guard(() => playing?.onRoute?.())();
     return decide({ type: 'page_load' });
   }
@@ -115,6 +188,8 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     identify(id: string, traits?: Record<string, unknown>, identifyOptions?: IdentifyOptions): void | Promise<void> {
       // The guides on the page were chosen for someone else.
       if (person.identify(id, traits, identifyOptions)) endSession();
+      const now = person.current();
+      if (now.type === 'known') progress.identify(now.id);
       return decide({ type: 'identify' });
     },
     track(name: string): void | Promise<void> {
@@ -125,6 +200,7 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     reset(): void {
       endSession();
       person.reset();
+      progress.reset();
     },
     loadStudio(): void | Promise<void> {
       if (options.studioUrl) return loadScript(options.studioUrl);

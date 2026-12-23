@@ -11,10 +11,12 @@ export interface PageRule {
   join: 'and' | 'or';
 }
 
+/** A missing trait passes only `is_not` and `is_not_set`. */
 export type PersonRule =
+  /** Compared as text: `3` is `"3"`. Capitals count, here and in `contains`. */
   | { trait: string; op: 'is' | 'is_not'; value: string | number | boolean }
   | { trait: string; op: 'contains'; value: string }
-  /** A number, or an ISO date or date-time. */
+  /** A number, or an ISO date or date-time. A trait of another type does not pass. */
   | { trait: string; op: 'greater_than' | 'less_than'; value: number | string }
   | { trait: string; op: 'is_set' | 'is_not_set' };
 
