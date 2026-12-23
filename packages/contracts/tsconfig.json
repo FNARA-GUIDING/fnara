@@ -1,5 +1,5 @@
 {
   "extends": "@fnara/tsconfig/app.json",
-  "compilerOptions": { "module": "NodeNext", "moduleResolution": "NodeNext", "noEmit": true, "types": [] },
+  "compilerOptions": { "module": "NodeNext", "moduleResolution": "NodeNext", "noEmit": true, "resolveJsonModule": true, "types": [] },
   "include": ["src"]
 }

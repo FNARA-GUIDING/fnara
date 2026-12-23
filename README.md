@@ -8,7 +8,7 @@ Fnara is a monorepo: an Angular dashboard, a NestJS API, an embeddable SDK and s
 | API | `apps/api` | Backend service (NestJS) |
 | SDK | `apps/sdk` | Small script embedded in customer sites (15 KB budget) |
 | Studio | `apps/studio` | Editor UI the SDK loads on demand |
-| Contracts | `packages/contracts` | Shared types (Zod schemas live in `@fnara/contracts/schemas`) |
+| Contracts | `packages/contracts` | Shared types (Zod schemas live in `@fnara/contracts/schemas`, an example release in `@fnara/contracts/fixtures/release.json`) |
 | UI primitives | `packages/ui-primitives` | Shadow DOM helpers, used only by the SDK and studio |
 | Database | `supabase/` | Migrations and seed data |
 | Local stack | `docker/` | Local Supabase (Postgres, Auth, REST, Storage, Studio) and the Enterprise template |

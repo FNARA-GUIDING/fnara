@@ -6,6 +6,7 @@ The Release workflow folds Unreleased into a dated version entry.
 ## [Unreleased]
 
 ### Added
+- Contracts: shapes and checks for the six guide types, release files and events, with an example release.
 - Database: tables for members, guides, articles, updates, people, results and releases, closed to browsers. `pnpm test:db` checks them.
 - API: sign-in with the Supabase access token, access per project and role, one error shape, a request id, and `GET /v1/me`. It needs the new `API_DATABASE_URL` (docs/env.md).
 
