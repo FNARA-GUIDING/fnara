@@ -5,7 +5,7 @@ on:
   pull_request:
     paths: [supabase/**, docker/**, apps/api/**, packages/contracts/**, scripts/dev-db.mjs, package.json, pnpm-lock.yaml, .github/workflows/database.yml]
   push:
-    branches: [main]
+    branches: [main, dev]
     paths: [supabase/**, docker/**, apps/api/**, packages/contracts/**, scripts/dev-db.mjs, package.json, pnpm-lock.yaml, .github/workflows/database.yml]
 
 concurrency:
