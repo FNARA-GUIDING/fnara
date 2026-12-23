@@ -43,7 +43,17 @@ export interface ResourceCenterFlow extends FlowBase {
   content: ResourceCenterContent;
 }
 
-/** A live flow, complete enough to show. */
+/**
+ * A live flow, complete enough to show.
+ *
+ * A `done` button completes any flow that has one. Apart from that, a flow is completed when:
+ * - `tour`: the person moves on from the last step, or `skipWhen` skips it.
+ * - `checklist`: every item is done.
+ * - `announcement`: never. Without a `done` button it can only be dismissed.
+ * - `hotspot`: every hotspot was opened at least once.
+ * - `survey`: the person sends the last question, answered or, when not required, left empty.
+ * - `resource_center`: never.
+ */
 export type Flow = TourFlow | ChecklistFlow | AnnouncementFlow | HotspotFlow | SurveyFlow | ResourceCenterFlow;
 export type FlowType = Flow['type'];
 
@@ -98,6 +108,7 @@ export interface ChecklistItem {
   doneWhen:
     | { type: 'item_clicked' }
     | { type: 'event'; name: string }
+    /** See `Flow` for what completes each type. The flow must be able to complete, and checklists cannot wait for each other. */
     | { type: 'flow_completed'; flowId: string }
     | { type: 'element_clicked'; element: ElementTarget };
 }

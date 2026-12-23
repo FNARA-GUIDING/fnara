@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import type { ChecklistFlow, Flow } from '../flows.js';
 import type { Release } from '../release.js';
-import { blocksSchema } from './blocks.js';
+import { blocksSchema, hasButton, leavesPage } from './blocks.js';
 import { dateTimeSchema, hexColorSchema, httpUrlSchema, idSchema, languageCodeSchema, listOf, recordOf, text } from './common.js';
 import { flowSchema } from './flows.js';
 
@@ -80,6 +81,7 @@ export const releaseSchema = z
   .superRefine((release, ctx) => {
     const report = (path: PropertyKey[], message: string) => ctx.addIssue({ code: 'custom', path, message });
     checkFlowReferences(release, report);
+    checkFlowCompletion(release, report);
     checkArticles(release, report);
     release.languages.translations.forEach((t, i) => {
       for (const key of Object.keys(t.texts)) {
@@ -108,14 +110,6 @@ function checkFlowReferences(release: Release, report: Report): void {
   if (centers.length > 1) report(['flows'], 'Only one resource center can be live');
 
   release.flows.forEach((flow, i) => {
-    if (flow.type === 'checklist') {
-      flow.content.items.forEach(({ doneWhen }, j) => {
-        if (doneWhen.type !== 'flow_completed') return;
-        if (doneWhen.flowId === flow.id || types.get(doneWhen.flowId) === 'resource_center') {
-          report(['flows', i, 'content', 'items', j, 'doneWhen', 'flowId'], 'An item cannot wait for its own checklist or a resource center');
-        }
-      });
-    }
     if (flow.type !== 'resource_center') return;
     flow.content.sections.forEach((s, j) => {
       if (s.type !== 'checklist') return;
@@ -123,6 +117,52 @@ function checkFlowReferences(release: Release, report: Report): void {
       if (type && type !== 'checklist') report(['flows', i, 'content', 'sections', j, 'flowId'], 'This flow is not a checklist');
     });
   });
+}
+
+/** Whether a flow can complete, by the rules on `Flow`. What a checklist waits for is checked on its own items. */
+function canComplete(flow: Flow): boolean {
+  switch (flow.type) {
+    case 'announcement':
+      return hasButton(flow.content.blocks, 'done');
+    case 'resource_center':
+      return false;
+    case 'tour':
+      for (const { blocks, advance, skipWhen } of flow.content.steps) {
+        if (hasButton(blocks, 'done')) return true;
+        const movesOn = advance.type !== 'button' || hasButton(blocks, 'next') || leavesPage(blocks) || skipWhen;
+        // A missing element may also move the tour on, but that is not something to wait for.
+        // A step without any of these buttons is refused on its own.
+        if (!movesOn && hasButton(blocks, 'close', 'start_flow')) return false;
+      }
+      return true;
+    case 'checklist':
+    case 'hotspot':
+    case 'survey':
+      return true;
+  }
+}
+
+/** An item that waits for a flow must be able to get done. */
+function checkFlowCompletion({ flows }: Release, report: Report): void {
+  const places = new Map(flows.map((flow, i) => [flow.id, { flow, i }]));
+  const open = new Set<string>();
+  const checked = new Set<string>();
+
+  // Follows the links from checklist to checklist. A link back to one that is still open closes a circle.
+  const check = (checklist: ChecklistFlow, i: number): void => {
+    open.add(checklist.id);
+    checklist.content.items.forEach(({ doneWhen }, j) => {
+      const target = doneWhen.type === 'flow_completed' ? places.get(doneWhen.flowId) : undefined;
+      if (!target) return;
+      const at = ['flows', i, 'content', 'items', j, 'doneWhen', 'flowId'];
+      if (!canComplete(target.flow)) report(at, 'This flow can never be completed, so the item would never be done');
+      else if (open.has(target.flow.id)) report(at, 'Checklists that wait for each other, or for themselves, can never be completed');
+      else if (target.flow.type === 'checklist' && !checked.has(target.flow.id)) check(target.flow, target.i);
+    });
+    open.delete(checklist.id);
+    checked.add(checklist.id);
+  };
+  for (const { flow, i } of places.values()) if (flow.type === 'checklist' && !checked.has(flow.id)) check(flow, i);
 }
 
 function checkArticles({ articles, languages }: Release, report: Report): void {

@@ -5,6 +5,8 @@
 3. Before pushing run: `pnpm verify` (same checks as CI).
 4. Respect package boundaries (see `AGENTS.md`). CI runs `pnpm check:boundaries` and `pnpm check:size`.
 5. Database changes go in `supabase/migrations/` as new timestamped files. Never edit an applied migration.
+   Run `pnpm dev:db` and `pnpm test:db`. A new table also needs `grant select, insert, update, delete on <table> to fnara_api;`
+   and a row in `TWO_PROJECTS` in `supabase/tests/helpers.mjs`.
 
 ## Changelog and releases
 - Every PR that changes behaviour adds a bullet under `## [Unreleased]` in `CHANGELOG.md` (Added, Changed, Fixed...).

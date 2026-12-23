@@ -1,13 +1,25 @@
-// SDK budget: 15 KB minified and gzipped.
-import { readFileSync } from 'node:fs';
+// Size budgets of the SDK files, minified and gzipped. Every built script needs one.
+import { readdirSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
-const BUDGET = 15 * 1024;
+const DIST = 'apps/sdk/dist';
+const KB = 1024;
+const budgets = {
+  'fnara.js': 15 * KB,
+  'fnara.mjs': 15 * KB,
+  // Loaded only when a page needs one.
+  'fnara-survey.js': 8 * KB,
+  'fnara-checklist.js': 8 * KB,
+  'fnara-resource-center.js': 12 * KB,
+};
+
 let failed = false;
-for (const f of ['apps/sdk/dist/fnara.js', 'apps/sdk/dist/fnara.mjs']) {
-  const size = gzipSync(readFileSync(f)).length;
-  const ok = size <= BUDGET;
-  console.log(`${ok ? 'OK  ' : 'FAIL'} ${f}: ${size} B gzip (budget ${BUDGET} B)`);
+const built = readdirSync(DIST).filter((f) => /\.m?js$/.test(f));
+for (const f of new Set([...Object.keys(budgets), ...built])) {
+  const budget = budgets[f];
+  const size = built.includes(f) ? gzipSync(readFileSync(`${DIST}/${f}`)).length : undefined;
+  const ok = size !== undefined && size <= budget;
+  console.log(`${ok ? 'OK  ' : 'FAIL'} ${DIST}/${f}: ${size === undefined ? 'not built' : `${size} B gzip`} (budget ${budget === undefined ? 'missing' : `${budget} B`})`);
   if (!ok) failed = true;
 }
 process.exit(failed ? 1 : 0);

@@ -28,13 +28,13 @@ Do not upgrade it without a licensing decision.
 fnara/
 ├─ .ai/plan.md
 ├─ .github/
-│  ├─ workflows/{ci,release}.yml
+│  ├─ workflows/{ci,database,release}.yml
 │  ├─ ISSUE_TEMPLATE/{bug_report,feature_request}.yml
 │  └─ PULL_REQUEST_TEMPLATE.md
 ├─ apps/
 │  ├─ dashboard/            shell route, /health, Tailwind, PrimeNG
-│  ├─ api/                  /health, CORS placeholder, env validation
-│  ├─ sdk/                  fnara.js, fnara.mjs, init/identify stubs
+│  ├─ api/                  /health, /v1/me, sign-in, database access, errors
+│  ├─ sdk/                  core (fnara.js, fnara.mjs), snippet, separately loaded files
 │  └─ studio/               fnara-studio.js stub
 ├─ packages/
 │  ├─ contracts/            types; /schemas holds Zod
@@ -47,7 +47,7 @@ fnara/
 │  ├─ docker-compose.yml        single-tenant Enterprise template
 │  ├─ docker-compose.dev.yml    local Supabase for developers
 │  └─ dev/                      gateway config, roles.sql, migration script, env defaults
-├─ supabase/                config.toml, seed.sql, migrations/
+├─ supabase/                config.toml, seed.sql, migrations/, tests/
 ├─ scripts/                 check-boundaries.mjs, check-size.mjs, release.mjs
 ├─ docs/env.md
 ├─ turbo.json, pnpm-workspace.yaml, package.json, eslint.config.mjs
@@ -69,14 +69,56 @@ Each app also gets its own `.env.example` or env notes.
   They may not import `@fnara/contracts/schemas`, any app, or any third-party runtime package.
 - `ui-primitives` is used only by `sdk` and `studio`.
 - Enforced by ESLint and by `scripts/check-boundaries.mjs` in CI.
-- `sdk` size budget: 15 KB minified and gzipped, checked by `scripts/check-size.mjs`.
+- `sdk` size budget: 15 KB minified and gzipped for the core. Survey, checklist and resource center are separate
+  files, loaded when a page needs one, with their own budgets. All checked by `scripts/check-size.mjs`.
 - `sdk` loads `studio` at runtime by injecting a script, never by static import.
 - Shadow roots: `#fnara-overlay-root` and `#fnara-banner-root`.
 
-## Database starter
+## Database
 
-Tables `projects`, `flows`, `flow_versions` and `telemetry_events`, all with row-level
-security enabled. `seed.sql` adds one demo project and flow.
+`supabase/migrations/20260101000000_init.sql` is the starter. The `20261223…` files build v1 on top of it, by subject:
+
+| Subject | Tables |
+|---|---|
+| Access | `accounts`, `projects`, `memberships`, `invitations`, `project_languages`, `allowed_origins`, `turned_away_origins`, `project_keys`, `builder_sessions` |
+| Content | `content_items`, `content_versions`, `content_translations`, `flows`, `folders`, `flow_elements`, `assets` |
+| Knowledge base and updates | `collections`, `articles`, `article_feedback`, `updates_pages`, `product_updates`, `update_labels`, `product_update_labels`, `update_reactions` |
+| Delivery | `releases` |
+| People | `end_users`, `flow_progress`, `attribute_definitions`, `event_definitions`, `survey_responses`, `survey_answers` |
+| Events | `events`, one partition per month |
+
+- **Closed to browsers.** Row-level security without policies, and no rights for `anon`, `authenticated` or `service_role`,
+  on tables that later migrations create too. The dashboard and the SDK go through the API, which has a database role of its own:
+  `fnara_api` reads and writes rows, skips row-level security, and reaches events only through the parent table.
+  A migration that adds a table grants `fnara_api` its rights; `pnpm test:db` fails when it forgets.
+- **One project per row.** Every foreign key between a project's tables carries `project_id`, so the database refuses a row
+  that points at another project. Deleting a project removes everything under it, except its files in storage: their paths start with the project id.
+- **Drafts and versions.** A guide, article or update is a `content_items` row plus a row with the same id in `flows`, `articles`
+  or `product_updates`. The draft and the versions are JSON. Versions never change, and hold their translations.
+- **Events.** A daily `pg_cron` job makes the partitions three months ahead. It gives way to writers when the tables are busy. Events that fit none wait in `events_default`.
+  Nothing deletes events: how long to keep them is not decided.
+- **Files.** Buckets `assets` and `releases`: public to read, written only by the API.
+
+`seed.sql` adds the dev account, one demo project and one live flow of each type.
+
+## API
+
+`CoreModule` (`apps/api/src/core.module.ts`) applies the same rules to every route:
+
+- **Signed in by default.** `@Public()` opens a route (`/health`, and later `/sdk/*`). The configuration picks how tokens are checked:
+  a shared secret, or the public keys of Supabase Auth.
+- **Project in the path.** A route about a project is `/v1/projects/:projectId/...`. That name alone turns on the membership check:
+  404 for strangers, 403 for editors on `@OwnerOnly()`. Another parameter name after `projects/` fails every request.
+  An id further down the path (`.../guides/:guideId`) is the handler's job: every query also filters on `project_id`.
+- **Checked input.** `@Body`, `@Query` and `@Param` need a `{ schema }`. Without one the route fails every request.
+  For ids use `z.guid()`: `z.uuid()` refuses the ids in the seed.
+- **One error shape,** `ApiErrorBody` in the contracts. Throw `ApiError`: any other error is answered with a general message.
+- **Logs** carry the request id, and the route's pattern instead of the address. No tokens, bodies, queries or values from database errors.
+- **Database.** `Database.query` and `Database.transaction`, with `$1` parameters. Statements stop after 15 seconds.
+  A connection that breaks or stops answering is closed, and the request gets 503.
+- **CORS.** `/v1` for `API_CORS_ORIGINS`. `/sdk` asks `WEBSITE_CHECK`, which refuses everyone until `allowed_origins` is used.
+
+`pnpm test` runs without Docker. `*.int-spec.ts` runs against the local stack with `pnpm test:api`.
 
 ## Local Supabase
 
@@ -120,6 +162,7 @@ instance that the operator supplies. It contains no dev keys.
   `TURBO_TOKEN` and `TURBO_TEAM`, with no code change.
 - `ci.yml`: boundary check, then lint, typecheck, test and build for affected packages,
   then size check.
+- `database.yml`: starts the local stack and runs `pnpm test:db` and `pnpm test:api` when the database, the API, the contracts or the scripts change.
 - `release.yml`: manual. Picks patch/minor/major, folds `CHANGELOG.md` (`scripts/release.mjs`), runs `pnpm verify`, publishes the dashboard to Netlify, then commits, tags and creates a GitHub Release.
 - `deploy-dashboard.yml`: PR previews on Netlify. Merging to `main` does not publish.
 - `deploy-db.yml`: applies `supabase/migrations` to the staging Supabase project on pushes to `main`.
@@ -141,7 +184,7 @@ Work happens on `chore/scaffold`. No commit or push without a request.
 - `pnpm install`, `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` pass.
 - A deliberate forbidden import in `sdk` fails both boundary checks.
 - `sdk` bundle is under budget.
-- Dev compose starts healthy, migrations and seed apply, a REST query returns the seed row, and a file can be uploaded to
+- Dev compose starts healthy, migrations and seed apply, `pnpm test:db` passes, and a file can be uploaded to
   and read back from a test bucket through `/storage/v1`.
 - `npx supabase start` and `npx supabase db reset` succeed.
 - `GET /health` answers on the API, and the dashboard `/health` route renders.

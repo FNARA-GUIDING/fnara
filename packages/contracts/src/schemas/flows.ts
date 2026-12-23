@@ -34,7 +34,7 @@ export const tourStepSchema = z
   })
   .refine((s) => s.advance.type !== 'button' || hasWayOn(s.blocks), {
     path: ['blocks'],
-    message: 'Add a button that goes to the next step or ends the tour. One that opens a new tab is not enough',
+    message: 'Add a button that goes to the next step or ends the tour. One that opens a new tab, an email or a phone call is not enough',
   })
   .refine((s) => s.advance.type === 'button' || s.onMissing !== 'center' || hasWayOn(s.blocks), {
     path: ['blocks'],

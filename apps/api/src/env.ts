@@ -1,18 +1,54 @@
+import { Client } from 'pg';
 import { z } from 'zod';
 
+const originsSchema = z.string().transform((list, ctx) => {
+  const origins = list.split(',').map((origin) => origin.trim()).filter(Boolean);
+  for (const origin of origins) {
+    if (!URL.canParse(origin) || new URL(origin).origin !== origin) {
+      ctx.addIssue(`"${origin}" is not an origin. Write it like https://app.example.com, without a path or a slash at the end`);
+    }
+  }
+  return origins;
+});
+
+/** What is wrong with the address. Never quotes it, because it holds the password. */
+function databaseProblem(address: string): string | undefined {
+  const unreadable = 'Write it like postgres://fnara_api:<password>@<host>:5432/<database>. In the password, write # as %23, / as %2F and ? as %3F';
+  if (!/^postgres(ql)?:/.test(address) || !URL.canParse(address)) return unreadable;
+  // An unescaped character can also leave a valid address without a user.
+  const { username, searchParams } = new URL(address);
+  if (!username && !searchParams.get('user')) return unreadable;
+  try {
+    // Reads the address and its certificate files the way every connection will. It does not connect.
+    const { user } = new Client({ connectionString: address });
+    return /^(postgres|supabase_admin)(\.|$)/.test(user ?? '') ? 'Use the fnara_api role, not an administrator' : undefined;
+  } catch (error) {
+    const { syscall, path, code } = error as NodeJS.ErrnoException;
+    return syscall ? `Cannot read the certificate file${path ? ` ${path}` : ''} (${code})` : unreadable;
+  }
+}
+
 const envSchema = z.object({
-  API_PORT: z.coerce.number().int().positive().default(3000),
-  /** Comma-separated list of allowed browser origins. */
-  API_CORS_ORIGINS: z.string().default('http://localhost:4200'),
-  SUPABASE_URL: z.url().optional(),
-  SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
+  NODE_ENV: z.string().optional(),
+  API_PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
+  /** Comma-separated origins of the dashboard. */
+  API_CORS_ORIGINS: originsSchema.prefault('http://localhost:4200'),
+  /** Not `DATABASE_URL`, which is the administrator's and used by tooling. */
+  API_DATABASE_URL: z.string().superRefine((address, ctx) => {
+    const problem = databaseProblem(address);
+    if (problem) ctx.addIssue(problem);
+  }),
+  SUPABASE_URL: z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),
+  /** Set only when Supabase Auth signs tokens with a shared secret (HS256). Unset: its public keys are used. */
+  SUPABASE_JWT_SECRET: z.string().min(32).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
+export const ENV = Symbol('ENV');
 
-/** Throws with a readable message when the environment is invalid. */
+/** Throws with a readable message when the environment is invalid. An empty value counts as unset. */
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
-  const parsed = envSchema.safeParse(source);
+  const parsed = envSchema.safeParse(Object.fromEntries(Object.entries(source).filter(([, value]) => value !== '')));
   if (!parsed.success) {
     throw new Error(`Invalid environment:\n${z.prettifyError(parsed.error)}`);
   }

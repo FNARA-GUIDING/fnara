@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../fixtures/release.json' with { type: 'json' };
-import type { Flow, FlowType, Release } from '../index.js';
+import type { Block, ButtonAction, Flow, FlowType, Release } from '../index.js';
 import { releaseSchema, themeSchema } from './index.js';
 
 /** Changes a copy of the fixture and returns the paths of the problems. */
@@ -15,6 +15,7 @@ function get<T extends FlowType>(release: Release, type: T): Extract<Flow, { typ
 }
 
 const dropTexts = (r: Release) => r.languages.translations.forEach((t) => { t.texts = {}; });
+const button = (action: ButtonAction, id = 'b'): Block => ({ type: 'button', id, label: 'Go', style: 'primary', action });
 const step = (r: Release, i: number) => get(r, 'tour').content.steps[i]!;
 
 describe('release', () => {
@@ -106,12 +107,25 @@ describe('flows', () => {
 
   it('a button that opens a new tab does not move a step on', () => {
     const blocks = (newTab: boolean) => problems((r) => {
-      step(r, 0).blocks = [{ type: 'button', id: 'b', label: 'Docs', style: 'primary', action: { type: 'open_page', url: '/docs', newTab } }];
+      step(r, 0).blocks = [button({ type: 'open_page', url: '/docs', newTab })];
       dropTexts(r);
     });
     expect(blocks(true)).toEqual(['flows.0.content.steps.0.blocks']);
     expect(blocks(false)).toEqual([]);
   });
+
+  it.each(['mailto:help@example.com', 'MailTo:help@example.com', 'tel:+15550100', 'TEL:+15550100'])(
+    'a button that opens %s does not move a step on',
+    (url) => {
+      const open = button({ type: 'open_page', url, newTab: false });
+      expect(problems((r) => { step(r, 0).blocks = [open]; dropTexts(r); })).toEqual(['flows.0.content.steps.0.blocks']);
+      expect(problems((r) => { step(r, 0).blocks = [open, button({ type: 'done' }, 'c')]; dropTexts(r); })).toEqual([]);
+      expect(problems((r) => {
+        Object.assign(step(r, 1), { advance: { type: 'click' }, onMissing: 'center', blocks: [open] });
+        dropTexts(r);
+      })).toEqual(['flows.0.content.steps.1.blocks']);
+    },
+  );
 
   it('a step shown in the center when its element is missing needs a button', () => {
     const center = (type: 'done' | undefined) => problems((r) => {
@@ -131,6 +145,57 @@ describe('flows', () => {
     expect(waitFor('survey')).toEqual([]);
     expect(waitFor('checklist')).toEqual(['flows.1.content.items.0.doneWhen.flowId']);
     expect(waitFor('resource_center')).toEqual(['flows.1.content.items.0.doneWhen.flowId']);
+    expect(waitFor('hotspot')).toEqual([]);
+  });
+
+  it('a checklist item cannot wait for an announcement without a done button', () => {
+    const waitFor = (id: string, action?: ButtonAction) => problems((r) => {
+      get(r, 'checklist').content.items[0]!.doneWhen = { type: 'flow_completed', flowId: id };
+      const flow = r.flows.find((f) => f.id === id) as Extract<Flow, { type: 'announcement' }>;
+      if (action) flow.content.blocks.push(button(action));
+    });
+    for (const id of ['dark-mode-news', 'trial-banner']) {
+      expect(waitFor(id)).toEqual(['flows.1.content.items.0.doneWhen.flowId']);
+      expect(waitFor(id, { type: 'start_flow', flowId: 'welcome-tour' })).toEqual(['flows.1.content.items.0.doneWhen.flowId']);
+      expect(waitFor(id, { type: 'done' })).toEqual([]);
+    }
+  });
+
+  it('a checklist item cannot wait for a tour that can only be closed', () => {
+    const tour = (change: (r: Release) => void) => problems((r) => { change(r); dropTexts(r); });
+    const refused = ['flows.1.content.items.0.doneWhen.flowId'];
+    const last = (...actions: ButtonAction[]) => (r: Release) => { step(r, 4).blocks = actions.map((a, i) => button(a, `b${i}`)); };
+    expect(tour(last({ type: 'close' }))).toEqual(refused);
+    expect(tour(last({ type: 'start_flow', flowId: 'quarterly-nps' }))).toEqual(refused);
+    expect(tour(last({ type: 'close' }, { type: 'open_page', url: 'mailto:a@example.com', newTab: false }))).toEqual(refused);
+    expect(tour(last({ type: 'close' }, { type: 'next' }))).toEqual([]);
+    expect(tour(last({ type: 'open_page', url: '/home', newTab: false }))).toEqual([]);
+    expect(tour((r) => { last({ type: 'close' })(r); step(r, 4).advance = { type: 'click' }; })).toEqual([]);
+
+    // A step before the last that cannot be passed.
+    const first = (r: Release) => { step(r, 0).blocks = [button({ type: 'close' })]; };
+    expect(tour(first)).toEqual(refused);
+    expect(tour((r) => { first(r); step(r, 0).skipWhen = { is: 'present', element: step(r, 1).element! }; })).toEqual([]);
+  });
+
+  it('checklists cannot wait for each other', () => {
+    /** Adds a checklist per entry. Each waits for the ones in its list. */
+    const checklists = (links: Record<string, string[]>) => problems((r) => {
+      for (const [id, targets] of Object.entries(links)) {
+        const flow = JSON.parse(JSON.stringify(get(r, 'checklist'))) as Extract<Flow, { type: 'checklist' }>;
+        flow.id = id;
+        flow.content.items = ['welcome-tour', ...targets].map((flowId, i) => (
+          { id: `i${i}`, title: 'Do it', action: { type: 'none' }, doneWhen: { type: 'flow_completed', flowId } }
+        ));
+        r.flows.push(flow);
+      }
+    });
+    const at = (flow: number, item: number) => `flows.${flow}.content.items.${item}.doneWhen.flowId`;
+    expect(checklists({ a: ['b'], b: ['a'] })).toEqual([at(8, 1)]);
+    expect(checklists({ a: ['b'], b: ['c'], c: ['a'] })).toEqual([at(9, 1)]);
+    expect(checklists({ a: ['b'], b: ['c'], c: ['b'] })).toEqual([at(9, 1)]);
+    expect(checklists({ a: ['b', 'c'], b: ['a'], c: ['a'] })).toEqual([at(8, 1), at(9, 1)]);
+    expect(checklists({ a: ['b', 'c'], b: ['d'], c: ['d'], d: ['get-started'] })).toEqual([]);
   });
 
   it('a banner may stay without a way to close it', () => {

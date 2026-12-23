@@ -16,7 +16,7 @@ Fnara is a monorepo: an Angular dashboard, a NestJS API, an embeddable SDK and s
 ## Tech stack
 
 - **Dashboard:** Angular 21 (standalone components, signals), PrimeNG 21, Tailwind CSS 4. Light theme only, black on white.
-- **API:** NestJS 12, Zod 4.
+- **API:** NestJS 12, Zod 4, `pg` for Postgres, `jose` for access tokens.
 - **SDK and studio:** plain TypeScript bundled with esbuild. No third-party runtime packages.
 - **Data and auth:** Supabase (Postgres, GoTrue auth, PostgREST, Storage). Email and password sign-in for now.
 - **Tooling:** pnpm 12 workspaces, Turborepo 2, TypeScript 6, Vitest, ESLint.
@@ -41,7 +41,7 @@ Check that it worked:
 1. `pnpm dev:db` ends with **"Local Supabase is ready."** If it fails, it prints the reason (see [Troubleshooting](#troubleshooting)).
 2. Open http://localhost:4200. You are sent to the sign-in page.
 3. Sign in with the seeded dev account: **`dev@fnara.local`** / **`password123`**. You land on `/dash`.
-4. Optional: open Studio at http://127.0.0.1:54323. The `public` schema shows the tables `projects`, `flows`, `flow_versions` and `telemetry_events`.
+4. Optional: open Studio at http://127.0.0.1:54323. The `public` schema shows about 30 tables, such as `projects`, `content_items`, `flows` and `events_2026_12` (one `events_` table per month). `flows` holds six demo flows, one of each type.
 
 The dev account exists only in local databases. You can also sign up with any email, because email confirmation is off locally.
 
@@ -53,11 +53,14 @@ The dev account exists only in local databases. You can also sign up with any em
 | Stop the database, keep the data | `pnpm dev:db:stop` |
 | Start the database from scratch (wipes local data) | `pnpm dev:db:reset` |
 | Check everything before a PR (same as CI) | `pnpm verify` |
+| Test the database: rights, isolation, migrations (needs `pnpm dev:db`) | `pnpm test:db` |
+| Test the API with real sign-ins (needs `pnpm dev:db`) | `pnpm test:api` |
 | Run one check | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
 | Work on one package only | `pnpm turbo run test --filter=@fnara/dashboard` |
 
 `pnpm dev:db` is safe to re-run. It applies any new migration you pulled from git and re-applies the seed.
 The dashboard and API start without the database, but anything that talks to Supabase needs `pnpm dev:db` first.
+`pnpm dev` gives the API the local values from `docker/dev/dev.env`. To change some, put them in `apps/api/.env`.
 
 Local addresses: dashboard http://localhost:4200, API http://localhost:3000, Supabase gateway http://127.0.0.1:54321, Studio http://127.0.0.1:54323, Postgres port 54322.
 The local demo keys are in `docker/dev/dev.env`. They work only against the local stack. `npx supabase start` is an alternative to `pnpm dev:db` (same ports, run only one).
@@ -79,7 +82,7 @@ The seeded dev account is described in [`docs/dev-account.md`](docs/dev-account.
 1. Branch from `main`: `feat/...`, `fix/...` or `chore/...`. Branch naming, PR size, changelog and release rules are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 2. Run `pnpm verify` before pushing. CI runs the same checks.
 3. Add a line under `## [Unreleased]` in `CHANGELOG.md` for anything users can see.
-4. Database changes are **new** timestamped files in `supabase/migrations/`. Never edit a migration that has been applied.
+4. Database changes are **new** timestamped files in `supabase/migrations/`. Never edit a migration that has been applied. Run `pnpm test:db` after `pnpm dev:db`. How the tables fit together is in [`.ai/plan.md`](.ai/plan.md#database).
 
 Rules most likely to catch you out (full list in [`AGENTS.md`](AGENTS.md)):
 
@@ -97,6 +100,7 @@ Rules most likely to catch you out (full list in [`AGENTS.md`](AGENTS.md)):
 | Studio shows no tables | The migrations did not apply. Run `pnpm dev:db` and read the output. If it still fails, `pnpm dev:db:reset` |
 | Cannot sign in as `dev@fnara.local` | Your database predates the seed. Run `pnpm dev:db:reset` |
 | Dashboard shows a blank page or hangs on load | The local Supabase is not running (`pnpm dev:db`), or the browser holds an old session from another Supabase. Hard reload, or clear site data for localhost:4200 |
+| The API answers 503 `unavailable`, and its log says that authentication failed for `fnara_api` | Your database predates that role. Run `pnpm dev:db` |
 | `pnpm dev` ignores a package you just installed | Stop it and run `pnpm dev` again |
 | `pnpm` is the wrong version or missing | `corepack enable`, then retry |
 
@@ -105,6 +109,7 @@ Rules most likely to catch you out (full list in [`AGENTS.md`](AGENTS.md)):
 | Workflow | When it runs | What it does |
 |---|---|---|
 | **CI** | Every PR, and every push to `main` | Boundaries, lint, typecheck, test, build (changed packages only), SDK size |
+| **Database tests** | PRs and pushes to `main` or `dev` that touch `supabase/`, `docker/`, `apps/api/`, `packages/contracts/` or the scripts behind them | Starts the local stack and runs `pnpm test:db` and `pnpm test:api` |
 | **Deploy dashboard** | PRs that touch `apps/dashboard`, `packages/` or the lockfile | Builds a preview on Netlify against **staging** Supabase and comments the URL on the PR. Never touches production |
 | **Deploy database** | Push to `main` that changes `supabase/migrations/**`, or run manually | Applies the migrations to the staging Supabase project |
 | **Release** | Manual only (Actions tab, on `main`) | Picks patch, minor or major, folds `CHANGELOG.md`, verifies, applies the migrations to the **production** Supabase project, builds with the production config, publishes the dashboard to Netlify, tags and creates a GitHub Release. A dry run only lists the migrations that would be applied |
