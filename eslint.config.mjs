@@ -26,7 +26,7 @@ export default tseslint.config(
     rules: restrictedSdk,
   },
   {
-    files: ['apps/sdk/src/**/*.test.ts'],
+    files: ['apps/sdk/src/**/*.test.ts', 'apps/studio/src/**/*.test.ts'],
     rules: { 'no-restricted-imports': 'off' },
   },
   {

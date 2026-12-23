@@ -1,0 +1,869 @@
+{
+  "schemaVersion": 1,
+  "number": 12,
+  "theme": {
+    "accentColor": "#6847f5",
+    "fontFamily": "Inter, sans-serif",
+    "radius": 12
+  },
+  "languages": {
+    "main": {
+      "code": "en",
+      "direction": "ltr"
+    },
+    "translations": [
+      {
+        "code": "ar",
+        "direction": "rtl",
+        "texts": {
+          "flows.welcome-tour.content.steps.hello.blocks.title.text": "مرحبا بك في User Guider",
+          "flows.welcome-tour.content.steps.hello.blocks.body.text": "لنأخذ جولة قصيرة. تستغرق دقيقة واحدة.",
+          "flows.welcome-tour.content.steps.hello.blocks.next.label": "ابدأ",
+          "flows.welcome-tour.content.steps.create.blocks.title.text": "أنشئ أول مشروع لك",
+          "flows.get-started.content.title": "ابدأ هنا",
+          "flows.get-started.content.items.take-tour.title": "خذ الجولة",
+          "updates.dark-mode.title": "الوضع الداكن متاح الآن",
+          "articles.items.first-project.title": "أنشئ أول مشروع لك"
+        }
+      },
+      {
+        "code": "fr",
+        "direction": "ltr",
+        "texts": {
+          "flows.welcome-tour.content.steps.hello.blocks.title.text": "Bienvenue dans User Guider",
+          "flows.welcome-tour.content.steps.hello.blocks.next.label": "Commencer",
+          "flows.quarterly-nps.content.questions.use.options.guides.label": "Créer des guides",
+          "flows.help-center.content.button.label": "Aide"
+        }
+      }
+    ]
+  },
+  "frequency": {
+    "maxPerDay": 3,
+    "hoursBetween": 1
+  },
+  "flows": [
+    {
+      "id": "welcome-tour",
+      "version": 4,
+      "type": "tour",
+      "targeting": {
+        "pages": [
+          {
+            "op": "path_is",
+            "value": "/home",
+            "join": "or"
+          },
+          {
+            "op": "path_starts_with",
+            "value": "/projects",
+            "join": "or"
+          },
+          {
+            "op": "url_not_contains",
+            "value": "embed=1",
+            "join": "and"
+          }
+        ],
+        "people": {
+          "match": "all",
+          "rules": [
+            {
+              "trait": "plan",
+              "op": "is_not",
+              "value": "free"
+            },
+            {
+              "trait": "signed_up_at",
+              "op": "greater_than",
+              "value": "2026-01-01"
+            }
+          ]
+        },
+        "trigger": {
+          "type": "page_load"
+        },
+        "repeat": "until",
+        "delaySeconds": 2,
+        "priority": 80
+      },
+      "content": {
+        "showProgress": true,
+        "showBack": true,
+        "steps": [
+          {
+            "placement": "center",
+            "size": "medium",
+            "dim": true,
+            "advance": {
+              "type": "button"
+            },
+            "onMissing": "wait",
+            "id": "hello",
+            "blocks": [
+              {
+                "type": "heading",
+                "id": "title",
+                "text": "Welcome to User Guider"
+              },
+              {
+                "type": "text",
+                "id": "body",
+                "text": "Let us take a short tour. It takes one minute."
+              },
+              {
+                "type": "video",
+                "id": "intro",
+                "url": "https://www.youtube.com/watch?v=M7lc1UVf-VE"
+              },
+              {
+                "type": "button",
+                "id": "next",
+                "label": "Start",
+                "style": "primary",
+                "action": {
+                  "type": "next"
+                }
+              }
+            ]
+          },
+          {
+            "placement": "bottom",
+            "size": "medium",
+            "dim": true,
+            "advance": {
+              "type": "click"
+            },
+            "onMissing": "wait",
+            "id": "create",
+            "blocks": [
+              {
+                "type": "heading",
+                "id": "title",
+                "text": "Create your first project"
+              },
+              {
+                "type": "text",
+                "id": "body",
+                "text": "Click the button to open the form."
+              }
+            ],
+            "element": {
+              "selectors": [
+                {
+                  "kind": "testid",
+                  "value": "new-project"
+                },
+                {
+                  "kind": "role",
+                  "value": "button",
+                  "name": "New project"
+                }
+              ],
+              "grade": "stable"
+            }
+          },
+          {
+            "placement": "right",
+            "size": "medium",
+            "dim": true,
+            "advance": {
+              "type": "input",
+              "minLength": 3
+            },
+            "onMissing": "skip",
+            "id": "name",
+            "blocks": [
+              {
+                "type": "heading",
+                "id": "title",
+                "text": "Give it a name"
+              },
+              {
+                "type": "text",
+                "id": "body",
+                "text": "Type at least three letters."
+              }
+            ],
+            "element": {
+              "selectors": [
+                {
+                  "kind": "css",
+                  "value": "input[name=\"project-name\"]"
+                }
+              ],
+              "grade": "stable"
+            },
+            "skipWhen": {
+              "is": "absent",
+              "element": {
+                "selectors": [
+                  {
+                    "kind": "css",
+                    "value": "#project-form"
+                  }
+                ],
+                "grade": "stable"
+              }
+            }
+          },
+          {
+            "placement": "left",
+            "size": "medium",
+            "dim": false,
+            "advance": {
+              "type": "hover"
+            },
+            "onMissing": "skip",
+            "id": "export",
+            "blocks": [
+              {
+                "type": "heading",
+                "id": "title",
+                "text": "Export your data"
+              },
+              {
+                "type": "text",
+                "id": "body",
+                "text": "Hover over Export to see the formats."
+              }
+            ],
+            "element": {
+              "selectors": [
+                {
+                  "kind": "role",
+                  "value": "menuitem",
+                  "name": "Export"
+                },
+                {
+                  "kind": "text",
+                  "value": "Export"
+                }
+              ],
+              "grade": "usable"
+            },
+            "reveal": {
+              "action": "hover",
+              "element": {
+                "selectors": [
+                  {
+                    "kind": "testid",
+                    "value": "more-menu"
+                  }
+                ],
+                "grade": "stable"
+              }
+            }
+          },
+          {
+            "placement": "auto",
+            "size": "large",
+            "dim": true,
+            "advance": {
+              "type": "button"
+            },
+            "onMissing": "center",
+            "id": "finish",
+            "blocks": [
+              {
+                "type": "image",
+                "id": "picture",
+                "url": "https://cdn.example.com/assets/done.png",
+                "alt": "A project page with three guides"
+              },
+              {
+                "type": "heading",
+                "id": "title",
+                "text": "You are ready"
+              },
+              {
+                "type": "divider",
+                "id": "line"
+              },
+              {
+                "type": "text",
+                "id": "body",
+                "text": "You can start this tour again from the help center."
+              },
+              {
+                "type": "button",
+                "id": "docs",
+                "label": "Read the docs",
+                "style": "secondary",
+                "action": {
+                  "type": "open_page",
+                  "url": "https://docs.example.com/start",
+                  "newTab": true
+                }
+              },
+              {
+                "type": "button",
+                "id": "done",
+                "label": "Done",
+                "style": "primary",
+                "action": {
+                  "type": "done"
+                }
+              }
+            ],
+            "element": {
+              "selectors": [
+                {
+                  "kind": "css",
+                  "value": "main > section:nth-of-type(1)"
+                }
+              ],
+              "grade": "fragile"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "get-started",
+      "version": 2,
+      "type": "checklist",
+      "targeting": {
+        "pages": [],
+        "people": {
+          "match": "all",
+          "rules": []
+        },
+        "trigger": {
+          "type": "page_load"
+        },
+        "repeat": "until",
+        "delaySeconds": 0,
+        "priority": 40
+      },
+      "content": {
+        "title": "Get started",
+        "text": "Four small tasks to learn the basics.",
+        "corner": "bottom-right",
+        "finishedMessage": "Well done! You know the basics.",
+        "items": [
+          {
+            "id": "take-tour",
+            "title": "Take the tour",
+            "text": "See the main screens.",
+            "action": {
+              "type": "start_flow",
+              "flowId": "welcome-tour"
+            },
+            "doneWhen": {
+              "type": "flow_completed",
+              "flowId": "welcome-tour"
+            }
+          },
+          {
+            "id": "invite",
+            "title": "Invite a teammate",
+            "action": {
+              "type": "open_page",
+              "url": "/settings/team",
+              "newTab": false
+            },
+            "doneWhen": {
+              "type": "event",
+              "name": "teammate_invited"
+            }
+          },
+          {
+            "id": "open-project",
+            "title": "Create a project",
+            "action": {
+              "type": "none"
+            },
+            "doneWhen": {
+              "type": "element_clicked",
+              "element": {
+                "selectors": [
+                  {
+                    "kind": "testid",
+                    "value": "new-project"
+                  },
+                  {
+                    "kind": "role",
+                    "value": "button",
+                    "name": "New project"
+                  }
+                ],
+                "grade": "stable"
+              }
+            }
+          },
+          {
+            "id": "read-docs",
+            "title": "Read the docs",
+            "action": {
+              "type": "open_page",
+              "url": "https://docs.example.com",
+              "newTab": true
+            },
+            "doneWhen": {
+              "type": "item_clicked"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dark-mode-news",
+      "version": 1,
+      "type": "announcement",
+      "targeting": {
+        "pages": [],
+        "people": {
+          "match": "all",
+          "rules": []
+        },
+        "trigger": {
+          "type": "page_load"
+        },
+        "repeat": "once",
+        "delaySeconds": 0,
+        "priority": 50,
+        "startsAt": "2026-12-01T08:00:00Z",
+        "endsAt": "2027-02-01T08:00:00Z"
+      },
+      "content": {
+        "format": "modal",
+        "size": "medium",
+        "dismissible": true,
+        "blocks": [
+          {
+            "type": "heading",
+            "id": "title",
+            "text": "Dark mode is here"
+          },
+          {
+            "type": "text",
+            "id": "body",
+            "text": "Change the look in your settings."
+          },
+          {
+            "type": "button",
+            "id": "later",
+            "label": "Not now",
+            "style": "secondary",
+            "action": {
+              "type": "close"
+            }
+          },
+          {
+            "type": "button",
+            "id": "open",
+            "label": "Open settings",
+            "style": "primary",
+            "action": {
+              "type": "open_page",
+              "url": "/settings/look",
+              "newTab": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "trial-banner",
+      "version": 3,
+      "type": "announcement",
+      "targeting": {
+        "pages": [],
+        "people": {
+          "match": "any",
+          "rules": [
+            {
+              "trait": "plan",
+              "op": "is",
+              "value": "trial"
+            },
+            {
+              "trait": "trial_days_left",
+              "op": "less_than",
+              "value": 8
+            }
+          ]
+        },
+        "trigger": {
+          "type": "page_load"
+        },
+        "repeat": "always",
+        "delaySeconds": 0,
+        "priority": 60
+      },
+      "content": {
+        "format": "banner",
+        "position": "top",
+        "mode": "push",
+        "color": "warning",
+        "dismissible": true,
+        "blocks": [
+          {
+            "type": "text",
+            "id": "body",
+            "text": "Your trial ends soon."
+          },
+          {
+            "type": "button",
+            "id": "upgrade",
+            "label": "See plans",
+            "style": "primary",
+            "action": {
+              "type": "open_page",
+              "url": "https://example.com/pricing",
+              "newTab": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "calendar-tips",
+      "version": 1,
+      "type": "hotspot",
+      "targeting": {
+        "pages": [
+          {
+            "op": "path_starts_with",
+            "value": "/calendar",
+            "join": "and"
+          }
+        ],
+        "people": {
+          "match": "all",
+          "rules": []
+        },
+        "trigger": {
+          "type": "page_load"
+        },
+        "repeat": "once",
+        "delaySeconds": 0,
+        "priority": 50
+      },
+      "content": {
+        "hotspots": [
+          {
+            "id": "filter",
+            "element": {
+              "selectors": [
+                {
+                  "kind": "testid",
+                  "value": "calendar-filter"
+                }
+              ],
+              "grade": "stable"
+            },
+            "style": "dot",
+            "side": "right",
+            "openOn": "click",
+            "keepAfterOpen": false,
+            "blocks": [
+              {
+                "type": "heading",
+                "id": "title",
+                "text": "Filter by person"
+              },
+              {
+                "type": "text",
+                "id": "body",
+                "text": "Show only the events of one person."
+              }
+            ]
+          },
+          {
+            "id": "sync",
+            "element": {
+              "selectors": [
+                {
+                  "kind": "role",
+                  "value": "button",
+                  "name": "Sync"
+                }
+              ],
+              "grade": "usable"
+            },
+            "style": "icon",
+            "side": "top",
+            "openOn": "hover",
+            "keepAfterOpen": true,
+            "blocks": [
+              {
+                "type": "text",
+                "id": "body",
+                "text": "Sync with your own calendar."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "quarterly-nps",
+      "version": 2,
+      "type": "survey",
+      "targeting": {
+        "pages": [],
+        "people": {
+          "match": "all",
+          "rules": [
+            {
+              "trait": "email",
+              "op": "is_set"
+            },
+            {
+              "trait": "company",
+              "op": "contains",
+              "value": "example"
+            }
+          ]
+        },
+        "trigger": {
+          "type": "event",
+          "name": "project_finished"
+        },
+        "repeat": "once",
+        "delaySeconds": 5,
+        "priority": 30
+      },
+      "content": {
+        "thankYou": "Thank you! Your answers help us improve.",
+        "questions": [
+          {
+            "id": "nps",
+            "type": "nps",
+            "title": "How likely are you to recommend us?",
+            "required": true,
+            "lowLabel": "Not likely",
+            "highLabel": "Very likely"
+          },
+          {
+            "id": "ease",
+            "type": "rating",
+            "title": "How easy is User Guider to use?",
+            "required": true,
+            "points": 5,
+            "lowLabel": "Hard",
+            "highLabel": "Easy"
+          },
+          {
+            "id": "use",
+            "type": "single_choice",
+            "title": "What do you use most?",
+            "required": true,
+            "options": [
+              {
+                "id": "guides",
+                "label": "Making guides"
+              },
+              {
+                "id": "results",
+                "label": "Reading results"
+              }
+            ]
+          },
+          {
+            "id": "missing",
+            "type": "multiple_choice",
+            "title": "What should we add next?",
+            "text": "Pick all that fit.",
+            "required": false,
+            "options": [
+              {
+                "id": "more-languages",
+                "label": "More languages"
+              },
+              {
+                "id": "more-reports",
+                "label": "More reports"
+              },
+              {
+                "id": "more-themes",
+                "label": "More themes"
+              }
+            ]
+          },
+          {
+            "id": "comment",
+            "type": "text",
+            "title": "Anything else?",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "help-center",
+      "version": 5,
+      "type": "resource_center",
+      "targeting": {
+        "pages": [],
+        "people": {
+          "match": "all",
+          "rules": []
+        },
+        "trigger": {
+          "type": "page_load"
+        },
+        "repeat": "always",
+        "delaySeconds": 0,
+        "priority": 50
+      },
+      "content": {
+        "title": "Help center",
+        "subtitle": "Find answers or take a tour.",
+        "search": true,
+        "tabs": true,
+        "button": {
+          "label": "Help",
+          "corner": "bottom-right"
+        },
+        "sections": [
+          {
+            "id": "guides",
+            "type": "flows",
+            "title": "Guides",
+            "items": [
+              {
+                "id": "tour",
+                "flowId": "welcome-tour",
+                "title": "Take the tour",
+                "text": "One minute"
+              },
+              {
+                "id": "survey",
+                "flowId": "quarterly-nps",
+                "title": "Tell us what you think"
+              }
+            ]
+          },
+          {
+            "id": "tasks",
+            "type": "checklist",
+            "title": "First tasks",
+            "flowId": "get-started"
+          },
+          {
+            "id": "articles",
+            "type": "articles",
+            "title": "Articles"
+          },
+          {
+            "id": "news",
+            "type": "updates",
+            "title": "What's new"
+          },
+          {
+            "id": "links",
+            "type": "links",
+            "title": "Links",
+            "items": [
+              {
+                "id": "status",
+                "title": "Status page",
+                "url": "https://status.example.com",
+                "newTab": true
+              }
+            ]
+          },
+          {
+            "id": "contact",
+            "type": "contact",
+            "title": "Still need help?",
+            "text": "We answer within a day.",
+            "buttonLabel": "Write to us",
+            "action": {
+              "type": "email",
+              "address": "support@example.com"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "updates": [
+    {
+      "id": "dark-mode",
+      "title": "Dark mode is here",
+      "summary": "Work late without tired eyes.",
+      "cover": {
+        "url": "https://cdn.example.com/assets/dark-mode.png",
+        "alt": "The dashboard in dark colors"
+      },
+      "labels": [
+        {
+          "id": "new",
+          "text": "New",
+          "color": "#16a34a"
+        }
+      ],
+      "publishAt": "2026-12-01T08:00:00Z",
+      "blocks": [
+        {
+          "type": "text",
+          "id": "body",
+          "text": "Open your settings and pick Dark."
+        },
+        {
+          "type": "button",
+          "id": "tour",
+          "label": "Take the tour",
+          "style": "primary",
+          "action": {
+            "type": "start_flow",
+            "flowId": "welcome-tour"
+          }
+        }
+      ]
+    },
+    {
+      "id": "faster-search",
+      "title": "Faster search",
+      "labels": [],
+      "publishAt": "2027-01-15T08:00:00Z",
+      "blocks": [
+        {
+          "type": "text",
+          "id": "body",
+          "text": "Search now answers twice as fast."
+        }
+      ]
+    }
+  ],
+  "articles": {
+    "collections": [
+      {
+        "id": "basics",
+        "title": "Basics"
+      },
+      {
+        "id": "projects",
+        "title": "Projects",
+        "parentId": "basics"
+      }
+    ],
+    "items": [
+      {
+        "id": "first-project",
+        "title": "Create your first project",
+        "collectionId": "projects",
+        "files": {
+          "en": "https://cdn.example.com/articles/first-project.en.12.json",
+          "ar": "https://cdn.example.com/articles/first-project.ar.12.json"
+        }
+      },
+      {
+        "id": "invite-people",
+        "title": "Invite people",
+        "collectionId": "basics",
+        "files": {
+          "en": "https://cdn.example.com/articles/invite-people.en.12.json"
+        }
+      }
+    ],
+    "searchFiles": {
+      "en": "https://cdn.example.com/articles/search.en.12.json",
+      "ar": "https://cdn.example.com/articles/search.ar.12.json"
+    }
+  }
+}

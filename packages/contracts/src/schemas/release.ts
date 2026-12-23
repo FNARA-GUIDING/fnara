@@ -1,0 +1,169 @@
+import { z } from 'zod';
+import type { Release } from '../release.js';
+import { blocksSchema } from './blocks.js';
+import { dateTimeSchema, hexColorSchema, httpUrlSchema, idSchema, languageCodeSchema, listOf, recordOf, text } from './common.js';
+import { flowSchema } from './flows.js';
+
+const releaseNumberSchema = z.number().int().positive();
+
+export const releasePointerSchema = z.strictObject({ release: releaseNumberSchema, url: httpUrlSchema });
+
+// A list of names. An unquoted word cannot start with a digit in CSS.
+const FONT_WORD = '[\\p{L}_-][\\p{L}\\p{N}_-]*';
+const FONT_QUOTED = '[\\p{L}\\p{N}][\\p{L}\\p{N} _-]*';
+const FONT = `(?:${FONT_WORD}(?: +${FONT_WORD})*|"${FONT_QUOTED}"|'${FONT_QUOTED}')`;
+const FONT_FAMILY = new RegExp(`^${FONT}(?: *, *${FONT})*$`, 'u');
+
+export const themeSchema = z.strictObject({
+  accentColor: hexColorSchema,
+  // The value goes into a style sheet, so nothing that could end the declaration.
+  fontFamily: z.string().max(200).regex(FONT_FAMILY, 'Use font names separated by commas, with quotes around a name like "Exo 2"'),
+  radius: z.number().int().min(0).max(24),
+});
+
+const language = { code: languageCodeSchema, direction: z.enum(['ltr', 'rtl']) };
+
+export const languageSchema = z.strictObject(language);
+export const translationSchema = z.strictObject({ ...language, texts: recordOf(z.string(), text(4000)) });
+
+export const languagesSchema = z
+  .strictObject({ main: languageSchema, translations: z.array(translationSchema).max(50) })
+  .refine((l) => new Set([l.main, ...l.translations].map((x) => x.code.toLowerCase())).size === l.translations.length + 1, {
+    path: ['translations'],
+    message: 'Each language can be there once',
+  });
+
+export const frequencyLimitsSchema = z.strictObject({
+  maxPerDay: z.number().int().positive().optional(),
+  hoursBetween: z.number().int().positive().optional(),
+});
+
+export const productUpdateSchema = z.strictObject({
+  id: idSchema,
+  title: text(200),
+  summary: text(500).optional(),
+  cover: z.strictObject({ url: httpUrlSchema, alt: z.string().max(200) }).optional(),
+  labels: listOf(z.strictObject({ id: idSchema, text: text(40), color: hexColorSchema }), 0, 10),
+  publishAt: dateTimeSchema,
+  blocks: blocksSchema,
+});
+
+const filesSchema = recordOf(languageCodeSchema, httpUrlSchema);
+
+export const articleCollectionSchema = z.strictObject({ id: idSchema, title: text(120), parentId: idSchema.optional() });
+
+export const articleEntrySchema = z.strictObject({
+  id: idSchema,
+  title: text(200),
+  collectionId: idSchema.optional(),
+  files: filesSchema,
+});
+
+export const articleIndexSchema = z.strictObject({
+  collections: listOf(articleCollectionSchema, 0, 500),
+  items: listOf(articleEntrySchema, 0, 5000),
+  searchFiles: filesSchema,
+});
+
+/** Strict on purpose: an unknown field, such as a draft or a note, must not reach a public file. */
+export const releaseSchema = z
+  .strictObject({
+    schemaVersion: z.literal(1),
+    number: releaseNumberSchema,
+    theme: themeSchema,
+    languages: languagesSchema,
+    frequency: frequencyLimitsSchema,
+    flows: listOf(flowSchema, 0, 1000),
+    updates: listOf(productUpdateSchema, 0, 1000),
+    articles: articleIndexSchema,
+  })
+  .superRefine((release, ctx) => {
+    const report = (path: PropertyKey[], message: string) => ctx.addIssue({ code: 'custom', path, message });
+    checkFlowReferences(release, report);
+    checkArticles(release, report);
+    release.languages.translations.forEach((t, i) => {
+      for (const key of Object.keys(t.texts)) {
+        if (!isTranslatable(release, key)) report(['languages', 'translations', i, 'texts', key], 'No such text in this release');
+      }
+    });
+  });
+
+type Report = (path: PropertyKey[], message: string) => void;
+
+function checkFlowReferences(release: Release, report: Report): void {
+  const types = new Map(release.flows.map((f) => [f.id, f.type]));
+
+  const walk = (value: unknown, path: PropertyKey[]): void => {
+    if (typeof value !== 'object' || value === null) return;
+    for (const [key, child] of Object.entries(value)) {
+      const at = [...path, Array.isArray(value) ? Number(key) : key];
+      if (key === 'flowId' && !types.has(child)) report(at, `Flow "${child}" is not in this release`);
+      else walk(child, at);
+    }
+  };
+  walk(release.flows, ['flows']);
+  walk(release.updates, ['updates']);
+
+  const centers = release.flows.filter((f) => f.type === 'resource_center');
+  if (centers.length > 1) report(['flows'], 'Only one resource center can be live');
+
+  release.flows.forEach((flow, i) => {
+    if (flow.type === 'checklist') {
+      flow.content.items.forEach(({ doneWhen }, j) => {
+        if (doneWhen.type !== 'flow_completed') return;
+        if (doneWhen.flowId === flow.id || types.get(doneWhen.flowId) === 'resource_center') {
+          report(['flows', i, 'content', 'items', j, 'doneWhen', 'flowId'], 'An item cannot wait for its own checklist or a resource center');
+        }
+      });
+    }
+    if (flow.type !== 'resource_center') return;
+    flow.content.sections.forEach((s, j) => {
+      if (s.type !== 'checklist') return;
+      const type = types.get(s.flowId);
+      if (type && type !== 'checklist') report(['flows', i, 'content', 'sections', j, 'flowId'], 'This flow is not a checklist');
+    });
+  });
+}
+
+function checkArticles({ articles, languages }: Release, report: Report): void {
+  const collections = new Map(articles.collections.map((c) => [c.id, c]));
+  articles.collections.forEach((c, i) => {
+    if (c.parentId === undefined) return;
+    const parent = collections.get(c.parentId);
+    if (!parent || parent.parentId !== undefined || parent === c) {
+      report(['articles', 'collections', i, 'parentId'], 'The parent must be another top-level collection');
+    }
+  });
+
+  const codes = new Set([languages.main, ...languages.translations].map((l) => l.code));
+  const checkFiles = (files: Record<string, string>, path: PropertyKey[]) => {
+    if (!Object.hasOwn(files, languages.main.code)) report(path, 'The main language is missing');
+    for (const code of Object.keys(files)) if (!codes.has(code)) report([...path, code], 'Not a language of this release');
+  };
+  articles.items.forEach((a, i) => {
+    if (a.collectionId !== undefined && !collections.has(a.collectionId)) {
+      report(['articles', 'items', i, 'collectionId'], 'No such collection');
+    }
+    checkFiles(a.files, ['articles', 'items', i, 'files']);
+  });
+  if (articles.items.length > 0) checkFiles(articles.searchFiles, ['articles', 'searchFiles']);
+}
+
+// Addresses are left out: a translation is not checked as an address, so it must not replace one.
+const TEXT_FIELDS = new Set([
+  'alt', 'buttonLabel', 'finishedMessage', 'highLabel', 'label', 'lowLabel',
+  'subtitle', 'summary', 'text', 'thankYou', 'title',
+]);
+
+/** Follows a translation key (see `Translation`) and tells whether it ends at a text people see. */
+function isTranslatable(release: Release, key: string): boolean {
+  const parts = key.split('.');
+  if (!TEXT_FIELDS.has(parts.at(-1) ?? '')) return false;
+  let value: unknown = release;
+  for (const part of parts) {
+    if (Array.isArray(value)) value = value.find((entry) => entry?.id === part);
+    else if (typeof value === 'object' && value !== null && Object.hasOwn(value, part)) value = (value as Record<string, unknown>)[part];
+    else return false;
+  }
+  return typeof value === 'string';
+}

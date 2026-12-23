@@ -59,10 +59,12 @@ Each app also gets its own `.env.example` or env notes.
 
 ## Contracts and boundaries
 
-- `@fnara/contracts`: types only, no runtime dependencies. Covers `FlowManifest`, `Step`,
-  `Block`, ranked fallback selectors and batched telemetry events.
+- `@fnara/contracts`: types only, no runtime dependencies. Covers the six flow types, blocks,
+  targeting, ranked selectors, the release and its pointer, and batched events.
 - `@fnara/contracts/schemas`: Zod schemas for the same shapes. A type-level test keeps
   the schemas and types in step.
+- `@fnara/contracts/fixtures/release.json` (and `pointer.json`): a full example release for work without the API.
+  In `sdk` and `studio`, only test files may import it.
 - `sdk` and `studio` may import only `@fnara/contracts` and `@fnara/ui-primitives`.
   They may not import `@fnara/contracts/schemas`, any app, or any third-party runtime package.
 - `ui-primitives` is used only by `sdk` and `studio`.
