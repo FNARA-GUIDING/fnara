@@ -45,9 +45,14 @@ const clean = (text: string | null | undefined): string => (text ?? '').replace(
 
 const isElement = (node: Node): node is Element => node.nodeType === 1;
 
+/** Not `el.matches`: on a form that can be a field with that name. */
+const matchesCss = (el: Element, css: string): boolean => Element.prototype.matches.call(el, css);
+
+const hidesText = (el: Element): boolean => matchesCss(el, NO_TEXT) || (el as HTMLElement).isContentEditable;
+
 function rawText(node: Node): string {
   if (!isElement(node)) return node.nodeType === 3 ? (node.nodeValue ?? '') : '';
-  if (node.matches(NO_TEXT) || (node as HTMLElement).isContentEditable) return '';
+  if (hidesText(node)) return '';
   return [...node.childNodes].map(rawText).join('');
 }
 
@@ -55,7 +60,7 @@ function rawText(node: Node): string {
 export const textOf = (el: Element): string => clean(rawText(el));
 
 export function roleOf(el: Element): string | undefined {
-  return clean(el.getAttribute('role')).split(' ')[0] || IMPLICIT_ROLES.find(([, css]) => el.matches(css))?.[0];
+  return clean(el.getAttribute('role')).split(' ')[0] || IMPLICIT_ROLES.find(([, css]) => matchesCss(el, css))?.[0];
 }
 
 /** A short version of the accessible name rules. Never returns what a person typed into a field. */
@@ -91,15 +96,32 @@ export function searchRoots(root: Root): Root[] {
 }
 
 /**
- * The innermost elements with exactly this text, so a button and the span that fills it count once.
- * Not `parent.children`: on a form that can be a field with that name.
+ * The innermost elements whose `textOf` is exactly this text, so a button and the span that fills it count once.
+ * Reads every text once, from the inside out, instead of calling `textOf` on each element.
  */
-function withText(parent: Node, text: string): Element[] {
-  return [...parent.childNodes].filter(isElement).flatMap((el) => {
-    if (!clean(el.textContent).includes(text)) return [];
-    const inner = withText(el, text);
-    return inner.length || textOf(el) !== text ? inner : [el];
-  });
+function withText(root: Root, text: string): Element[] {
+  const found: Element[] = [];
+  /**
+   * Same as `rawText`, but `undefined` once the text is too long: then no element around it can match.
+   * Also looks inside elements that hide their text, such as a listbox.
+   */
+  const read = (node: Node): string | undefined => {
+    if (node.nodeType === 3) return node.nodeValue ?? '';
+    let raw: string | undefined = '';
+    let filledByChild = false;
+    // Not `node.children`: on a form that can be a field with that name.
+    for (const child of node.childNodes) {
+      const part = read(child);
+      raw = raw === undefined || part === undefined ? undefined : raw + part;
+      filledByChild ||= isElement(child) && part !== undefined && clean(part) === text;
+    }
+    if (!isElement(node) || (raw !== '' && hidesText(node))) return '';
+    if (raw === undefined || clean(raw).length > text.length) return undefined;
+    if (!filledByChild && clean(raw) === text) found.push(node);
+    return raw;
+  };
+  read(root);
+  return found;
 }
 
 function matchesIn(root: Root, selector: Selector): Element[] {

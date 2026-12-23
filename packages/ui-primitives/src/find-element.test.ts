@@ -114,6 +114,25 @@ describe('findElement', () => {
   });
 
   it.each([
+    ['<a>Open <svg><title>External</title></svg> docs</a>', 'a'],
+    ['<button>Open <style>i { color: red }</style>docs</button>', 'button'],
+    ['<label>Open <select><option>1</option></select> docs</label>', 'label'],
+  ])('reads text around a part that is not text: %s', (html, css) => {
+    const text = target({ kind: 'text', value: 'Open docs' });
+    page(html);
+    expect(findElement(text)).toEqual({ element: pick(css), grade: 'usable' });
+    page(`<p>Open docs</p>${html}`);
+    expect(findElement(text)).toEqual(missing);
+  });
+
+  it('counts an element and an equal option inside it as two', () => {
+    page('<label>Iceland <select><option>Iceland</option></select></label>');
+    expect(findElement(target({ kind: 'text', value: 'Iceland' }))).toEqual(missing);
+    page('<label>Country <select><option>Iceland</option></select></label>');
+    expect(findElement(target({ kind: 'text', value: 'Iceland' })).element).toBe(pick('option'));
+  });
+
+  it.each([
     ['<button aria-label="Close">x</button>', 'button', 'Close'],
     ['<div role="button">Close</div>', 'button', 'Close'],
     ['<input type="submit" value="Send">', 'button', 'Send'],
@@ -176,14 +195,18 @@ describe('waitForElement', () => {
     expect(await after(100, waiting)).toEqual({ element: pick('button'), grade: 'stable' });
   });
 
-  it('sees an attribute or a text that changes late', async () => {
+  it('sees an attribute that changes late', async () => {
     page('<p>Loading</p>');
-    const byId = waitForElement(target(testid('late')));
-    const byText = waitForElement(target({ kind: 'text', value: 'Ready' }));
+    const waiting = waitForElement(target(testid('late')));
     pick('p').setAttribute('data-testid', 'late');
+    expect(await after(100, waiting)).toEqual({ element: pick('p'), grade: 'stable' });
+  });
+
+  it('sees a text that changes late', async () => {
+    page('<p>Loading</p>');
+    const waiting = waitForElement(target({ kind: 'text', value: 'Ready' }));
     pick('p').firstChild!.nodeValue = 'Ready';
-    expect(await after(100, byId)).toEqual({ element: pick('p'), grade: 'stable' });
-    expect(await after(0, byText)).toEqual({ element: pick('p'), grade: 'usable' });
+    expect(await after(100, waiting)).toEqual({ element: pick('p'), grade: 'usable' });
   });
 
   it('sees changes inside a shadow root that itself came late', async () => {
@@ -215,6 +238,19 @@ describe('waitForElement', () => {
     const waiting = waitForElement(target(testid('late')));
     add(button, doc.body);
     expect(await after(100, waiting)).toEqual({ element: pick('button', doc), grade: 'stable' });
+  });
+
+  it('sees an iframe that gets a new document', async () => {
+    frame('');
+    const waiting = waitForElement(target(testid('late')));
+    expect(await after(100, waiting)).toBeUndefined();
+    // A navigation changes nothing in the outer page. Only `load` tells.
+    const loaded = document.implementation.createHTMLDocument();
+    loaded.body.innerHTML = button;
+    Object.defineProperty(pick('iframe'), 'contentDocument', { value: loaded });
+    expect(await after(100, waiting)).toBeUndefined();
+    pick('iframe').dispatchEvent(new Event('load'));
+    expect(await after(100, waiting)).toEqual({ element: pick('button', loaded), grade: 'stable' });
   });
 
   it('gives up at the time limit, also when two equal elements came', async () => {

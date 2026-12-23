@@ -80,6 +80,15 @@ describe('describeElement', () => {
     expect(findElement({ grade: 'usable', selectors: [{ kind: 'text', value: 'Book' }] }).element).not.toBeNull();
   });
 
+  it('survives a form field named `matches`', () => {
+    document.body.innerHTML = '<form id="cup"><select name="matches"></select><button>Go now</button></form>';
+    const form = document.querySelector('form')!;
+    // jsdom does not let a field replace a method, as browsers do.
+    Object.defineProperty(form, 'matches', { value: document.querySelector('select') });
+    expect(findElement({ grade: 'usable', selectors: [{ kind: 'text', value: 'Go' }] }).element).toBeNull();
+    expect(describeElement(form).selectors[0]).toEqual({ kind: 'css', value: '[id="cup"]' });
+  });
+
   it('quotes awkward values, and works in shadow roots and iframes', () => {
     const odd = described('<input data-pick name=\'a"b\\c\'>');
     expect(findElement(odd)).toEqual({ element: document.querySelector('input'), grade: 'stable' });
