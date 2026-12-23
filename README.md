@@ -67,7 +67,7 @@ The local demo keys are in `docker/dev/dev.env`. They work only against the loca
 | | Local | Staging | Production |
 |---|---|---|---|
 | Dashboard | http://localhost:4200 | https://fnara.aymkh.tn, and a preview for every PR (`pr-<number>--fnara.netlify.app`) | Published by the manual Release workflow |
-| Supabase | Docker stack (`pnpm dev:db`) | Staging cloud project (migrations applied when `main` changes them) | Production cloud project (migrations applied by the Release workflow) |
+| Supabase | Docker stack (`pnpm dev:db`) | Staging cloud project (migrations applied when `dev` changes them) | Production cloud project (migrations applied by the Release workflow) |
 | How the dashboard gets its Supabase URL and key | `apps/dashboard/src/environments/environment.ts` (local demo values, committed) | Build-time, from the `staging` GitHub environment | Build-time, from the `production` GitHub environment |
 
 The dashboard has no runtime config: the Supabase URL and public key are compiled in by `pnpm turbo run build:deploy --filter=@fnara/dashboard`,
@@ -76,7 +76,7 @@ The seeded dev account is described in [`docs/dev-account.md`](docs/dev-account.
 
 ## Making a change
 
-1. Branch from `main`: `feat/...`, `fix/...` or `chore/...`. Branch naming, PR size, changelog and release rules are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
+1. Branch from `dev` and open the PR against `dev`: `feat/...`, `fix/...` or `chore/...`. Branch naming, PR size, changelog and release rules are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 2. Run `pnpm verify` before pushing. CI runs the same checks.
 3. Add a line under `## [Unreleased]` in `CHANGELOG.md` for anything users can see.
 4. Database changes are **new** timestamped files in `supabase/migrations/`. Never edit a migration that has been applied.
@@ -104,12 +104,12 @@ Rules most likely to catch you out (full list in [`AGENTS.md`](AGENTS.md)):
 
 | Workflow | When it runs | What it does |
 |---|---|---|
-| **CI** | Every PR, and every push to `main` | Boundaries, lint, typecheck, test, build (changed packages only), SDK size |
+| **CI** | Every PR, and every push to `dev` or `main` | Boundaries, lint, typecheck, test, build (changed packages only), SDK size |
 | **Deploy dashboard** | PRs that touch `apps/dashboard`, `packages/` or the lockfile | Builds a preview on Netlify against **staging** Supabase and comments the URL on the PR. Never touches production |
-| **Deploy database** | Push to `main` that changes `supabase/migrations/**`, or run manually | Applies the migrations to the staging Supabase project |
+| **Deploy database** | Push to `dev` that changes `supabase/migrations/**`, or run manually | Applies the migrations to the staging Supabase project |
 | **Release** | Manual only (Actions tab, on `main`) | Picks patch, minor or major, folds `CHANGELOG.md`, verifies, applies the migrations to the **production** Supabase project, builds with the production config, publishes the dashboard to Netlify, tags and creates a GitHub Release. A dry run only lists the migrations that would be applied |
 
-Merging to `main` does **not** publish the dashboard. Only the Release workflow does.
+Merging to `dev` or `main` does **not** publish the dashboard. Only the Release workflow does.
 
 GitHub setup (maintainers):
 
