@@ -37,6 +37,14 @@ describe('targeting', () => {
     expect(ok(pageRuleSchema, { op, value, join: 'and' })).toBe(false);
   });
 
+  it.each(['(a+)+$', '((a+))+$', '(?:(?:a*)b)*', '(a|a)*$', '(a?){30}', '(?<n>\\w+){9}', '([)]+)+', '(\\(+)+'])('refuses the pattern %s, which can freeze a page', (value) => {
+    expect(ok(pageRuleSchema, { op: 'url_matches', value, join: 'and' })).toBe(false);
+  });
+
+  it.each(['/projects/\\d+$', '^https://(www\\.)?app\\.', '/(en|fr)/.*', '(ab)+', '(\\d+)?$', '(?!.*draft)', '([+*]){2}', '(\\+)+'])('accepts the pattern %s', (value) => {
+    expect(ok(pageRuleSchema, { op: 'url_matches', value, join: 'and' })).toBe(true);
+  });
+
   it('accepts a parameter with or without a value', () => {
     for (const value of ['tab', 'tab=1', 'tab=']) expect(ok(pageRuleSchema, { op: 'has_param', value, join: 'and' })).toBe(true);
   });

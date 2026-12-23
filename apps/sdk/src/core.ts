@@ -31,8 +31,8 @@ const defaults = { chooseFlows, loadPlayer, findElement };
 
 interface Slot {
   playing?: Playing | undefined;
-  /** Still in the delay the flow asks for. */
-  delayed?: boolean;
+  /** Only while a flow chosen by its rules waits for its delay or its player: do the rules still pass? */
+  stillFits?: (() => boolean) | undefined;
   /** The person saw it, so the progress has it. */
   shown?: boolean;
 }
@@ -92,6 +92,8 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     parts.chooseFlows(release, situation(cause, flow.id), [flow]).length > 0;
 
   function choose(release: Release, cause: Cause, flows = release.flows): void {
+    // Chosen for a page the person left, or for other traits. It must not count for the limits, nor keep its old delay.
+    for (const [id, { stillFits }] of [...active]) if (stillFits?.() === false) active.delete(id);
     const inactive = flows.filter((flow) => !active.has(flow.id));
     for (const flow of parts.chooseFlows(release, situation(cause), inactive)) {
       if (cause.type === 'element') appeared.add(flow.id);
@@ -103,9 +105,9 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
   const play = guard(async (release: Release, flow: Flow, cause?: Cause) => {
     const { id } = flow;
     const before = active.get(id);
-    if (before && (cause || !before.delayed)) return;
+    if (before && (cause || !before.stillFits)) return;
     const asked = session;
-    const slot: Slot = {};
+    const slot: Slot = { stillFits: cause && (() => mayShow(release, flow, cause)) };
     active.set(id, slot);
     const forget = () => {
       if (active.get(id) === slot) active.delete(id);
@@ -127,14 +129,13 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     try {
       const { delaySeconds } = flow.targeting;
       if (cause && delaySeconds) {
-        slot.delayed = true;
         await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
-        slot.delayed = false;
         // The person may have left the page, or seen another guide.
-        if (active.get(id) !== slot || !mayShow(release, flow, cause)) return;
+        if (active.get(id) !== slot || !slot.stillFits?.()) return;
       }
       const player = await parts.loadPlayer(flow.type, options.filesUrl);
       if (active.get(id) !== slot) return;
+      slot.stillFits = undefined;
       slot.playing = player?.(flow, context);
     } finally {
       if (!slot.playing) forget();

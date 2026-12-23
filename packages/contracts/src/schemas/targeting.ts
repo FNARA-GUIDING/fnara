@@ -12,6 +12,23 @@ const isPattern = (value: string) => {
   }
 };
 
+/**
+ * True for a repeated group with a repeat or a choice inside, such as `(a+)+` or `(a|b)*`.
+ * On a long address such a pattern can take minutes and freeze the page. Stricter than needed, but easy to explain.
+ */
+function mayRunAway(pattern: string): boolean {
+  // Escaped characters and [...] count as one plain character.
+  let rest = pattern.replace(/\\.|\[(?:\\.|[^\]\\])*\]/gs, 'x');
+  const innermost = /\((?:\?(?:[:=!]|<[=!]|<[^>]*>))?([^()]*)\)([*+]|\{\d+(?:,\d*)?\})?/;
+  for (let group = innermost.exec(rest); group; group = innermost.exec(rest)) {
+    const [whole, inside = '', repeat = ''] = group;
+    if (repeat && /[*+?|{]/.test(inside)) return true;
+    // Without its brackets, so the group around it sees what is inside.
+    rest = rest.slice(0, group.index) + inside + repeat + rest.slice(group.index + whole.length);
+  }
+  return false;
+}
+
 export const pageRuleSchema = z
   .strictObject({
     op: z.enum(['path_is', 'path_starts_with', 'url_contains', 'url_not_contains', 'url_matches', 'has_param']),
@@ -23,7 +40,11 @@ export const pageRuleSchema = z
     message: 'A path starts with / and has no ? or #',
   })
   .refine((r) => r.op !== 'has_param' || /^\s*[^\s=]/.test(r.value), { path: ['value'], message: 'Use name or name=value' })
-  .refine((r) => r.op !== 'url_matches' || isPattern(r.value), { path: ['value'], message: 'Not a valid pattern' });
+  .refine((r) => r.op !== 'url_matches' || isPattern(r.value), { path: ['value'], message: 'Not a valid pattern' })
+  .refine((r) => r.op !== 'url_matches' || !mayRunAway(r.value), {
+    path: ['value'],
+    message: 'A repeated group cannot contain another repeat or |',
+  });
 
 const ruleText = z.string().min(1).max(500);
 

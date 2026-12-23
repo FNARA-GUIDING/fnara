@@ -2,7 +2,7 @@ import type { ElementTarget } from './element.js';
 
 export interface PageRule {
   /**
-   * `path_*` test the path, `url_*` the full address. `url_matches` takes a regular expression.
+   * `path_*` test the path, `url_*` the full address. `url_matches` takes a regular expression, without repeats inside a repeated group.
    * `has_param` takes `name` or `name=value`.
    */
   op: 'path_is' | 'path_starts_with' | 'url_contains' | 'url_not_contains' | 'url_matches' | 'has_param';

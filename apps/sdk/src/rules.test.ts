@@ -130,6 +130,27 @@ describe('delay', () => {
     expect(shown).toEqual(['a']);
   });
 
+  it('starts again when the person comes back to the page', async () => {
+    await load();
+    await wait(2000);
+    await go('/projects');
+    await wait(2000);
+    await go('/home');
+    await wait(4999);
+    expect(shown).toEqual([]);
+    await wait(1);
+    expect(shown).toEqual(['a']);
+  });
+
+  it('goes on over a page change when the guide fits the next page too', async () => {
+    flows = [guide('a', { delaySeconds: 5 })];
+    await load();
+    await wait(2000);
+    await go('/projects');
+    await wait(3000);
+    expect(shown).toEqual(['a']);
+  });
+
   it('does not hold back a guide the person asks for', async () => {
     const core = await load();
     core.start('a');
@@ -159,6 +180,19 @@ describe('repeat', () => {
     await wait(HOUR);
     await load();
     expect(shown).toEqual(['always']);
+  });
+
+  it('keeps a guide closed for this visit when the person closes it after a long pause', async () => {
+    flows = [guide('until', { repeat: 'until' })];
+    await load();
+    await wait(HOUR);
+    end('until', 'guide_dismissed');
+    await wait(1000);
+    await go('/projects');
+    expect(shown).toEqual(['until']);
+    await wait(HOUR);
+    await go('/home');
+    expect(shown).toEqual(['until', 'until']);
   });
 
   it('does not bring back a closed guide when the person is identified on the same page', async () => {
@@ -214,6 +248,34 @@ describe('repeat', () => {
   });
 });
 
+describe('storage', () => {
+  it('remembers what was closed when storage is full but holds older progress', async () => {
+    flows = [guide('a', { repeat: 'once' })];
+    await load();
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full');
+    });
+    end('a', 'guide_dismissed');
+    await wait(1);
+    await go('/projects');
+    expect(shown).toEqual(['a']);
+
+    // Once there is room again, it is stored.
+    full.mockRestore();
+    await go('/home');
+    await load();
+    expect(shown).toEqual(['a']);
+  });
+
+  it('does not hold the id of a known person as text', async () => {
+    const core = await load();
+    core.identify('someone@example.com');
+    await wait();
+    expect(localStorage.getItem('fnara:demo:progress')).toContain('owner');
+    expect(JSON.stringify({ ...localStorage })).not.toContain('someone');
+  });
+});
+
 describe('limits', () => {
   it('leave time between guides, and the highest priority goes first', async () => {
     frequency = { hoursBetween: 1 };
@@ -244,6 +306,46 @@ describe('limits', () => {
     core.track('saved');
     await wait(5000);
     expect(shown).toEqual(['slow']);
+  });
+});
+
+describe('a guide that waits, but no longer fits', () => {
+  const on = (path: string) => [{ op: 'path_is' as const, value: path, join: 'and' as const }];
+
+  it('does not hold back the guides of the next page during its delay', async () => {
+    frequency = { hoursBetween: 1 };
+    flows = [guide('slow', { delaySeconds: 5, pages: on('/home') }), guide('b', { pages: on('/projects') })];
+    await load();
+    await wait(1000);
+    await go('/projects');
+    expect(shown).toEqual(['b']);
+    await wait(60_000);
+    expect(shown).toEqual(['b']);
+  });
+
+  it('does not show on the next page when its file loads late, unless the person asked for it', async () => {
+    const loaded: ((player: Player) => void)[] = [];
+    loadPlayer.mockImplementation(() => new Promise((resolve) => loaded.push(resolve)));
+    flows = [guide('a', { pages: on('/home') }), guide('asked', { pages: on('/home') })];
+    const core = await load();
+    core.start('asked');
+    await wait();
+    await go('/projects');
+    for (const resolve of loaded) resolve(player);
+    await wait();
+    expect(shown).toEqual(['asked']);
+  });
+
+  it('makes room for the guides that fit once the person is known', async () => {
+    frequency = { hoursBetween: 1 };
+    flows = [
+      guide('visitors', { delaySeconds: 5, people: { match: 'all', rules: [{ trait: 'plan', op: 'is_not_set' }] } }),
+      guide('members', { people: { match: 'all', rules: [{ trait: 'plan', op: 'is_set' }] } }),
+    ];
+    const core = await load();
+    core.identify('u1', { plan: 'pro' });
+    await wait(5000);
+    expect(shown).toEqual(['members']);
   });
 });
 
