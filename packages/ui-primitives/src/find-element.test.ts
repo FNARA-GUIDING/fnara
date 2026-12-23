@@ -140,6 +140,12 @@ describe('findElement', () => {
     expect(findElement(target({ kind: 'css', value })).grade).toBe(grade);
   });
 
+  it('copes with a custom element that has its own `labels`', () => {
+    page('<x-chart role="img">Sales</x-chart>');
+    Object.assign(pick('x-chart'), { labels: { x: 'Month' } });
+    expect(findElement(target({ kind: 'role', value: 'img', name: 'Sales' })).element).toBe(pick('x-chart'));
+  });
+
   it('treats invalid CSS as no match', () => {
     expect(findElement(target({ kind: 'css', value: 'a[' }))).toEqual(missing);
   });
@@ -235,6 +241,17 @@ describe('waitForElement', () => {
     expect(await after(500, waiting)).toBeUndefined();
     add('<button>Late</button>');
     expect(await after(100, waiting)).toEqual({ element: pick('button'), grade: 'usable' });
+  });
+
+  it('keeps an error in a later search away from the page', async () => {
+    const waiting = waitForElement(target(testid('late')));
+    const search = vi.spyOn(document, 'querySelectorAll').mockImplementation(() => {
+      throw new Error('broken page');
+    });
+    add('<p></p>');
+    expect(await after(100, waiting)).toEqual(missing);
+    search.mockRestore();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('stops when aborted', async () => {

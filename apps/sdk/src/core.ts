@@ -2,7 +2,7 @@ import type { Flow, Release } from '@fnara/contracts';
 import { OVERLAY_ROOT_ID, ensureShadowRoot } from '@fnara/ui-primitives';
 import { createEventQueue } from './events.js';
 import { loadScript } from './files.js';
-import { findElement } from './finder.js';
+import { findElement, waitForElement } from './finder.js';
 import { guard } from './guard.js';
 import { createPersonStore, type IdentifyOptions } from './person.js';
 import { loadPlayer, type Playing, type PlayerContext } from './players.js';
@@ -24,7 +24,7 @@ export interface InitOptions {
 }
 
 /** The parts later tickets fill in. Tests replace them. */
-const defaults = { chooseFlows, loadPlayer, findElement };
+const defaults = { chooseFlows, loadPlayer, findElement, waitForElement };
 
 export type Core = ReturnType<typeof createCore>;
 
@@ -59,6 +59,7 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       release,
       root: () => ensureShadowRoot(OVERLAY_ROOT_ID),
       find: parts.findElement,
+      waitFor: parts.waitForElement,
       emit: guard((event) => events.add({ ...event, flowId: id }, person.current())),
       startFlow: guard(start),
       ended: forget,

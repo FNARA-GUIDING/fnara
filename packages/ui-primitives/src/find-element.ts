@@ -70,8 +70,8 @@ export function nameOf(el: Element): string {
   return (
     clean(labelledBy.join(' ')) ||
     clean(el.getAttribute('aria-label')) ||
-    // On a form, `labels` can be a field with that name.
-    (el.localName !== 'form' && clean([...(labels ?? [])].map(textOf).join(' '))) ||
+    // On a form, `labels` can be a field with that name. On a custom element it can be anything.
+    (el.localName !== 'form' && clean(Array.from(labels ?? [], textOf).join(' '))) ||
     clean(el.getAttribute('alt')) ||
     (el.localName === 'input' && /^(button|submit|reset)$/.test(type) && clean(value)) ||
     textOf(el) ||
@@ -147,6 +147,7 @@ export function findElement(target: ElementTarget, doc: Document = document): Fo
 /**
  * Looks now and again whenever the page changes. A match by a later selector is held back until the
  * time limit unless it is `stable`, because the right element may still be loading.
+ * Never rejects or throws: an error while searching counts as `missing`.
  */
 export function waitForElement(target: ElementTarget, options: WaitOptions = {}): Promise<FoundElement> {
   const { timeoutMs = 5000, signal, doc = document } = options;
@@ -160,11 +161,19 @@ export function waitForElement(target: ElementTarget, options: WaitOptions = {})
 
     /** Joins a burst of changes into one search. */
     const changed = () => {
-      if (!done) pending ??= setTimeout(look, 50);
+      if (!done) pending ??= setTimeout(safely(look), 50);
+    };
+    /** Timers run outside the caller, so an error there would reach the page. */
+    const safely = (run: () => void) => () => {
+      try {
+        run();
+      } catch {
+        finish(MISSING);
+      }
     };
     const abort = () => finish(MISSING);
     const observer = new MutationObserver(changed);
-    const limit = setTimeout(() => finish(findElement(target, doc)), timeoutMs);
+    const limit = setTimeout(safely(() => finish(findElement(target, doc))), timeoutMs);
     signal?.addEventListener('abort', abort);
 
     function finish(result: FoundElement) {
@@ -198,6 +207,6 @@ export function waitForElement(target: ElementTarget, options: WaitOptions = {})
         }
       }
     }
-    look();
+    safely(look)();
   });
 }

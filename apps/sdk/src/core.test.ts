@@ -1,7 +1,9 @@
+import type { ElementTarget } from '@fnara/contracts';
 import pointer from '@fnara/contracts/fixtures/pointer.json';
 import release from '@fnara/contracts/fixtures/release.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCore, type Core } from './core.js';
+import { findElement, waitForElement } from './finder.js';
 import type { Player, PlayerContext } from './players.js';
 import type { ChooseFlows } from './targeting.js';
 import { fakeFetch } from './testing/fake-fetch.js';
@@ -23,7 +25,7 @@ let requests: string[];
 const escaped = vi.fn();
 
 const create = (): Core =>
-  createCore({ projectKey: 'demo', pointerUrl: POINTER, apiUrl: API }, { chooseFlows, loadPlayer, findElement: () => null });
+  createCore({ projectKey: 'demo', pointerUrl: POINTER, apiUrl: API }, { chooseFlows, loadPlayer, findElement, waitForElement });
 const context = (): PlayerContext => player.mock.calls[0]![1];
 
 beforeEach(() => {
@@ -108,6 +110,21 @@ describe('core', () => {
     await settle();
     expect(onRoute).toHaveBeenCalled();
     expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('lets a player find an element, and wait for one that comes late', async () => {
+    const target: ElementTarget = { selectors: [{ kind: 'testid', value: 'new-project' }], grade: 'stable' };
+    create().start(TOUR);
+    await settle();
+    expect(context().find(target)).toBeNull();
+    const waiting = context().waitFor(target);
+    const button = document.createElement('button');
+    button.dataset.testid = 'new-project';
+    document.body.append(button);
+    expect(await waiting).toEqual({ element: button, grade: 'stable' });
+    expect(context().find(target)).toBe(button);
+    document.body.append(button.cloneNode());
+    expect(context().find(target)).toBeNull();
   });
 
   it('puts nothing on the page when no flow is shown', async () => {
