@@ -9,12 +9,9 @@ import { withRequestContext } from './http/request-context.js';
 import { KeysController } from './keys/keys.controller.js';
 import { ProjectKeys } from './keys/project-keys.js';
 import { MeController } from './me.controller.js';
-<<<<<<< HEAD
 import { WorkspacesModule } from './workspaces/workspaces.module.js';
-=======
 import { isSdkPath } from './sdk/sdk-access.js';
 import { WebsitesController } from './websites/websites.controller.js';
->>>>>>> origin/dev
 
 /** `sendBeacon` sends JSON as text, because that needs no preflight. */
 const readSdkBody = express.json({ type: ['application/json', 'text/plain'] });

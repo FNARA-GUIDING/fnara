@@ -47,11 +47,7 @@ export class CoreModule {
         SdkAccess,
         TurnedAway,
       ],
-<<<<<<< HEAD
-      exports: [ENV, Database, Mailer],
-=======
-      exports: [ENV, Database, KnownKeys],
->>>>>>> origin/dev
+      exports: [ENV, Database, KnownKeys, Mailer],
     };
   }
 }

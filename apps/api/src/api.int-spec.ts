@@ -3,12 +3,7 @@ import type { ApiErrorBody } from '@fnara/contracts';
 import { decodeJwt, type JWTPayload, SignJWT, UnsecuredJWT } from 'jose';
 import type { Client } from 'pg';
 import { Database } from './database.js';
-<<<<<<< HEAD
 import { connectAsAdmin, env, type Person, signUp } from './testing/local-stack.js';
-=======
-import { loadEnv } from './env.js';
-import { onlyLocal, signUp as signUpWith } from './testing/local-stack.js';
->>>>>>> origin/dev
 import { ProjectController } from './testing/project.controller.js';
 import { captureLogs, startApp, withToken } from './testing/test-app.js';
 
@@ -18,24 +13,12 @@ const run = crypto.randomUUID();
 const project = crypto.randomUUID();
 const otherProject = crypto.randomUUID();
 
-<<<<<<< HEAD
 let admin: Client;
 let app: NestExpressApplication;
 let call: Awaited<ReturnType<typeof startApp>>['call'];
 let db: Database;
 let owner: Person;
 let editor: Person;
-=======
-onlyLocal(env);
-const admin = new Client({ connectionString: process.env.DATABASE_URL });
-let app: NestExpressApplication;
-let call: Awaited<ReturnType<typeof startApp>>['call'];
-let db: Database;
-let owner: { id: string; token: string };
-let editor: { id: string; token: string };
-
-const signUp = (name: string) => signUpWith(env, `${name}-${run}@example.com`);
->>>>>>> origin/dev
 
 /** The owner's own token, changed and signed again. */
 const forged = (change: JWTPayload, secret = env.SUPABASE_JWT_SECRET!) =>

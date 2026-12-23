@@ -116,20 +116,16 @@ Each app also gets its own `.env.example` or env notes.
 - **Logs** carry the request id, and the route's pattern instead of the address. No tokens, bodies, queries or values from database errors.
 - **Database.** `Database.query` and `Database.transaction`, with `$1` parameters. Statements stop after 15 seconds.
   A connection that breaks or stops answering is closed, and the request gets 503.
-<<<<<<< HEAD
 - **Members.** Everything that changes who belongs to a workspace runs in `changeMembers` or `changeMembersAsOwner`
   (`apps/api/src/workspaces/member-changes.ts`). They lock the project, so the last owner stays even with two requests at once.
 - **Email.** `Mailer` (`apps/api/src/email/mailer.ts`) is one method, `send`. In development it writes to the log. In production it fails until a
   provider is chosen, because invitation links let people in and must not be in a log.
-- **CORS.** `/v1` for `API_CORS_ORIGINS`. `/sdk` asks `WEBSITE_CHECK`, which refuses everyone until `allowed_origins` is used.
-=======
 - **CORS.** `/v1` for `API_CORS_ORIGINS`, `/sdk` for the allowed websites of the project. A `/sdk` preflight always gets a yes: it has no
   key to look at, and refusing it would hide the website from the turned-away list.
 - **`/sdk/*`.** `SdkGuard` checks every route there: `projectKey` in the body, then the `Origin`, then the limits (`person` in the body, address, key).
   A route adds `@Public()` and gets its project from `@SdkProjectId()`. Keys and websites are kept in memory for 30 seconds, so a removal
   reaches every instance within a minute. Limits are counted in memory too: each instance of the API has its own.
 - **Keys.** A new project needs `ProjectKeys.create(tx, projectId, 'public')`. `signingSecrets(projectId)` gives every secret to check a signature with.
->>>>>>> origin/dev
 
 `pnpm test` runs without Docker. `*.int-spec.ts` runs against the local stack with `pnpm test:api`.
 
