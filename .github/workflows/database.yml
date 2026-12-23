@@ -1,12 +1,12 @@
-# Starts the local Supabase stack and runs `pnpm test:db`. Kept out of `pnpm verify`, which needs no Docker.
+# Starts the local Supabase stack and runs `pnpm test:db` and `pnpm test:api`. Kept out of `pnpm verify`, which needs no Docker.
 name: Database tests
 
 on:
   pull_request:
-    paths: [supabase/**, docker/**, scripts/dev-db.mjs, package.json, .github/workflows/database.yml]
+    paths: [supabase/**, docker/**, apps/api/**, packages/contracts/**, scripts/dev-db.mjs, package.json, pnpm-lock.yaml, .github/workflows/database.yml]
   push:
     branches: [main]
-    paths: [supabase/**, docker/**, scripts/dev-db.mjs, package.json, .github/workflows/database.yml]
+    paths: [supabase/**, docker/**, apps/api/**, packages/contracts/**, scripts/dev-db.mjs, package.json, pnpm-lock.yaml, .github/workflows/database.yml]
 
 concurrency:
   group: database-${{ github.ref }}
@@ -31,6 +31,7 @@ jobs:
       # The seed must be safe to run again.
       - run: pnpm dev:db
       - run: pnpm test:db
+      - run: pnpm test:api
       - name: Show the stack's logs
         if: failure()
         run: docker compose -f docker/docker-compose.dev.yml logs --tail 100

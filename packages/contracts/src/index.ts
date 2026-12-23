@@ -1,4 +1,5 @@
 /** Types only. This entry point must stay free of runtime code and dependencies. */
+export type * from './api.js';
 
 /** A ranked list of ways to find an element. Earlier selectors win. */
 export type SelectorKind = 'css' | 'text' | 'testid' | 'role';
