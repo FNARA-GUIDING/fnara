@@ -5,7 +5,7 @@
 | `API_PORT` | api | Default 3000 |
 | `API_CORS_ORIGINS` | api | Comma-separated browser origins. Add Netlify preview origins on staging |
 | `SUPABASE_URL` | api | Dev: `http://127.0.0.1:54321` |
-| `SUPABASE_SERVICE_ROLE_KEY` | api | Server only. Never ship to a browser |
+| `SUPABASE_SERVICE_ROLE_KEY` | api | Server only. Never ship to a browser. It opens Auth and Storage, but none of the tables in `public` |
 | `SUPABASE_ANON_KEY` | clients | Public key |
 | `DATABASE_URL` | tooling | Dev: port 54322 |
 

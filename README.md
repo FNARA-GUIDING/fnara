@@ -41,7 +41,7 @@ Check that it worked:
 1. `pnpm dev:db` ends with **"Local Supabase is ready."** If it fails, it prints the reason (see [Troubleshooting](#troubleshooting)).
 2. Open http://localhost:4200. You are sent to the sign-in page.
 3. Sign in with the seeded dev account: **`dev@fnara.local`** / **`password123`**. You land on `/dash`.
-4. Optional: open Studio at http://127.0.0.1:54323. The `public` schema shows the tables `projects`, `flows`, `flow_versions` and `telemetry_events`.
+4. Optional: open Studio at http://127.0.0.1:54323. The `public` schema shows about 30 tables, such as `projects`, `content_items`, `flows` and `events_2026_12` (one `events_` table per month). `flows` holds six demo flows, one of each type.
 
 The dev account exists only in local databases. You can also sign up with any email, because email confirmation is off locally.
 
@@ -53,6 +53,7 @@ The dev account exists only in local databases. You can also sign up with any em
 | Stop the database, keep the data | `pnpm dev:db:stop` |
 | Start the database from scratch (wipes local data) | `pnpm dev:db:reset` |
 | Check everything before a PR (same as CI) | `pnpm verify` |
+| Test the database: rights, isolation, migrations (needs `pnpm dev:db`) | `pnpm test:db` |
 | Run one check | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
 | Work on one package only | `pnpm turbo run test --filter=@fnara/dashboard` |
 
@@ -79,7 +80,7 @@ The seeded dev account is described in [`docs/dev-account.md`](docs/dev-account.
 1. Branch from `main`: `feat/...`, `fix/...` or `chore/...`. Branch naming, PR size, changelog and release rules are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 2. Run `pnpm verify` before pushing. CI runs the same checks.
 3. Add a line under `## [Unreleased]` in `CHANGELOG.md` for anything users can see.
-4. Database changes are **new** timestamped files in `supabase/migrations/`. Never edit a migration that has been applied.
+4. Database changes are **new** timestamped files in `supabase/migrations/`. Never edit a migration that has been applied. Run `pnpm test:db` after `pnpm dev:db`. How the tables fit together is in [`.ai/plan.md`](.ai/plan.md#database).
 
 Rules most likely to catch you out (full list in [`AGENTS.md`](AGENTS.md)):
 
@@ -105,6 +106,7 @@ Rules most likely to catch you out (full list in [`AGENTS.md`](AGENTS.md)):
 | Workflow | When it runs | What it does |
 |---|---|---|
 | **CI** | Every PR, and every push to `main` | Boundaries, lint, typecheck, test, build (changed packages only), SDK size |
+| **Database tests** | PRs and pushes to `main` that touch `supabase/`, `docker/` or the scripts behind them | Starts the local stack and runs `pnpm test:db` |
 | **Deploy dashboard** | PRs that touch `apps/dashboard`, `packages/` or the lockfile | Builds a preview on Netlify against **staging** Supabase and comments the URL on the PR. Never touches production |
 | **Deploy database** | Push to `main` that changes `supabase/migrations/**`, or run manually | Applies the migrations to the staging Supabase project |
 | **Release** | Manual only (Actions tab, on `main`) | Picks patch, minor or major, folds `CHANGELOG.md`, verifies, applies the migrations to the **production** Supabase project, builds with the production config, publishes the dashboard to Netlify, tags and creates a GitHub Release. A dry run only lists the migrations that would be applied |
