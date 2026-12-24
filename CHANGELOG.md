@@ -20,6 +20,9 @@ The Release workflow folds Unreleased into a dated version entry.
 ### Changed
 - Database: `flows` and `flow_versions` are now content items with versions, and `events` replaces `telemetry_events`. The service-role key no longer opens the tables.
 
+### Fixed
+- Local stack: a browser can upload pictures. The gateway now answers the question a browser asks before an upload to another origin.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
