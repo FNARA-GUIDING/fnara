@@ -38,6 +38,7 @@ function play(content: AnnouncementContent, more: Partial<PlayerContext> = {}, t
     doneItems: () => [],
     itemClicked: vi.fn(),
     loadPanel: vi.fn(),
+    articleViewed: vi.fn(),
     ended,
     ...more,
   });

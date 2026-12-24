@@ -1,8 +1,8 @@
 import type { Release, ReleasePointer } from '@fnara/contracts';
+import { fetchJson } from './fetch-json.js';
 import { storage } from './storage.js';
 
 const SCHEMA_VERSION = 1;
-const TIMEOUT_MS = 10_000;
 /** The host page shares the storage quota (about 5 million characters), so a huge release is not stored. */
 const MAX_CACHED_CHARS = 1_000_000;
 
@@ -48,16 +48,4 @@ function readCache(key: string): CachedRelease | undefined {
 function isKnown(value: unknown): value is Release {
   const release = value as Partial<Release> | null;
   return release?.schemaVersion === SCHEMA_VERSION && Array.isArray(release.flows);
-}
-
-async function fetchJson(url: string): Promise<unknown> {
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
-  try {
-    const response = await fetch(url, { credentials: 'omit', signal: abort.signal });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return await response.json();
-  } finally {
-    clearTimeout(timer);
-  }
 }

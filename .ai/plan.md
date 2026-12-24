@@ -89,6 +89,8 @@ Each app also gets its own `.env.example` or env notes.
   finished before the first showing are reported when it shows. A button in a corner has `data-corner` (`corner.ts`).
 - Resource center: `fnara-resource-center.js` is only the button, always the lowest in its corner, and `fnara-resource-panel.js` is loaded when
   someone presses it. `guide_shown` means that the panel was opened. A section with nothing to show is left out (`resource-sections.ts`).
+  Articles and their search data are static files, loaded when someone opens one or searches. `rich-text.ts` builds their HTML from a list of tags:
+  a new tag in `RichTextBlock` needs a line there too.
 - Tours: one on the page at a time. `sessionStorage` holds the steps seen in this tab, so an open tour goes on after a page load,
   for 30 minutes and until someone else signs in.
   The overlay root is a manual popover, so a page that moves or filters its body does not move the card. Browsers without
