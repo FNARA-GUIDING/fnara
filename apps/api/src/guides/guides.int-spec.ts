@@ -1,7 +1,9 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { ApiErrorBody, Folder, Guide, GuideHistoryEntry, GuideListItem, GuideSummary, GuideVersion } from '@fnara/contracts';
 import { Client } from 'pg';
+import { Database } from '../database.js';
 import { loadEnv } from '../env.js';
+import { saveEvents } from '../events/save-events.js';
 import { onlyLocal, signUp as signUpWith } from '../testing/local-stack.js';
 import { startApp } from '../testing/test-app.js';
 
@@ -260,9 +262,12 @@ describe('the draft', () => {
 
 describe('the list', () => {
   const row = async ({ id }: Guide) => (await ok<GuideListItem[]>('GET', '/guides')).find((guide) => guide.id === id);
+  /** The events of a new person, as the SDK sends them. */
   const saw = async (guide: Guide, state: 'started' | 'completed' | 'dismissed') => {
-    const person = await admin.query<{ id: string }>('insert into end_users (project_id, anonymous_id) values ($1, gen_random_uuid()::text) returning id', [project]);
-    await admin.query('insert into flow_progress (project_id, end_user_id, flow_id, state) values ($1, $2, $3, $4)', [project, person.rows[0]!.id, guide.id, state]);
+    const person = { type: 'anonymous' as const, id: crypto.randomUUID() };
+    const types = ['guide_shown' as const, ...(state === 'started' ? [] : [`guide_${state}` as const])];
+    const events = types.map((type) => ({ projectId: project, person, event: { id: crypto.randomUUID(), release: 1, at: Date.now(), type, flowId: guide.id } }));
+    await app.get(Database).transaction((tx) => saveEvents(tx, events));
   };
 
   it('counts the people who saw and completed each guide', async () => {

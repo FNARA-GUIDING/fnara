@@ -19,6 +19,7 @@ import { invalidInput } from '../http/input.pipe.js';
 import { loadLiveContent } from '../releases/live-content.js';
 import { contentProblems } from '../releases/publish-checks.js';
 import { lockProject, requestRelease } from '../releases/release-requests.js';
+import { guidePersonDays } from '../results/summaries.js';
 import { describeChanges } from './changes.js';
 import { STARTERS } from './starters.js';
 
@@ -29,6 +30,27 @@ const GUIDES = `
   left join content_versions v on v.id = i.live_version_id
   left join accounts a on a.id = i.draft_saved_by`;
 
+const SHOWN_OR_COMPLETED = `('guide_shown', 'guide_completed')`;
+const NOT_SUMMED_YET = `events e where e.project_id = $1 and e.occurred_at >= (select summed_until from summaries where project_id = $1) and e.type in ${SHOWN_OR_COMPLETED}`;
+/**
+ * The people of each guide in project `$1`, for all time, counted as the results count them: the rows of the summaries,
+ * and the people of the events since the last run of the job who have no row yet. One statement sees one moment, so the
+ * job can run at the same time.
+ *
+ * Each of those people is looked up by the key. A join makes the database read the summaries of the whole project.
+ */
+const PEOPLE = `
+  select flow_id, coalesce(sum(people) filter (where type = 'guide_shown'), 0)::int as seen,
+    coalesce(sum(people) filter (where type = 'guide_completed'), 0)::int as completed
+  from (
+    select flow_id, type, count(*) as people from guide_person_days where project_id = $1 and type in ${SHOWN_OR_COMPLETED} group by 1, 2
+    union all
+    select l.flow_id, l.type, count(*) from (${guidePersonDays(NOT_SUMMED_YET)}) l
+    where (select true from guide_person_days d where d.project_id = l.project_id and d.flow_id = l.flow_id and d.type = l.type
+      and d.part_id = l.part_id and d.item_id = l.item_id and d.end_user_id = l.end_user_id) is null
+    group by 1, 2
+  ) counted group by flow_id`;
+
 /**
  * The draft is `content_items.draft`, and people see `live_version_id`. Only publishing (`Publisher`)
  * writes a version or moves that pointer to one. What changes the live guides also asks for a release.
@@ -37,16 +59,13 @@ const GUIDES = `
 export class GuidesService {
   constructor(private readonly db: Database) {}
 
-  /** Last saved first. A person has one row of progress for each guide they saw. */
+  /** Last saved first. A person for whom a guide was reset stays counted: the numbers do not come from their progress. */
   list(projectId: string, { search, type, stage, folder }: GuideFilters): Promise<GuideListItem[]> {
     return this.db.query<GuideListItem>(
       `select ${SUMMARY}, coalesce(p.seen, 0) as seen, coalesce(p.completed, 0) as completed,
          i.stage = 'published' and coalesce(jsonb_path_exists(v.body, '$.**.grade ? (@ == "fragile")'), false) as "hardToFind"
        from ${GUIDES}
-       left join (
-         select flow_id, count(*)::int as seen, (count(*) filter (where state = 'completed'))::int as completed
-         from flow_progress where project_id = $1 group by flow_id
-       ) p on p.flow_id = i.id
+       left join (${PEOPLE}) p on p.flow_id = i.id
        where i.project_id = $1 and i.kind = 'guide'
          and ($2::text is null or position(lower($2) in lower(i.name)) > 0)
          and ($3::flow_type is null or f.type = $3)
