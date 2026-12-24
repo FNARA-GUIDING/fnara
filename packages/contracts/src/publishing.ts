@@ -26,6 +26,12 @@ export interface PublishResult {
   release: ReleaseInfo | null;
 }
 
+/** Answer of `GET /v1/projects/:projectId/changes`. */
+export interface WaitingChanges {
+  /** Live guides, articles and updates whose draft was saved after they were published. */
+  count: number;
+}
+
 /** `queued` and `building` are on their way. After `failed`, people keep the release they had. */
 export type ReleaseState = 'queued' | 'building' | 'ready' | 'failed';
 

@@ -12,5 +12,6 @@ export * from './guides.js';
 export * from './assets.js';
 export * from './keys.js';
 export * from './publishing.js';
+export * from './search.js';
 export * from './articles.js';
 export * from './updates.js';

@@ -1,0 +1,5 @@
+<app-dialog #dialog heading="New workspace" (closed)="closed.emit()">
+  <app-workspace-form>
+    <p-button type="button" severity="secondary" label="Cancel" (onClick)="dialog.close()" />
+  </app-workspace-form>
+</app-dialog>

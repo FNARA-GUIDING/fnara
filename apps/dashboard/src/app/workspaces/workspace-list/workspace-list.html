@@ -1,0 +1,36 @@
+<app-outside>
+  <app-page-header heading="Your workspaces" text="A workspace is one website or app, with its own snippet, guides and numbers.">
+    <p-button (onClick)="creating.set(true)"><app-icon name="plus" [size]="16" />New workspace</p-button>
+  </app-page-header>
+  @if (mine.hasValue()) {
+    <app-panel flush>
+      <ul>
+        @for (workspace of mine.value(); track workspace.id) {
+          <li class="border-t border-line first:border-t-0">
+            <a class="flex items-center gap-4 px-5 py-4 text-ink no-underline hover:bg-surface-sunken" [routerLink]="url(workspace.id)">
+              <app-icon-tile name="window" />
+              <span class="min-w-0 flex-1">
+                <span class="block truncate font-display text-title-3 font-semibold">{{ workspace.name }}</span>
+                <span class="block truncate text-ink-muted">{{ websiteName(workspace.website) }}</span>
+              </span>
+              <span class="text-small text-ink-muted max-[860px]:hidden">{{ workspace.guides }} {{ workspace.guides === 1 ? 'guide' : 'guides' }}</span>
+              <app-badge>{{ roles[workspace.role] }}</app-badge>
+              <app-icon name="chevronRight" />
+            </a>
+          </li>
+        } @empty {
+          <li>
+            <app-empty-state icon="window" heading="Create your first workspace" text="Give it the name of the site or app you want to guide people through.">
+              <p-button label="New workspace" (onClick)="creating.set(true)" />
+            </app-empty-state>
+          </li>
+        }
+      </ul>
+    </app-panel>
+  } @else {
+    <app-load-state [of]="mine" />
+  }
+</app-outside>
+@if (creating()) {
+  <app-new-workspace (closed)="creating.set(false)" />
+}
