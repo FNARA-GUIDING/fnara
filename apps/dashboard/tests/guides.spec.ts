@@ -183,6 +183,36 @@ test('text typed while a save hangs survives a reload, without a teammate messag
   await expect(toast(page)).not.toContainText('teammate');
 });
 
+test('a page that was left does not write over what was typed after coming back', async ({ page }) => {
+  const backend = await start(page);
+  const open = () => page.getByRole('link', { name: /Quarterly/ }).first().click();
+  const name = page.getByLabel('Guide name');
+  // The first rename gets no answer until the test says so.
+  let drop: (() => Promise<void>) | undefined;
+  await page.route('**/guides/*a3', (route) => {
+    if (route.request().method() !== 'PATCH' || drop) return route.fallback();
+    drop = () => route.abort();
+  });
+  await open();
+  await name.fill('Quarterly A');
+  await expect.poll(() => !!drop).toBe(true);
+  await name.fill('Quarterly AB');
+  await page.getByRole('link', { name: 'All guides' }).click();
+  await open();
+  await name.fill('Quarterly ABC');
+  await expect(page.locator('app-guide-page [role=status]')).toHaveText(/^Saved/);
+
+  const sent = () => backend.calls.filter((call) => call.startsWith('PATCH')).length;
+  const before = sent();
+  const failed = page.waitForEvent('requestfailed');
+  await drop!();
+  await failed;
+  await page.waitForTimeout(500);
+  expect(sent()).toBe(before);
+  expect(backend.guides[2]!['name']).toBe('Quarterly ABC');
+  await expect(page.getByText(/teammate renamed|Not saved yet/)).toHaveCount(0);
+});
+
 test('leaving asks first when the browser cannot keep what is not saved', async ({ page }) => {
   await page.addInitScript(() => {
     const set = Storage.prototype.setItem;
