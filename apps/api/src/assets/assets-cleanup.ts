@@ -14,6 +14,7 @@ const UNUSED = `not published and (last_used_at < now() - interval '7 days' or (
 export class AssetsCleanup implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger('AssetsCleanup');
   private timer?: NodeJS.Timeout;
+  private running = false;
 
   constructor(
     private readonly db: Database,
@@ -22,7 +23,13 @@ export class AssetsCleanup implements OnApplicationBootstrap, OnApplicationShutd
 
   onApplicationBootstrap(): void {
     if (!this.storage.available) return;
-    this.timer = setInterval(() => void this.run().catch((error: unknown) => this.logger.error(error)), HOUR);
+    this.timer = setInterval(() => {
+      // While storage does not answer, one run can take longer than an hour.
+      if (this.running) return;
+      this.running = true;
+      // `run` has logged what went wrong.
+      void this.run().catch(() => undefined).finally(() => (this.running = false));
+    }, HOUR);
     this.timer.unref();
   }
 
@@ -30,20 +37,34 @@ export class AssetsCleanup implements OnApplicationBootstrap, OnApplicationShutd
     clearInterval(this.timer);
   }
 
+  /** One project that fails does not stop the others. Logs every error, and throws the first one at the end. */
   async run(): Promise<void> {
+    const errors: unknown[] = [];
+    const attempt = async (work: () => Promise<void>, details = {}) => {
+      try {
+        await work();
+      } catch (error) {
+        this.logger.error(error, details);
+        errors.push(error);
+      }
+    };
+
     // Never checked, or left behind after the check. An upload address works for two hours.
-    await this.storage.removeOlderThan('uploads', new Date(Date.now() - DAY));
-    await this.removeDeletedProjects();
-    const projects = await this.db.query<{ project_id: string }>(`select distinct project_id from assets where ${UNUSED}`);
-    for (const { project_id } of projects) await this.removeUnused(project_id);
+    await attempt(() => this.storage.removeOlderThan('uploads', new Date(Date.now() - DAY)));
+    await attempt(async () => {
+      const deleted = await this.db.query<{ id: string }>('select id from deleted_projects d where not exists (select from projects p where p.id = d.id)');
+      for (const { id } of deleted) await attempt(() => this.removeDeleted(id), { projectId: id });
+    });
+    await attempt(async () => {
+      const projects = await this.db.query<{ id: string }>(`select distinct project_id as id from assets where ${UNUSED}`);
+      for (const { id } of projects) await attempt(() => this.removeUnused(id), { projectId: id });
+    });
+    if (errors.length > 0) throw errors[0];
   }
 
-  private async removeDeletedProjects(): Promise<void> {
-    const deleted = await this.db.query<{ id: string }>('select id from deleted_projects d where not exists (select from projects p where p.id = d.id)');
-    for (const { id } of deleted) {
-      for (const bucket of ['uploads', 'assets', 'releases'] as const) await this.storage.removeFolder(bucket, id);
-      await this.db.query('delete from deleted_projects where id = $1', [id]);
-    }
+  private async removeDeleted(projectId: string): Promise<void> {
+    for (const bucket of ['uploads', 'assets', 'releases'] as const) await this.storage.removeFolder(bucket, projectId);
+    await this.db.query('delete from deleted_projects where id = $1', [projectId]);
   }
 
   private async removeUnused(projectId: string): Promise<void> {

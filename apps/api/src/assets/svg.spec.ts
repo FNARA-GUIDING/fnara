@@ -33,6 +33,24 @@ describe('readSvg', () => {
     expect(readSvg(Buffer.from(svg('<text>\xe9</text>'), 'latin1'))).toBeUndefined();
   });
 
+  it('refuses deep nesting, before it takes long', () => {
+    const nested = (depth: number) => svg('<g>'.repeat(depth) + '</g>'.repeat(depth));
+    const start = performance.now();
+    expect(read(nested(50_000))).toBeUndefined();
+    expect(performance.now() - start).toBeLessThan(1000);
+    // Elements next to each other are not nested.
+    expect(read(svg('<g><path/></g>'.repeat(1000)))).toBeDefined();
+    expect(read(nested(99))).toBeDefined();
+    expect(read(nested(100))).toBeUndefined();
+  });
+
+  it('does not take long for a long name in an animation', () => {
+    const start = performance.now();
+    expect(read(svg(`<set attributeName="${':on'.repeat(600_000)}&#10;x"/>`))).toBeUndefined();
+    expect(read(svg(`<set attributeName="${':o'.repeat(900_000)}&#10;x"/>`))).toBeDefined();
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it('accepts what drawing programs write', () => {
     const text = `\ufeff<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
@@ -49,5 +67,11 @@ ${svg(
   it('reads the size, when there is one', () => {
     expect(read(svg('', 'width="100%" height="100%" viewBox="0 0 24 12"'))).toEqual({ width: 24, height: 12 });
     expect(read(svg('', 'width="2em"'))).toEqual({ width: null, height: null });
+  });
+
+  it.each(['3000000000', '9'.repeat(400), '1000001px'])('does not know a size that is too large to be true: %s', (side) => {
+    expect(read(svg('', `width="${side}" height="10"`))).toEqual({ width: null, height: null });
+    expect(read(svg('', `width="${side}" height="10" viewBox="0 0 24 12"`))).toEqual({ width: 24, height: 12 });
+    expect(read(svg('', `viewBox="0 0 24 ${side}"`))).toEqual({ width: 24, height: null });
   });
 });

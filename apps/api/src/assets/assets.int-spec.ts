@@ -244,6 +244,40 @@ describe('clean-up', () => {
     expect(await storage.list('assets', url.split('/assets/')[1])).toEqual([]);
   });
 
+  it('goes on with the next project when one fails', async () => {
+    const deleted = [crypto.randomUUID(), crypto.randomUUID()];
+    await admin.query(`insert into projects (id, name) select unnest($1::uuid[]), 'pictures'`, [deleted]);
+    await admin.query('delete from projects where id = any($1)', [deleted]);
+    const unused = async (projectId: string) => {
+      const id = crypto.randomUUID();
+      await admin.query(`insert into assets (id, project_id, storage_key, mime_type, size) values ($1, $2, $3, 'image/png', 1)`, [id, projectId, `${projectId}/${id}`]);
+      await age(id);
+      return id;
+    };
+    const pictures = [await unused(project), await unused(otherProject)];
+    const left = async () => ({
+      deleted: (await admin.query('select from deleted_projects where id = any($1)', [deleted])).rowCount,
+      pictures: (await admin.query('select from assets where id = any($1)', [pictures])).rowCount,
+    });
+    /** Whatever comes first fails, because the order of the projects is not fixed. */
+    const failFirst = () => vi.spyOn(storage, 'removeFolder').mockRejectedValueOnce(new Error('storage is down'));
+
+    let broken = failFirst();
+    await expect(cleanup.run()).rejects.toThrow('storage is down');
+    broken.mockRestore();
+    expect(await left()).toEqual({ deleted: 1, pictures: 0 });
+    await cleanup.run();
+    expect(await left()).toEqual({ deleted: 0, pictures: 0 });
+
+    pictures.push(await unused(project), await unused(otherProject));
+    broken = failFirst();
+    await expect(cleanup.run()).rejects.toThrow('storage is down');
+    broken.mockRestore();
+    expect(await left()).toEqual({ deleted: 0, pictures: 1 });
+    await cleanup.run();
+    expect(await left()).toEqual({ deleted: 0, pictures: 0 });
+  });
+
   it('removes uploads that were never checked, after a day', async () => {
     const [old, recent] = [await upload(SVG, 'image/svg+xml'), await upload(SVG, 'image/svg+xml')];
     await age(old.id, 2);

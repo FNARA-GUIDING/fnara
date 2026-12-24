@@ -36,14 +36,13 @@ export class Storage implements OnApplicationBootstrap {
 
   /** An address that takes one file, once. It cannot be used to read. */
   async uploadUrl(bucket: Bucket, key: string): Promise<string> {
-    const { url } = (await (await this.send('POST', `/object/upload/sign/${bucket}/${key}`, '{}')).json()) as { url: string };
+    const { url } = JSON.parse(String(await this.send('POST', `/object/upload/sign/${bucket}/${key}`, '{}'))) as { url: string };
     return this.url + url;
   }
 
   /** Undefined when there is no such file. */
   async read(bucket: Bucket, key: string): Promise<Buffer | undefined> {
-    const response = await this.send('GET', `/object/${bucket}/${key}`, undefined, { allowMissing: true });
-    return response.ok ? Buffer.from(await response.arrayBuffer()) : undefined;
+    return this.send('GET', `/object/${bucket}/${key}`, undefined, { allowMissing: true });
   }
 
   /** Replaces a file that is there already. Browsers keep it for a year. */
@@ -77,18 +76,20 @@ export class Storage implements OnApplicationBootstrap {
   /** The oldest files first, one page of them. */
   async list(bucket: Bucket, prefix: string): Promise<StoredFile[]> {
     const body = JSON.stringify({ prefix, limit: PAGE, with_delimiter: false, sortBy: { column: 'created_at', order: 'asc' } });
-    return ((await (await this.send('POST', `/object/list-v2/${bucket}`, body)).json()) as { objects: StoredFile[] }).objects;
+    return (JSON.parse(String(await this.send('POST', `/object/list-v2/${bucket}`, body))) as { objects: StoredFile[] }).objects;
   }
 
+  /** The body of the answer. Undefined when the file is missing and `allowMissing` is set. */
   private async send(
     method: string,
     path: string,
     body?: string | Uint8Array<ArrayBuffer>,
     { headers, allowMissing = false }: { headers?: Record<string, string>; allowMissing?: boolean } = {},
-  ): Promise<Response> {
+  ): Promise<Buffer | undefined> {
     const key = this.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!key) throw new ApiError('unavailable', undefined, { cause: new Error('SUPABASE_SERVICE_ROLE_KEY is not set') });
     let response: Response;
+    let answer: Buffer;
     try {
       response = await fetch(this.url + path, {
         method,
@@ -96,13 +97,15 @@ export class Storage implements OnApplicationBootstrap {
         headers: { 'content-type': 'application/json', ...headers, apikey: key, authorization: `Bearer ${key}` },
         signal: AbortSignal.timeout(30_000),
       });
+      // Storage can still stop halfway through the body.
+      answer = Buffer.from(await response.arrayBuffer());
     } catch (cause) {
       throw new ApiError('unavailable', undefined, { cause });
     }
-    if (response.ok) return response;
-    const answer = await response.text();
+    if (response.ok) return answer;
+    const text = answer.toString();
     // Storage answers 400 for a missing file, with the real status in the body.
-    if (allowMissing && (response.status === 404 || /"statusCode":\s*"404"/.test(answer))) return response;
-    throw new ApiError('unavailable', undefined, { cause: new Error(`Storage answered ${response.status} to ${method} ${path}: ${answer.slice(0, 300)}`) });
+    if (allowMissing && (response.status === 404 || /"statusCode":\s*"404"/.test(text))) return undefined;
+    throw new ApiError('unavailable', undefined, { cause: new Error(`Storage answered ${response.status} to ${method} ${path}: ${text.slice(0, 300)}`) });
   }
 }
