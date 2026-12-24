@@ -134,7 +134,7 @@ export class GuidesService {
   }
 
   delete(projectId: string, id: string): Promise<void> {
-    return this.db.transaction(async (tx) => {
+    return this.db.transactionWithRetry(async (tx) => {
       await lock(tx, projectId, id);
       // Buttons, checklist items and the resource center all name the other guide in `flowId`.
       const users = await tx.query<{ name: string }>(

@@ -2,8 +2,8 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { FlowProgress, IdentifyAnswer } from '@fnara/contracts';
 import { Client } from 'pg';
 import { loadEnv } from '../env.js';
-import { onlyLocal } from '../testing/local-stack.js';
-import { startApp } from '../testing/test-app.js';
+import { onlyLocal, signUp } from '../testing/local-stack.js';
+import { captureLogs, startApp, withToken } from '../testing/test-app.js';
 import { EventWriter } from './event-writer.js';
 
 // From a request of the SDK to the rows it leaves. Everything made here is deleted at the end.
@@ -18,6 +18,7 @@ const SITE = 'https://app.example.com';
 const admin = new Client({ connectionString: process.env.DATABASE_URL });
 let app: NestExpressApplication;
 let call: Awaited<ReturnType<typeof startApp>>['call'];
+let editor: { id: string; token: string };
 
 beforeAll(async () => {
   await admin.connect();
@@ -26,10 +27,12 @@ beforeAll(async () => {
     await admin.query(`insert into project_keys (project_id, kind, value) values ($1, 'public', $2)`, [id, `pk_${id}`]);
     await admin.query('insert into allowed_origins values ($1, $2)', [id, SITE]);
   }
-  for (const [id, type, owner] of [[tour, 'tour', project], [checklist, 'checklist', project], [survey, 'survey', project], [foreign, 'tour', otherProject]]) {
-    await admin.query(`insert into content_items (id, project_id, kind, name, draft) values ($1, $2, 'guide', 'Guide', '{}')`, [id, owner]);
-    await admin.query('insert into flows (id, project_id, type) values ($1, $2, $3)', [id, owner, type]);
-  }
+  editor = await signUp(env, `editor-${run}@example.com`);
+  await admin.query(`insert into memberships values ($1, $2, 'editor')`, [project, editor.id]);
+  await addGuide(tour);
+  await addGuide(checklist, 'checklist');
+  await addGuide(survey, 'survey');
+  await addGuide(foreign, 'tour', otherProject);
   await admin.query(`insert into content_items (id, project_id, kind, name, draft) values ($1, $2, 'article', 'Article', '{}')`, [article, project]);
   await admin.query('insert into articles (id, project_id) values ($1, $2)', [article, project]);
   ({ app, call } = await startApp(env));
@@ -41,8 +44,15 @@ beforeEach(async () => {
 afterAll(async () => {
   await app?.close();
   await admin.query('delete from projects where name = $1', [run]);
+  await admin.query('delete from auth.users where id = $1', [editor?.id]);
   await admin.end();
 });
+
+async function addGuide(id: string, type = 'tour', owner = project): Promise<string> {
+  await admin.query(`insert into content_items (id, project_id, kind, name, draft) values ($1, $2, 'guide', 'Guide', '{}')`, [id, owner]);
+  await admin.query('insert into flows (id, project_id, type) values ($1, $2, $3)', [id, owner, type]);
+  return id;
+}
 
 type Person = { type: 'anonymous' | 'known'; id: string };
 const laptop: Person = { type: 'anonymous', id: 'laptop' };
@@ -254,4 +264,70 @@ describe('identify', () => {
       { name: 'trial', type: 'boolean' },
     ]);
   });
+});
+
+describe('deleting a guide while people who saw it sign in', () => {
+  const deleteGuide = async (id: string) => (await call(`/v1/projects/${project}/guides/${id}`, { method: 'DELETE', ...withToken(editor.token) })).status;
+  /** Waits until another connection waits for this one, and gives its process id. */
+  const blockedBy = (pid: number) =>
+    vi.waitFor(async () => {
+      const { rows } = await admin.query<{ pid: number }>('select distinct pid from pg_locks where not granted and $1 = any(pg_blocking_pids(pid))', [pid]);
+      expect(rows).toHaveLength(1);
+      return rows[0]!.pid;
+    }, 4_000);
+  const adminPid = async () => (await admin.query<{ pid: number }>('select pg_backend_pid() as pid')).rows[0]!.pid;
+  afterEach(() => admin.query('rollback'));
+
+  it('answers both when the sign-in comes in the middle of the delete, without a deadlock', async () => {
+    const guide = await addGuide(crypto.randomUUID());
+    await send(ann, on(guide, 'guide_shown'));
+    await flush();
+    await send(laptop, on(guide, 'guide_shown'), on(tour, 'guide_shown'));
+    await flush();
+    const logs = captureLogs();
+    try {
+      // The delete has the guide, and stops at the progress of Ann.
+      await admin.query('begin');
+      await admin.query(`select 1 from flow_progress f join end_users u on u.id = f.end_user_id where f.flow_id = $1 and u.external_id = 'ann' for update of f`, [guide]);
+      const deleted = deleteGuide(guide);
+      const signedIn = blockedBy(await adminPid()).then(async (deletePid) => {
+        const progress = identify({ type: 'known', id: 'bob' }, { anonymousId: laptop.id });
+        await blockedBy(deletePid);
+        await admin.query('commit');
+        return progress;
+      });
+      const [progress, status] = await Promise.all([signedIn, deleted]);
+      expect([status, [...progress.keys()]]).toEqual([204, [tour]]);
+      expect(logs.text()).not.toMatch(/deadlock|40P01/);
+    } finally {
+      logs.stop();
+    }
+  });
+
+  it('waits for a delete that takes longer than a lock may take', async () => {
+    const guide = await addGuide(crypto.randomUUID());
+    await send(laptop, on(guide, 'guide_shown'), on(tour, 'guide_shown'));
+    await flush();
+    await admin.query('begin');
+    await admin.query('delete from content_items where id = $1', [guide]);
+    const signedIn = identify(ann, { anonymousId: laptop.id, traits: { plan: 'pro' } });
+    const [progress] = await Promise.all([signedIn, new Promise((done) => setTimeout(done, 5_500)).then(() => admin.query('commit'))]);
+    expect([...progress.keys()]).toEqual([tour]);
+    expect(await rows('select traits from end_users where project_id = $1 and external_id is not null')).toEqual([{ traits: { plan: 'pro' } }]);
+  }, 20_000);
+
+  it('answers everybody when many do it at once', async () => {
+    const guides: string[] = [];
+    while (guides.length < 20) guides.push(await addGuide(crypto.randomUUID()));
+    const people = Array.from({ length: 20 }, (_, i) => `visitor-${i}`);
+    for (const id of people) await send({ type: 'anonymous', id }, on(tour, 'guide_shown'), ...guides.map((guide) => on(guide, 'guide_shown')));
+    await flush();
+    const [deleted, progress] = await Promise.all([
+      Promise.all(guides.map(deleteGuide)),
+      Promise.all(people.map((id) => identify({ type: 'known', id }, { anonymousId: id }))),
+    ]);
+    expect(new Set(deleted)).toEqual(new Set([204]));
+    expect(progress.every((flows) => flows.has(tour))).toBe(true);
+    expect(await rows('select count(*)::int from flow_progress where project_id = $1')).toEqual([{ count: people.length }]);
+  }, 20_000);
 });

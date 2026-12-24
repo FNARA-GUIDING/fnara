@@ -116,3 +116,26 @@ it('keeps the connection after a statement that fails', async () => {
   await expect(db.query('select')).resolves.toEqual([]);
   expect(connections).toHaveLength(1);
 });
+
+describe('a transaction that a lock stops', () => {
+  const stopped = (code: string) => Buffer.concat([failed('ERROR', code), READY]);
+
+  it.each(['40P01', '55P03'])('runs again after %s', async (code) => {
+    let failures = 2;
+    await start((socket, statement) => (statement === 'select' && failures-- > 0 ? socket.write(stopped(code)) : healthy(socket, statement)));
+    await expect(db.transactionWithRetry((tx) => tx.query('select'))).resolves.toEqual([]);
+    expect(connections.map((c) => c.statements)).toEqual([['begin', 'select', 'rollback', 'begin', 'select', 'rollback', 'begin', 'select', 'commit']]);
+  });
+
+  it('gives 503 after the third time', async () => {
+    await start((socket, statement) => (statement === 'select' ? socket.write(stopped('40P01')) : healthy(socket, statement)));
+    await expect(db.transactionWithRetry((tx) => tx.query('select'))).rejects.toMatchObject({ status: 503 });
+    expect(connections[0]!.statements.filter((statement) => statement === 'begin')).toHaveLength(3);
+  });
+
+  it('does not run again after another error', async () => {
+    await start((socket, statement) => (statement === 'select' ? socket.write(stopped('23505')) : healthy(socket, statement)));
+    await expect(db.transactionWithRetry((tx) => tx.query('select'))).rejects.toMatchObject({ code: '23505' });
+    expect(connections[0]!.statements).toEqual(['begin', 'select', 'rollback']);
+  });
+});

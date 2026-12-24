@@ -8,6 +8,11 @@ export interface Queryable {
   query<Row extends QueryResultRow>(text: string, values?: unknown[]): Promise<Row[]>;
 }
 
+/** Tries of `transactionWithRetry`. A lock may take 5 seconds and a statement 15, so the last try outlives the slowest delete. */
+const TRIES = 3;
+/** Deadlock, and a lock that took too long. The transaction was rolled back, and the next time it can work. */
+const LOCK_FAILURES = ['40P01', '55P03'];
+
 @Injectable()
 export class Database implements Queryable, OnApplicationShutdown {
   private readonly logger = new Logger('Database');
@@ -48,6 +53,19 @@ export class Database implements Queryable, OnApplicationShutdown {
       if (command !== 'COMMIT') throw new Error('The transaction was rolled back: a statement in it had failed');
       return result;
     });
+  }
+
+  /** Like `transaction`, but runs `work` again when a lock stopped it, so `work` may do nothing outside `tx`. After the last try: 503. */
+  async transactionWithRetry<T>(work: (tx: Queryable) => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.transaction(work);
+      } catch (error) {
+        if (!(error instanceof DatabaseError) || !LOCK_FAILURES.includes(error.code ?? '')) throw error;
+        if (attempt === TRIES) throw new ApiError('unavailable', undefined, { cause: error });
+        this.logger.warn('A lock stopped a transaction, which runs again', { code: error.code, attempt });
+      }
+    }
   }
 
   async onApplicationShutdown(): Promise<void> {
