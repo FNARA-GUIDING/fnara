@@ -7,8 +7,8 @@ const VIDEO_START = /[?&#](?:t|start)=(\d+)/;
 
 const opensApp = (url: string) => /^(mailto|tel):/i.test(url);
 
-/** The page itself goes away: not for a new tab, an email or a phone call. */
-export const leavesPage = ({ url, newTab }: OpenPageAction): boolean => !newTab && !opensApp(url);
+/** Opens in this tab: not a new tab, an email or a phone call. */
+export const opensHere = ({ url, newTab }: OpenPageAction): boolean => !newTab && !opensApp(url);
 
 export function openPage({ url, newTab }: OpenPageAction): void {
   // The publisher checks this too. Never run a script that came with a guide.

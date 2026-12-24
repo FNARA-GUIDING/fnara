@@ -26,7 +26,7 @@ function step(id: string, element?: ElementTarget, more: Partial<TourStep> = {})
   };
 }
 
-const card = (page: Page, name?: string) => page.getByRole('dialog', name ? { name, exact: true } : {});
+const card = (page: Page, name?: string) => page.locator('#fnara-overlay-root').getByRole('dialog', name ? { name, exact: true } : {});
 const spot = (page: Page) => page.locator('#fnara-overlay-root .spot');
 const next = (page: Page) => card(page).getByRole('button', { name: 'Next' }).click();
 const progressOf = (page: Page) =>
@@ -56,6 +56,30 @@ async function play(page: Page, steps: TourStep[], { path = '/home', ...content 
   await page.goto(path);
   await start(page);
 }
+
+/** The usual menu button: opening puts the focus on the first item, and the menu closes when the focus leaves it or on a press outside. */
+const addFocusMenu = (page: Page) =>
+  page.evaluate(() => {
+    document.querySelector('main')!.insertAdjacentHTML(
+      'beforeend',
+      `<div id="focus-menu"><button id="opener" aria-haspopup="menu">Open</button>
+       <div role="menu" hidden><button role="menuitem" id="first">First</button><button role="menuitem" id="second">Second</button></div></div>`,
+    );
+    const box = document.querySelector<HTMLElement>('#focus-menu')!;
+    const menu = box.querySelector<HTMLElement>('[role=menu]')!;
+    const opener = box.querySelector<HTMLElement>('#opener')!;
+    opener.dataset.clicks = '0';
+    opener.addEventListener('click', () => {
+      opener.dataset.clicks = `${Number(opener.dataset.clicks) + 1}`;
+      menu.hidden = !menu.hidden;
+      box.querySelector<HTMLElement>('#first')!.focus();
+    });
+    box.addEventListener('focusout', (event) => {
+      if (!box.contains(event.relatedTarget as Node)) menu.hidden = true;
+    });
+    addEventListener('pointerdown', (event) => box.contains(event.target as Node) || (menu.hidden = true), true);
+  });
+const clicksOnOpener = async (page: Page) => Number(await page.locator('#opener').getAttribute('data-clicks'));
 
 /** Once it stopped moving. */
 async function boxOf(page: Page, locator = card(page)) {
@@ -308,6 +332,96 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
         await expect(card(page, 'two')).toBeVisible();
       });
 
+      test('leave the focus in a menu that closes without it, also when the card is clicked', async ({ page }) => {
+        await serve(page, [step('one', css('#second'), { reveal: { action: 'click', element: css('#opener') } }), step('two')]);
+        await page.goto('/home');
+        await addFocusMenu(page);
+        await start(page);
+        await expect(card(page, 'one')).toBeVisible();
+        await page.waitForTimeout(1000);
+        await expect(card(page, 'one')).toBeVisible();
+        await expect(page.locator('#first')).toBeFocused();
+        await expect(page.getByRole('status')).toContainText('one');
+        expect(await clicksOnOpener(page)).toBe(1);
+        // The menu closes on this press.
+        await next(page);
+        await expect(card(page, 'two')).toBeVisible();
+        expect(await clicksOnOpener(page)).toBe(1);
+      });
+
+      test('leave the focus in a menu that the step before opened', async ({ page }) => {
+        await serve(page, [step('one', css('#opener'), { advance: { type: 'click' } }), step('two', css('#second'), { advance: { type: 'click' } }), step('three')]);
+        await page.goto('/home');
+        await addFocusMenu(page);
+        await start(page);
+        await expect(card(page, 'one')).toBeVisible();
+        await page.locator('#opener').click();
+        await expect(card(page, 'two')).toBeVisible();
+        await page.waitForTimeout(500);
+        await expect(page.locator('#first')).toBeFocused();
+        await page.locator('#second').click();
+        await expect(card(page, 'three')).toBeVisible();
+      });
+
+      test('give up on a menu that never stays open, after a few clicks', async ({ page }) => {
+        await serve(page, [step('one', css('#second'), { reveal: { action: 'click', element: css('#opener') } }), step('two')]);
+        await page.goto('/home');
+        await addFocusMenu(page);
+        await page.evaluate(() => {
+          const menu = document.querySelector<HTMLElement>('#focus-menu [role=menu]')!;
+          new MutationObserver(() => setTimeout(() => (menu.hidden = true), 150)).observe(menu, { attributes: true });
+        });
+        await start(page);
+        await expect(card(page, 'two')).toBeVisible({ timeout: 15_000 });
+        const clicks = await clicksOnOpener(page);
+        expect(clicks).toBeLessThanOrEqual(5);
+        await page.waitForTimeout(700);
+        expect(await clicksOnOpener(page)).toBe(clicks);
+      });
+
+      test('work inside a modal dialog of the site, and Escape closes the tour first', async ({ page }) => {
+        const inDialog = step('one', css('#in-dialog'));
+        await serve(page, [inDialog, { ...inDialog, id: 'two', blocks: step('two').blocks }, step('three')]);
+        await page.goto('/home');
+        await page.evaluate(() => {
+          document.body.insertAdjacentHTML('beforeend', '<dialog id="site-dialog"><button id="in-dialog">Save</button></dialog>');
+          const dialog = document.querySelector<HTMLDialogElement>('#site-dialog')!;
+          // The card must be placed in the window, not in this box.
+          Object.assign(dialog.style, { transform: 'translateX(10px)', overflow: 'hidden' });
+          dialog.onclick = ({ clientY }) => clientY > dialog.getBoundingClientRect().bottom && dialog.close();
+          dialog.showModal();
+        });
+        await start(page);
+        await expect(card(page, 'one')).toBeVisible();
+        const box = await expectInside(page);
+        expect(overlaps(box, (await page.locator('#in-dialog').boundingBox())!)).toBe(false);
+        const bright = await boxOf(page, spot(page));
+        expect(bright.x).toBeCloseTo((await page.locator('#in-dialog').boundingBox())!.x - 6, 0);
+        await page.evaluate(() => document.querySelector<HTMLDialogElement>('#site-dialog')!.close());
+        await expect(spot(page)).toHaveCount(0);
+        await page.evaluate(() => document.querySelector<HTMLDialogElement>('#site-dialog')!.showModal());
+        await expect(card(page, 'one')).toBeVisible();
+        // So fast that no frame shows the page without it.
+        await page.evaluate(() => {
+          const dialog = document.querySelector<HTMLDialogElement>('#site-dialog')!;
+          dialog.close();
+          dialog.showModal();
+        });
+        await next(page);
+        await expect(card(page, 'two')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(page.locator('#fnara-overlay-root')).toHaveCount(0);
+        await expect(page.locator('#site-dialog')).toHaveAttribute('open');
+
+        await start(page);
+        await next(page);
+        await expect(card(page, 'two')).toBeVisible();
+        await next(page);
+        await expect(card(page, 'three')).toBeVisible();
+        await next(page);
+        await expect(page.locator('#fnara-overlay-root')).toHaveCount(0);
+      });
+
       test('go back, over the ones that did not show', async ({ page }) => {
         await play(page, [step('one'), step('two', css('#not-there'), { onMissing: 'skip' }), step('three')]);
         await expect(card(page).getByRole('button', { name: 'Back' })).toHaveCount(0);
@@ -378,6 +492,65 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
         await card(page).getByRole('button', { name: 'Go' }).click();
         await expect(page).toHaveURL('/strict');
         await expect(card(page, 'two')).toBeVisible();
+      });
+
+      test.describe('that is slow to answer', () => {
+        test.beforeEach(({ page }) =>
+          page.route('**/strict*', async (route) => {
+            await new Promise((resolve) => setTimeout(resolve, 2500));
+            await route.continue();
+          }),
+        );
+        const first = step('one', link, { advance: { type: 'click' } });
+        const leave = async (page: Page) => {
+          await expect(card(page, 'one')).toBeVisible();
+          await page.getByRole('link', { name: 'Strict policy' }).click({ noWaitAfter: true });
+        };
+        // Only the next page has this heading.
+        const strictHeading: ElementTarget = { selectors: [{ kind: 'role', value: 'heading', name: 'Strict policy' }], grade: 'usable' };
+
+        test('a step that skips a missing element shows there', async ({ page }) => {
+          await play(page, [first, step('two', strictHeading, { onMissing: 'skip' }), step('three')]);
+          await leave(page);
+          await expect(card(page, 'two')).toBeVisible();
+          await expect(page).toHaveURL('/strict');
+        });
+
+        test('so does the last step', async ({ page }) => {
+          await play(page, [first, step('two', strictHeading, { onMissing: 'skip' })]);
+          await leave(page);
+          await expect(card(page, 'two')).toBeVisible();
+        });
+
+        test('`skipWhen` is asked there, and the tour is not completed before', async ({ page }) => {
+          await play(page, [first, step('two', undefined, { skipWhen: { is: 'absent', element: strictHeading } })]);
+          await leave(page);
+          await expect(card(page, 'two')).toBeVisible();
+          expect(await progressOf(page)).toBe('started');
+        });
+
+        test('also after a form was sent', async ({ page }) => {
+          await serve(page, [step('one', css('#go'), { advance: { type: 'click' } }), step('two', strictHeading, { onMissing: 'skip' })]);
+          await page.goto('/home');
+          await page.evaluate(() => {
+            document.querySelector('main')!.insertAdjacentHTML('beforeend', '<form action="/strict"><button id="go">Go</button></form>');
+            // The demo app handles every form itself.
+            document.querySelector('main form[action]')!.addEventListener('submit', (event) => event.stopPropagation());
+          });
+          await start(page);
+          await expect(card(page, 'one')).toBeVisible();
+          await page.locator('#go').click({ noWaitAfter: true });
+          await expect(card(page, 'two')).toBeVisible();
+          await expect(page).toHaveURL(/\/strict/);
+        });
+      });
+
+      test('a link that the site handles without a new page or address does not hold the tour up', async ({ page }) => {
+        await play(page, [step('one', link, { advance: { type: 'click' } }), step('two')]);
+        await expect(card(page, 'one')).toBeVisible();
+        await page.evaluate(() => document.querySelector('nav')!.addEventListener('click', (event) => event.preventDefault()));
+        await page.getByRole('link', { name: 'Strict policy' }).click();
+        await expect(card(page, 'two')).toBeVisible({ timeout: 1000 });
       });
 
       test('the tour goes on without a page load', async ({ page }) => {
@@ -459,6 +632,36 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
       expect(box.y).toBeCloseTo(element.y - 6, 0);
       await inner.click();
       await expect(card(page, 'two')).toBeVisible();
+    });
+
+    test.describe('with the focus in a field inside an iframe', () => {
+      test.beforeEach(async ({ page }) => {
+        await serve(page, [step('zero'), step('one', css('#inner'), { advance: { type: 'input', minLength: 3 } }), step('two')]);
+        await page.goto('/home');
+        await page.evaluate(() => document.querySelector('main')!.insertAdjacentHTML('beforeend', '<iframe title="Inner" srcdoc="<input id=inner aria-label=Name>"></iframe>'));
+        await start(page);
+        await next(page);
+        await expect(card(page, 'one')).toBeVisible();
+        await expect(page.frameLocator('iframe[title=Inner]').locator('#inner')).toBeFocused();
+        await page.keyboard.type('Winter');
+      });
+
+      test('Escape closes the tour', async ({ page }) => {
+        await page.keyboard.press('Escape');
+        await expectNoTrace(page);
+        expect(await progressOf(page)).toBe('dismissed');
+      });
+
+      test('Close closes it', async ({ page }) => {
+        await card(page).getByRole('button', { name: 'Close' }).click();
+        await expectNoTrace(page);
+        expect(await progressOf(page)).toBe('dismissed');
+      });
+
+      test('Back goes back', async ({ page }) => {
+        await card(page).getByRole('button', { name: 'Back' }).click();
+        await expect(card(page, 'zero')).toBeVisible();
+      });
     });
 
     test('the tour stays when the site replaces the whole page', async ({ page }) => {

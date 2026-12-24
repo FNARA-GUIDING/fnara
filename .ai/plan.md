@@ -81,6 +81,8 @@ Each app also gets its own `.env.example` or env notes.
   `style` attribute, and nothing is built with `innerHTML`: both break on sites with a strict content security policy.
 - Tours: one on the page at a time. `sessionStorage` holds the steps seen in this tab, so an open tour goes on after a page load,
   for 30 minutes and until someone else signs in.
+  The overlay root moves into an open `<dialog>` of the site while a step points in there: everything outside is dead.
+  Known limit: not when the dialog itself is inside a shadow root, or around the iframe that holds the element.
 
 ## Database
 

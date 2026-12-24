@@ -188,6 +188,16 @@ describe('an error', () => {
   });
 });
 
+it('gives up on a site that removes the tour again and again', async () => {
+  play([step('one'), step('two')]);
+  const site = setInterval(() => document.querySelector('#host')?.remove(), 20);
+  await wait(2000);
+  clearInterval(site);
+  expect(ended).toHaveBeenCalledOnce();
+  expect(summary()).toEqual(['guide_shown', 'step_viewed one']);
+  expect(saveSteps).toHaveBeenLastCalledWith(['one'], false);
+});
+
 it('a button never runs a script that came with the guide', async () => {
   vi.stubGlobal('open', vi.fn());
   play([step('one', { blocks: act({ type: 'open_page', url: 'javascript:alert(1)', newTab: true }) })]);

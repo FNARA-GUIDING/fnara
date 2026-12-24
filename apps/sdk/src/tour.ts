@@ -1,10 +1,11 @@
 import type { ButtonAction, TourFlow } from '@fnara/contracts';
 import { center, place, type Rect } from '@fnara/ui-primitives';
-import { leavesPage, openPage, renderBlocks } from './blocks.js';
+import { openPage, opensHere, renderBlocks } from './blocks.js';
 import { button, el } from './dom.js';
 import { isVisible } from './finder.js';
 import { createLayer, mountLayer, removeLayer } from './layer.js';
 import { createReader } from './language.js';
+import { isOtherPage, watchLeaving } from './leaving.js';
 import { locate, sleep } from './locate.js';
 import type { Player } from './players.js';
 
@@ -14,18 +15,27 @@ const PATIENCE_MS = { wait: 15_000, center: 3000, skip: 0 };
 const SETTLE_MS = 1000;
 /** Always, after such an act: an app that just got a click still shows what it had. */
 const REACT_MS = 100;
-/** A page that is on its way out. If it is still here after this, the tour goes on in it. */
-const LEAVE_MS = 5000;
 /** After the last key in a field that is long enough. */
 const TYPING_MS = 1200;
 /** Time to read a step before a mouse that already rests on the element counts. */
 const HOVER_AFTER_MS = 500;
+/**
+ * A site can take its element away each time the card shows. When that happens this often in a short time, the element
+ * counts as missing. The SDK also clicks no more often than this to open something for one step.
+ */
+const MAX_RETURNS = 5;
+const RETURNS_MS = 10_000;
+/** From pressing a button of the card to the click, a menu that closes on a press outside must not take the card with it. */
+const PRESS_MS = 1000;
 /** Around the bright element. */
 const PADDING = 6;
 const MAX_DOTS = 8;
 /** Next to an element, then in the center. */
 const WIDTHS = { small: [280, 380], medium: [340, 460], large: [420, 640] } as const;
 const FIELD = 'input,textarea,select,[contenteditable]';
+const MENU = '[role=menu],[role=listbox]';
+/** `:is`, because a browser that does not know `:modal` would throw. */
+const MODAL = ':is(dialog:modal)';
 
 /** Where the element is in this window, also from inside an iframe. */
 function rectOf(element: Element): Rect {
@@ -86,6 +96,14 @@ export const playTour: Player<TourFlow> = (flow, context) => {
   let ended = false;
   /** Aborted as soon as the current step is over. */
   let run = new AbortController();
+  /** Aborted at the end of the tour. */
+  const life = new AbortController();
+  const leaving = watchLeaving(life.signal);
+  /** Of the current step: when its element went away, and how often the SDK clicked to open something. */
+  let returns: number[] = [];
+  let clicks = 0;
+  let countedFor = index;
+  let pressedAt = 0;
   let card: HTMLDialogElement | undefined;
   let body: HTMLElement;
   let arrow: HTMLElement;
@@ -120,7 +138,7 @@ export const playTour: Player<TourFlow> = (flow, context) => {
     ended = true;
     run.abort();
     cancelAnimationFrame(frame);
-    removeEventListener('keydown', onKey);
+    life.abort();
     hide();
     removeLayer(layer);
     // Unless the person already went on to something else.
@@ -142,7 +160,10 @@ export const playTour: Player<TourFlow> = (flow, context) => {
   const replace = safe(() => end(shown ? 'guide_dismissed' : undefined));
 
   const onKey = safe((event: KeyboardEvent) => {
-    if (card && event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) dismiss();
+    if (!card || event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+    // One key, one thing: a dialog of the site stays open.
+    event.preventDefault();
+    dismiss();
   });
 
   /** The person got to this step. Saved at once: the page may be about to go away. */
@@ -152,11 +173,11 @@ export const playTour: Player<TourFlow> = (flow, context) => {
   }
 
   /** The person did what the step asks for. `acted`: on the site, which now has to react. */
-  function next(acted: boolean, waitMs = 0): void {
+  function next(acted: boolean): void {
     if (index + 1 >= steps.length) return end('guide_completed');
     trail.push(index++);
     save();
-    show({ acted, waitMs });
+    show({ acted });
   }
 
   /** Over a step that cannot show, or must not. */
@@ -174,9 +195,9 @@ export const playTour: Player<TourFlow> = (flow, context) => {
       end('guide_dismissed');
       context.startFlow(action.flowId);
     } else {
-      if (leavesPage(action)) {
-        const [page, hash] = new URL(action.url, location.href).href.split('#');
-        next(true, hash && page === location.href.split('#')[0] ? 0 : LEAVE_MS);
+      if (opensHere(action)) {
+        if (isOtherPage(action.url)) leaving.begin();
+        next(true);
       }
       openPage(action);
     }
@@ -184,34 +205,42 @@ export const playTour: Player<TourFlow> = (flow, context) => {
 
   interface ShowOptions {
     acted?: boolean;
-    waitMs?: number;
     /** The person came back to this step from that one. */
     backFrom?: number;
     /** The step was on the page, and its element went away. */
     again?: boolean;
   }
 
-  const show = safe(async ({ acted = false, waitMs = 0, backFrom, again = false }: ShowOptions): Promise<void> => {
+  const show = safe(async ({ acted = false, backFrom, again = false }: ShowOptions): Promise<void> => {
     hide();
     run.abort();
     run = new AbortController();
     const { signal } = run;
+    if (countedFor !== index) {
+      countedFor = index;
+      returns = [];
+      clicks = 0;
+    }
     const { id, element, skipWhen, reveal, onMissing } = steps[index]!;
+    const focusAtStart = focused();
     const settleMs = acted ? SETTLE_MS : 0;
     const look = (what: typeof element & object, timeoutMs: number, how?: typeof reveal) =>
-      locate(what, { find: context.find, waitFor: context.waitFor, timeoutMs, signal, ...(how && { reveal: how }) });
+      locate(what, { find: context.find, waitFor: context.waitFor, timeoutMs, signal, onClick: () => clicks++, ...(how && clicks < MAX_RETURNS && { reveal: how }) });
 
-    if (acted) await sleep(Math.max(waitMs, REACT_MS));
+    if (acted) await sleep(REACT_MS);
+    await leaving.settled(signal);
     if (signal.aborted) return;
     if (skipWhen && !again && backFrom === undefined) {
       const isThere = await look(skipWhen.element, skipWhen.is === 'absent' ? settleMs : 0);
+      await leaving.settled(signal);
       if (signal.aborted) return;
       if (!!isThere === (skipWhen.is === 'present')) return pass(true, acted);
     }
     let found: Element | undefined;
     if (element) {
       const patience = backFrom === undefined ? PATIENCE_MS[onMissing] : SETTLE_MS;
-      found = await look(element, Math.max(patience, reveal || again ? SETTLE_MS : settleMs), reveal);
+      if (!again || returns.length < MAX_RETURNS) found = await look(element, Math.max(patience, reveal || again ? SETTLE_MS : settleMs), reveal);
+      if (!found) await leaving.settled(signal);
       if (signal.aborted) return;
       if (!found) {
         if (backFrom !== undefined) {
@@ -223,7 +252,7 @@ export const playTour: Player<TourFlow> = (flow, context) => {
         if (onMissing !== 'center') return pass(false, acted);
       }
     }
-    open(found);
+    open(found, focusAtStart);
     if (!shown) context.emit({ type: 'guide_shown' });
     shown = true;
     if (!again) context.emit({ type: 'step_viewed', stepId: id });
@@ -240,7 +269,30 @@ export const playTour: Player<TourFlow> = (flow, context) => {
     return dots;
   }
 
-  function open(found?: Element): void {
+  /** Many menus close when the focus leaves them. If one has it, the card must not take it. */
+  function isInMenu(element: Element, focusAtStart: Element | null): boolean {
+    const focus = focused();
+    const menu = element.closest(MENU);
+    if (!focus || !(menu || steps[index]!.reveal)) return false;
+    // A menu does not always say that it is one, but then the focus went there while it opened.
+    return focus !== focusAtStart || !!menu?.contains(focus) || focus.matches('[aria-expanded=true]');
+  }
+
+  /** Everything outside an open modal dialog is dead, so the card for an element in there goes in there too. */
+  function moveHost(element?: Element): void {
+    const { host } = layer.getRootNode() as ShadowRoot & { host: HTMLElement };
+    const dialog = element?.closest(MODAL);
+    if (!dialog && host.parentNode === document.body) return;
+    (dialog ?? document.body).append(host);
+    // On top of the page: the dialog may move or cut off what is in it. Each time again, because a dialog that was
+    // closed and opened again is above what was there before.
+    host.popover = dialog ? 'manual' : null;
+    if (dialog) host.showPopover?.();
+    // It may be open again before the next frame, with the card below it.
+    dialog?.addEventListener('close', safe(comeBack), { signal: run.signal });
+  }
+
+  function open(found: Element | undefined, focusAtStart: Element | null): void {
     const step = steps[index]!;
     const parts = renderBlocks(step.blocks, `flows.${flow.id}.content.steps.${step.id}.blocks`, reader, safe(act));
     const lines = parts.filter((part) => /^(H2|P)$/.test(part.tagName));
@@ -261,6 +313,10 @@ export const playTour: Player<TourFlow> = (flow, context) => {
     // The browser closes a modal dialog by itself, for example with the back button of a phone.
     card.addEventListener('close', dismiss);
     card.addEventListener('keydown', safe(onTab));
+    card.addEventListener('mousedown', safe(keepFocus));
+    // Not for the site: many a menu or dialog closes on a click outside of it.
+    for (const type of ['pointerdown', 'mousedown', 'click']) card.addEventListener(type, (event) => event.stopPropagation());
+    card.addEventListener('pointerdown', () => (pressedAt = Date.now()));
     const close = button('close', '', dismiss);
     close.setAttribute('aria-label', words.close);
     body = el('div', 'body');
@@ -268,6 +324,7 @@ export const playTour: Player<TourFlow> = (flow, context) => {
     arrow = el('span', 'arrow');
     card.append(arrow, close, body);
 
+    moveHost(found);
     if (found) {
       spot = el('div', `spot ${step.dim ? 'dark' : ''}`);
       layer.append(spot);
@@ -281,13 +338,17 @@ export const playTour: Player<TourFlow> = (flow, context) => {
     shownAt = Date.now();
     if (found) attach(found);
     const field = step.advance.type === 'input' && fieldOf(found);
-    if (field) {
-      field.focus({ preventScroll: true });
-      status.textContent = lines.map((line) => line.textContent).join('. ');
-    } else card.focus({ preventScroll: true });
+    if (field) field.focus({ preventScroll: true });
+    if (field || (found && isInMenu(found, focusAtStart))) status.textContent = lines.map((line) => line.textContent).join('. ');
+    else card.focus({ preventScroll: true });
     update();
     // A long text scrolls. The keyboard has to get there too.
     if (body.scrollHeight > body.clientHeight) body.tabIndex = 0;
+  }
+
+  /** A press on the card leaves the focus in the field or menu of the site: a field would count as done, a menu would close. */
+  function keepFocus(event: MouseEvent): void {
+    if (!(layer.getRootNode() as ShadowRoot).activeElement) event.preventDefault();
   }
 
   function back(): void {
@@ -324,10 +385,19 @@ export const playTour: Player<TourFlow> = (flow, context) => {
       behavior: globalThis.matchMedia?.('(prefers-reduced-motion: no-preference)').matches ? 'smooth' : 'instant',
     });
 
+    // What happens in an iframe does not reach this window.
+    const inner = element.ownerDocument.defaultView;
+    if (inner !== window) inner?.addEventListener('keydown', onKey, { signal });
+
     // In the capture phase: the page may stop the event, or leave.
     const on = (type: string, action: (event: Event) => void) => element.addEventListener(type, safe(action), { capture: true, signal });
     // A touch screen has no hover.
-    if (advance.type === 'click' || advance.type === 'hover') on('click', () => next(true));
+    if (advance.type === 'click' || advance.type === 'hover') {
+      on('click', (event) => {
+        leaving.clicked(event as MouseEvent);
+        next(true);
+      });
+    }
     if (advance.type !== 'input') return;
 
     const field = fieldOf(element);
@@ -345,8 +415,11 @@ export const playTour: Player<TourFlow> = (flow, context) => {
       if ((event as KeyboardEvent).key === 'Enter' && !(event as KeyboardEvent).isComposing) commit();
     });
     // Not when the person goes to the card, to close it or to go back.
-    on('focusout', (event) => {
-      if ((event as FocusEvent).relatedTarget !== (layer.getRootNode() as ShadowRoot).host) commit();
+    // Asked afterwards: from inside an iframe the event does not say where the focus goes.
+    on('focusout', () => {
+      setTimeout(() => {
+        if (document.activeElement !== (layer.getRootNode() as ShadowRoot).host) commit();
+      });
     });
   }
 
@@ -382,6 +455,14 @@ export const playTour: Player<TourFlow> = (flow, context) => {
     });
   }
 
+  function comeBack(): void {
+    const now = Date.now();
+    returns = [...returns.filter((at) => now - at < RETURNS_MS), now];
+    // A step without an element cannot be missing. The site does not want the tour.
+    if (returns.length >= MAX_RETURNS && !target) return end();
+    show({ again: true });
+  }
+
   /** Every frame: the element moves with the page, and may go away. */
   const follow = safe(() => {
     frame = requestAnimationFrame(follow);
@@ -389,11 +470,12 @@ export const playTour: Player<TourFlow> = (flow, context) => {
     if (!layer.isConnected) {
       // The site replaced the whole page.
       mountLayer(context.root(), layer);
-      return show({ again: true });
+      return comeBack();
     }
     if (target && !isVisible(target)) {
+      if (Date.now() - pressedAt < PRESS_MS) return;
       const other = context.find(steps[index]!.element!);
-      if (!isVisible(other)) return show({ again: true });
+      if (!isVisible(other)) return comeBack();
       attach(other);
     }
     update();
@@ -401,13 +483,14 @@ export const playTour: Player<TourFlow> = (flow, context) => {
 
   closeOpenTour = replace;
   // On the way up: a menu of the page that closes on Escape goes first.
-  addEventListener('keydown', onKey);
+  addEventListener('keydown', onKey, { signal: life.signal });
   follow();
   show({ acted: true });
 
   return {
     stop: remove,
     onRoute: safe(() => {
+      leaving.stays();
       // Still looking for the element: it may be on this page, so the time starts again.
       if (!card) show({ acted: true });
     }),
