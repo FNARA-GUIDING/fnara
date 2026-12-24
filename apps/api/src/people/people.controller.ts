@@ -2,10 +2,9 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, Res } from
 import type { AttributeDefinition, PeopleFilters, PeoplePage, PeopleQuery, PersonCheck, PersonCheckQuery, PersonProfile } from '@fnara/contracts';
 import { peopleFiltersSchema, peopleQuerySchema, personCheckQuerySchema } from '@fnara/contracts/schemas';
 import type { Response } from 'express';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { CurrentProjectId } from '../access/access.js';
+import { sendCsv } from '../http/csv.js';
 import { PeopleService } from './people.service.js';
 import { PersonCheckService } from './person-check.service.js';
 
@@ -28,15 +27,7 @@ export class PeopleController {
   @Post('export')
   @HttpCode(200)
   async export(@CurrentProjectId() projectId: string, @Body({ schema: peopleFiltersSchema }) filters: PeopleFilters, @Res() response: Response): Promise<void> {
-    const parts = await this.people.export(projectId, filters);
-    response.set({ 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="people.csv"' });
-    try {
-      // On an error halfway this cuts the connection, so that nobody takes half a file for all of it.
-      await pipeline(Readable.from(parts), response);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ERR_STREAM_PREMATURE_CLOSE') throw error;
-      // The person stopped the download.
-    }
+    await sendCsv(response, 'people.csv', await this.people.export(projectId, filters));
   }
 
   @Get('attributes')

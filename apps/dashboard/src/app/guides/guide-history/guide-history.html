@@ -1,0 +1,52 @@
+<p class="max-w-[64ch] text-ink-muted">Restoring a version puts it in your draft. People keep seeing the live version until you publish.</p>
+<app-panel class="mt-4">
+  @if (history.hasValue()) {
+    <!-- The line behind the stops joins them. -->
+    <ol class="grid [&>li]:relative [&>li]:grid [&>li]:grid-cols-[32px_minmax(0,1fr)] [&>li]:gap-3 [&>li]:pb-5 [&>li:last-child]:pb-0 [&>li:not(:last-child)]:before:absolute [&>li:not(:last-child)]:before:start-[14px] [&>li:not(:last-child)]:before:top-4 [&>li:not(:last-child)]:before:-bottom-4 [&>li:not(:last-child)]:before:w-1 [&>li:not(:last-child)]:before:bg-line-strong">
+      @if (waiting()) {
+        <li>
+          <span class="relative grid size-8 place-items-center rounded-full border-4 border-ink bg-beacon text-on-beacon"><app-icon name="edit" [size]="14" /></span>
+          <div class="grid gap-1.5">
+            <p class="flex flex-wrap items-baseline gap-2"><b class="font-display text-title-3">Draft</b><span class="text-ink-muted">edited {{ ago(guide().savedAt) }}</span></p>
+            <ul class="list-disc ps-5">
+              @for (change of history.value().changes; track $index) {
+                <li>{{ change }}</li>
+              }
+            </ul>
+            @if (guide().stage !== 'archived') {
+              <div><p-button size="small" label="Review and publish" (onClick)="publish()" /></div>
+            }
+          </div>
+        </li>
+      }
+      @for (version of history.value().versions; track version.number) {
+        <li>
+          <span class="relative grid size-8 place-items-center rounded-full border-4 border-primary bg-primary font-display text-small font-semibold text-on-primary">{{ version.number }}</span>
+          <div class="grid gap-1.5">
+            <p class="flex flex-wrap items-center gap-2">
+              <b class="font-display text-title-3">Version {{ version.number }}</b>
+              @if (version.isLive && guide().stage === 'published') {
+                <app-badge tone="success" dot="full">Live</app-badge>
+              }
+              <span class="text-ink-muted">{{ ago(version.publishedAt) }}{{ version.publishedBy ? ', ' + version.publishedBy : '' }}</span>
+            </p>
+            <ul class="list-disc ps-5">
+              @for (change of version.changes; track $index) {
+                <li>{{ change }}</li>
+              }
+            </ul>
+            @if (!version.isLive || guide().hasUnpublishedChanges) {
+              <div>
+                <p-button size="small" severity="secondary" [ariaLabel]="'Restore to draft: version ' + version.number" [disabled]="restoring()" (onClick)="restore(version.number)">
+                  <app-icon name="history" [size]="14" />Restore to draft
+                </p-button>
+              </div>
+            }
+          </div>
+        </li>
+      }
+    </ol>
+  } @else {
+    <app-load-state [of]="history" />
+  }
+</app-panel>

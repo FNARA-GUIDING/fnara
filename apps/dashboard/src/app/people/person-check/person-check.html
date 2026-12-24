@@ -1,0 +1,78 @@
+<app-dialog heading="Why do they see it, or not?" (closed)="closed.emit()">
+  <div class="grid max-h-[calc(100dvh-140px)] gap-4 overflow-y-auto p-5 wrap-anywhere">
+    @if (guides.hasValue()) {
+      <form class="grid gap-4" novalidate (submit)="$event.preventDefault(); run(page)">
+        <div class="field">
+          <label for="check-guide">Guide</label>
+          <select class="select" id="check-guide" autofocus (change)="setPage(page); guideId.set($any($event.target).value)">
+            <option value="" disabled [selected]="!guideId()">Choose a guide</option>
+            @for (guide of guides.value(); track guide.id) {
+              <option [value]="guide.id" [selected]="guide.id === guideId()">{{ guide.label }}</option>
+            }
+          </select>
+        </div>
+        <div class="field">
+          <label for="check-page">Page (optional)</label>
+          <div class="flex gap-2">
+            <input
+              #page
+              pInputText
+              id="check-page"
+              type="url"
+              maxlength="2000"
+              placeholder="app.example.com/billing"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              aria-describedby="check-page-hint"
+              [attr.aria-invalid]="wrong() ? true : null"
+            />
+            <p-button type="submit" severity="secondary" label="Check" [disabled]="!guideId()" />
+          </div>
+          <p [class]="wrong() ? 'field-error' : 'hint'" id="check-page-hint">{{ wrong() ? 'Write the full address, like https://app.example.com/billing.' : 'The address of the page they were on.' }}</p>
+        </div>
+      </form>
+
+      @if (check.hasValue()) {
+        @let answer = check.value();
+        <div class="contents" role="status">
+          <app-callout [tone]="answer.check.result === 'passed' ? 'success' : answer.check.result === 'waiting' ? 'primary' : 'warning'"><p class="font-medium">{{ verdict() }}</p></app-callout>
+        </div>
+        <ul class="rounded-md border border-line" aria-label="Rules">
+          @for (line of answer.lines; track $index) {
+            <li class="border-t border-line px-4 py-3 first:border-t-0">
+              <div class="flex items-center justify-between gap-3">
+                <h3 class="font-medium">{{ line.heading }}</h3>
+                <app-badge [tone]="badges[line.result].tone">{{ badges[line.result].label }}</app-badge>
+              </div>
+              <p class="text-ink-muted">{{ line.text }}</p>
+              @if (line.rules.length) {
+                <ul class="mt-2 grid gap-1.5">
+                  @for (rule of line.rules; track $index) {
+                    <li class="flex items-start gap-2 text-small">
+                      @if (rule.passed !== null) {
+                        <app-icon class="mt-px" [class]="rule.passed ? 'text-success-ink' : 'text-danger-ink'" [name]="rule.passed ? 'check' : 'close'" [size]="16" />
+                        <span class="sr-only">{{ rule.passed ? 'Passed:' : 'Not passed:' }}</span>
+                      }
+                      <span class="min-w-0">
+                        {{ rule.text }}
+                        @if (rule.value !== undefined) {
+                          <span class="block text-ink-muted">Theirs: {{ rule.value }}</span>
+                        }
+                      </span>
+                    </li>
+                  }
+                </ul>
+              }
+            </li>
+          }
+        </ul>
+        <p class="hint">As if they opened the page now, with what we know about them. Their browser can know more, such as a guide they saw offline.</p>
+      } @else if (guideId()) {
+        <app-load-state [of]="check" />
+      }
+    } @else {
+      <app-load-state [of]="guides" />
+    }
+  </div>
+</app-dialog>

@@ -219,13 +219,16 @@ export const TEXT_FIELDS: ReadonlySet<string> = new Set([
 
 /** Follows a translation key (see `Translation`) and tells whether it ends at a text people see. */
 export function isTranslatable(release: Release, key: string): boolean {
-  const parts = key.split('.');
-  if (!TEXT_FIELDS.has(parts.at(-1) ?? '')) return false;
-  let value: unknown = release;
-  for (const part of parts) {
+  return TEXT_FIELDS.has(key.split('.').at(-1) ?? '') && textAt(release, key) !== undefined;
+}
+
+/** The text that a translation key leads to, from the top of a release or of something with the same shape. */
+export function textAt(root: object, key: string): string | undefined {
+  let value: unknown = root;
+  for (const part of key.split('.')) {
     if (Array.isArray(value)) value = value.find((entry) => entry?.id === part);
     else if (typeof value === 'object' && value !== null && Object.hasOwn(value, part)) value = (value as Record<string, unknown>)[part];
-    else return false;
+    else return undefined;
   }
-  return typeof value === 'string';
+  return typeof value === 'string' ? value : undefined;
 }

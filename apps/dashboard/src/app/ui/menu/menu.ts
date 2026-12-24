@@ -9,6 +9,8 @@ export interface MenuEntry {
   icon: IconName;
   /** The one that is chosen now. */
   current?: boolean;
+  /** It takes something away for good. */
+  danger?: boolean;
   run: () => void;
 }
 
@@ -31,11 +33,12 @@ export class Menu {
   protected readonly items = computed<MenuItem[]>(() =>
     this.groups().flatMap((group, index) => [
       ...(index > 0 ? [{ separator: true }] : []),
-      ...group.map(({ label, icon, current, run }) => ({
+      ...group.map(({ label, icon, current, danger, run }) => ({
         label: current ? `${label}, current` : label,
         text: label,
         icon,
         current,
+        danger,
         command: () => {
           // A dialog that opens now gives the focus back to the button, because the menu is gone by then.
           this.opener?.focus();
