@@ -1,5 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { ApiErrorBody, Folder, Guide, GuideSummary, GuideVersion } from '@fnara/contracts';
+import type { ApiErrorBody, Folder, Guide, GuideHistoryEntry, GuideListItem, GuideSummary, GuideVersion } from '@fnara/contracts';
 import { Client } from 'pg';
 import { loadEnv } from '../env.js';
 import { onlyLocal, signUp as signUpWith } from '../testing/local-stack.js';
@@ -257,6 +257,34 @@ describe('the draft', () => {
   });
 });
 
+describe('the list', () => {
+  const row = async ({ id }: Guide) => (await ok<GuideListItem[]>('GET', '/guides')).find((guide) => guide.id === id);
+  const saw = async (guide: Guide, state: 'started' | 'completed' | 'dismissed') => {
+    const person = await admin.query<{ id: string }>('insert into end_users (project_id, anonymous_id) values ($1, gen_random_uuid()::text) returning id', [project]);
+    await admin.query('insert into flow_progress (project_id, end_user_id, flow_id, state) values ($1, $2, $3, $4)', [project, person.rows[0]!.id, guide.id, state]);
+  };
+
+  it('counts the people who saw and completed each guide', async () => {
+    const [seen, unseen] = [await create('tour'), await create('tour')];
+    for (const state of ['started', 'completed', 'dismissed', 'completed'] as const) await saw(seen, state);
+    expect(await row(seen)).toMatchObject({ seen: 4, completed: 2 });
+    expect(await row(unseen)).toMatchObject({ seen: 0, completed: 0 });
+  });
+
+  it('tells when a live guide points at an element that is easy to lose, and when it starts', async () => {
+    const guide = await create('tour');
+    const draft = structuredClone(guide.draft);
+    draft.targeting.startsAt = '2027-03-01T09:00:00Z';
+    draft.content.steps[0]!.element = { selectors: [{ kind: 'css', value: 'main > div' }], grade: 'fragile' };
+    const saved = await ok<Tour>('PUT', `/guides/${guide.id}/draft`, { revision: 1, draft });
+    expect(await row(guide)).toMatchObject({ hardToFind: false, startsAt: null });
+    await publish(saved);
+    expect(await row(guide)).toMatchObject({ hardToFind: true, startsAt: '2027-03-01T09:00:00Z' });
+    await ok('POST', `/guides/${guide.id}/pause`);
+    expect(await row(guide)).toMatchObject({ hardToFind: false });
+  });
+});
+
 describe('versions', () => {
   it('list who published them, and are copied into the draft', async () => {
     const first = await create('tour');
@@ -277,6 +305,14 @@ describe('versions', () => {
     expect(restored).toMatchObject({ draft: first.draft, revision: 3, savedBy: 'Kim', hasUnpublishedChanges: true });
     expect(await live(first)).toEqual(before);
     expect(await ok('GET', `/guides/${first.id}/versions`)).toEqual(versions);
+  });
+
+  it('say what each one changed', async () => {
+    const first = await create('tour');
+    await publish(first);
+    await publish(await save(first, 'Second'));
+    const versions = await ok<GuideHistoryEntry[]>('GET', `/guides/${first.id}/versions`);
+    expect(versions.map(({ changes }) => changes)).toEqual([['Changed step "Second": content'], ['Published for the first time']]);
   });
 
   it('say that a new guide goes live for the first time', async () => {

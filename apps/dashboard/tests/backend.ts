@@ -4,6 +4,43 @@ export const user = { id: '00000000-0000-0000-0000-0000000000d1', aud: 'authenti
 export const tidemark = { id: '00000000-0000-0000-0000-000000000001', name: 'Tidemark', role: 'owner', website: 'https://app.tidemark.example', guides: 8 };
 export const staging = { id: '00000000-0000-0000-0000-000000000002', name: 'Tidemark staging', role: 'editor', website: 'https://staging.tidemark.example', guides: 1 };
 
+const HOUR = 3_600_000;
+const targeting = { pages: [], people: { match: 'all', rules: [] }, trigger: { type: 'page_load' }, repeat: 'once', delaySeconds: 0, priority: 50 };
+
+export const folder = { id: '00000000-0000-0000-0000-0000000000f1', name: 'First week' };
+
+export function guide(number: number, name: string, type: string, more: Record<string, unknown> = {}) {
+  return {
+    id: `00000000-0000-0000-0000-0000000000a${number}`,
+    name,
+    type,
+    stage: 'published',
+    folderId: null as string | null,
+    hasUnpublishedChanges: false,
+    createdAt: new Date(Date.now() - 100 * HOUR).toISOString(),
+    savedAt: new Date(Date.now() - 2 * HOUR).toISOString(),
+    savedBy: 'Lina Haddad',
+    startsAt: null as string | null,
+    seen: 0,
+    completed: 0,
+    hardToFind: false,
+    draft: { targeting, content: { questions: [], thankYou: 'Thanks' } } as Record<string, unknown>,
+    revision: 1,
+    ...more,
+  };
+}
+
+/** One of each kind of row. */
+export const guides = () => [
+  guide(1, 'Welcome to Tidemark', 'tour', { folderId: folder.id, hasUnpublishedChanges: true, seen: 1284, completed: 796, hardToFind: true }),
+  guide(2, 'Get started', 'checklist', { folderId: folder.id, seen: 942, completed: 405 }),
+  guide(3, 'Quarterly NPS', 'survey', { stage: 'paused', seen: 2210, completed: 1016 }),
+  guide(4, 'Help center', 'resource_center', { seen: 3105 }),
+  guide(5, 'Summer season pricing', 'announcement', { startsAt: '2099-06-01T00:00:00Z' }),
+  guide(6, 'Calendar tips', 'hotspot', { stage: 'draft' }),
+  guide(7, 'Last winter', 'announcement', { stage: 'archived' }),
+];
+
 const inAnHour = () => Math.floor(Date.now() / 1000) + 3600;
 const session = () => ({ access_token: 'a.e30.c', token_type: 'bearer', expires_in: 3600, expires_at: inAnHour(), refresh_token: 'r', user });
 
@@ -15,7 +52,11 @@ export class Backend {
   signedOut = false;
   /** The API cannot be reached. */
   down = false;
+  /** A save or rename is applied, and its answer never comes. */
+  silent = false;
   found: Record<string, unknown[]> = {};
+  guides: ReturnType<typeof guide>[] = [];
+  folders = [folder];
   /** `GET /v1/projects`, for example. */
   readonly calls: string[] = [];
 
@@ -56,12 +97,74 @@ export class Backend {
     }
     if (pathname === '/v1/projects') return route.fulfill({ json: this.workspaces });
     if (!this.workspaces.some(({ id }) => pathname.includes(id))) return fail(404, 'not_found');
-    if (pathname.endsWith('/changes')) return route.fulfill({ json: { count: this.waiting } });
+    if (pathname.endsWith('/changes') && !pathname.includes('/guides/')) return route.fulfill({ json: { count: this.waiting } });
     if (pathname.endsWith('/search')) {
       this.calls.push(`search ${searchParams.get('text')}`);
       return route.fulfill({ json: { guides: [], articles: [], people: [], ...this.found } });
     }
+    const [, part, id, action] = /\/(guides|folders|publish)(?:\/([^/]+))?(?:\/(.+))?$/.exec(pathname) ?? [];
+    const method = request.method();
+    const body = request.postData() ? request.postDataJSON() : undefined;
+    if (part === 'publish') {
+      const published = this.guides.filter((entry) => body.itemIds.includes(entry.id));
+      if (id !== 'check') published.forEach((entry) => Object.assign(entry, { stage: 'published', hasUnpublishedChanges: false }));
+      return route.fulfill({ json: { items: [], release: null } });
+    }
+    if (part === 'folders') {
+      if (method === 'POST') {
+        this.folders.push({ id: '00000000-0000-0000-0000-0000000000f2', name: body.name });
+        return route.fulfill({ status: 201, json: this.folders.at(-1) });
+      }
+      if (method === 'PATCH') {
+        this.folders = this.folders.map((entry) => (entry.id === id ? { ...entry, name: body.name } : entry));
+        return route.fulfill({ json: this.folders.find((entry) => entry.id === id) });
+      }
+      if (method === 'DELETE') {
+        this.folders = this.folders.filter((entry) => entry.id !== id);
+        return route.fulfill({ status: 204 });
+      }
+      return route.fulfill({ json: this.folders });
+    }
+    if (part === 'guides') return this.guide(route, method, id, action, body);
     return fail(404, 'not_found');
+  }
+
+  private async guide(route: Route, method: string, id: string | undefined, action: string | undefined, body: Record<string, unknown>): Promise<void> {
+    if (!id && method === 'GET') return route.fulfill({ json: this.guides });
+    if (!id) {
+      const created = guide(9, body['name'] as string, body['type'] as string, { stage: 'draft', folderId: body['folderId'] });
+      this.guides.push(created);
+      return route.fulfill({ status: 201, json: created });
+    }
+    const found = this.guides.find((entry) => entry.id === id);
+    const fail = (status: number, code: string, message: string) => route.fulfill({ status, json: { code, message, fields: [], requestId: 'r' } });
+    if (!found) return fail(404, 'not_found', 'This guide does not exist.');
+    if (action === 'versions') {
+      return route.fulfill({
+        json: [
+          { number: 2, isLive: true, publishedAt: found.savedAt, publishedBy: 'Sam', changes: ['Changed the guide: thank-you message'] },
+          { number: 1, isLive: false, publishedAt: found.createdAt, publishedBy: 'Kim', changes: ['Published for the first time'] },
+        ],
+      });
+    }
+    if (action === 'changes') return route.fulfill({ json: { changes: ['Changed the guide: thank-you message'] } });
+    if (action === 'draft' || action === 'versions/1/restore') {
+      if (body['revision'] !== found.revision) return fail(409, 'conflict', 'Kim saved this guide after you opened it. Reload to get the latest version.');
+      found.draft = (body['draft'] as Record<string, unknown>) ?? { ...found.draft, content: { questions: [], thankYou: 'The first one' } };
+      found.revision++;
+      found.hasUnpublishedChanges = found.stage !== 'draft';
+    }
+    if (action === 'pause') found.stage = 'paused';
+    if (action === 'resume') found.stage = 'published';
+    if (action === 'archive') found.stage = 'archived';
+    if (action === 'unarchive') found.stage = 'paused';
+    if (method === 'PATCH') Object.assign(found, body);
+    if (method === 'DELETE') {
+      this.guides = this.guides.filter((entry) => entry !== found);
+      return route.fulfill({ status: 204 });
+    }
+    if (this.silent && (method === 'PATCH' || action === 'draft')) return;
+    return route.fulfill({ json: found });
   }
 }
 

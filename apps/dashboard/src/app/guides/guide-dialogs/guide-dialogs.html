@@ -1,0 +1,38 @@
+@if (open(); as open) {
+  @if (open.kind === 'publish') {
+    <app-publish-guide [guide]="open.guide" (published)="actions.host.changed()" (closed)="actions.dialog.set(null)" />
+  } @else {
+    <app-dialog [heading]="open.kind === 'rename' ? 'Rename guide' : 'Move to folder'" (closed)="actions.dialog.set(null)">
+      <form (submit)="save($event)">
+        <div class="grid gap-4 px-5 pt-4 pb-5">
+          @if (open.kind === 'rename') {
+            <div class="field">
+              <label for="rename">Name</label>
+              <input pInputText id="rename" autofocus autocomplete="off" maxlength="200" aria-describedby="rename-hint" [value]="name()" (input)="name.set($any($event.target).value)" />
+              <p class="hint" id="rename-hint">Only your team sees this.</p>
+            </div>
+          } @else if (folders.hasValue()) {
+            <div class="field">
+              <label for="move">Folder</label>
+              <select class="select" id="move" autofocus (change)="folder.set($any($event.target).value)">
+                <option value="" [selected]="!folder()">No folder</option>
+                @for (entry of folders.value(); track entry.id) {
+                  <option [value]="entry.id" [selected]="folder() === entry.id">{{ entry.name }}</option>
+                }
+              </select>
+            </div>
+          } @else {
+            <app-load-state [of]="folders" />
+          }
+          @if (failure()) {
+            <p class="field-error" role="alert">{{ failure() }}</p>
+          }
+        </div>
+        <footer class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">
+          <p-button type="button" severity="secondary" label="Cancel" (onClick)="close()" />
+          <p-button type="submit" [label]="open.kind === 'rename' ? 'Rename' : 'Move'" [loading]="busy()" [disabled]="!ready()" />
+        </footer>
+      </form>
+    </app-dialog>
+  }
+}

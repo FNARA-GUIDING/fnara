@@ -1,0 +1,89 @@
+@if (gone()) {
+  <div class="p-4 min-[861px]:p-8">
+    <app-empty-state icon="guides" heading="This guide is gone" text="It may have been deleted by a teammate.">
+      <a pButton severity="secondary" [routerLink]="current.url('guides')">All guides</a>
+    </app-empty-state>
+  </div>
+} @else if (guide(); as guide) {
+  <div class="border-b border-line bg-surface">
+    <div class="flex flex-wrap items-center gap-3 px-3 pt-3 pb-2 min-[861px]:px-6">
+      <a pButton severity="secondary" [text]="true" aria-label="All guides" [routerLink]="current.url('guides')" [queryParams]="back">
+        <app-icon name="arrowLeft" />
+      </a>
+      <app-icon-tile class="max-[600px]:!hidden" [name]="types[guide.type].icon" />
+      <div class="min-w-0 flex-[1_1_200px]">
+        <h1 class="sr-only">{{ editor.name() }}</h1>
+        <input
+          #name
+          class="w-full max-w-[460px] min-w-0 rounded-md border border-transparent bg-transparent px-1.5 py-px font-display text-title-2 font-bold hover:border-line-strong focus-visible:outline-offset-0"
+          aria-label="Guide name"
+          maxlength="200"
+          autocomplete="off"
+          [value]="editor.name()"
+          (input)="editor.rename(name.value)"
+          (blur)="editor.endRename()"
+          (keydown.enter)="name.blur()"
+        />
+        <div class="flex flex-wrap items-center gap-1.5 ps-[7px]">
+          <app-status-badge [status]="status()" [changed]="guide.stage === 'published' && changed()" />
+          <span class="text-small" [class]="editor.state() === 'unsaved' ? 'font-medium text-danger-ink' : 'text-ink-muted'" role="status">{{ savedText() }}</span>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 max-[600px]:w-full max-[600px]:justify-end">
+        @if (site(); as site) {
+          <a pButton severity="secondary" [href]="site" target="_blank" rel="noopener" aria-label="Open on your site">
+            <app-icon name="crosshair" [size]="16" /><span class="max-[600px]:hidden">Open on your site</span>
+          </a>
+        }
+        <button pButton type="button" severity="secondary" [text]="true" aria-haspopup="menu" aria-label="More actions" (click)="more.toggle($event)">
+          <app-icon name="more" [size]="16" />
+        </button>
+        <app-menu #more [groups]="menu()" />
+        @if (guide.stage === 'archived') {
+          <p-button label="Restore" (onClick)="actions.unarchive(guide)" />
+        } @else if (guide.stage === 'published' && !changed()) {
+          <p-button severity="secondary" [disabled]="true"><app-icon name="circleCheck" [size]="16" />Published</p-button>
+        } @else if (guide.stage === 'paused' && !changed()) {
+          <p-button label="Resume" (onClick)="actions.resume(guide)" />
+        } @else {
+          <p-button [label]="guide.stage === 'draft' ? 'Publish' : 'Publish changes'" (onClick)="publish()" />
+        }
+      </div>
+    </div>
+    <nav class="flex gap-6 overflow-x-auto px-3 min-[861px]:px-6" aria-label="Guide sections">
+      @for (tab of tabs; track tab.path) {
+        <a
+          class="border-b-[3px] border-transparent py-2 font-medium whitespace-nowrap text-ink-muted no-underline -outline-offset-2 hover:text-ink aria-[current=page]:border-primary aria-[current=page]:text-ink"
+          [routerLink]="current.url('guides/' + guide.id + (tab.path ? '/' + tab.path : ''))"
+          routerLinkActive
+          [routerLinkActiveOptions]="{ exact: true }"
+          ariaCurrentWhenActive="page"
+          >{{ tab.label }}</a
+        >
+      }
+    </nav>
+  </div>
+
+  <div class="mx-auto grid max-w-[1244px] gap-5 px-4 py-5 min-[861px]:p-8">
+    @if (editor.conflict(); as conflict) {
+      <app-callout tone="warning">
+        <p role="alert">{{ conflict }}</p>
+        <div class="mt-3 flex flex-wrap gap-2">
+          @if (editor.draftChanged()) {
+            <p-button size="small" label="Keep my changes" (onClick)="editor.keepMine()" />
+          }
+          <p-button size="small" severity="secondary" label="Load their version" (onClick)="editor.takeTheirs()" />
+        </div>
+      </app-callout>
+    } @else if (editor.problem()) {
+      <app-callout tone="danger">
+        <p>{{ editor.problem() }} {{ editor.keepFailed() ? 'This browser cannot keep your changes, so keep this page open until they are saved.' : 'Your changes are kept in this browser.' }}</p>
+        <p-button class="mt-3 block" size="small" severity="secondary" label="Save again" (onClick)="editor.flush()" />
+      </app-callout>
+    }
+    <router-outlet class="hidden" />
+  </div>
+  <app-guide-dialogs />
+} @else {
+  <div class="p-4 min-[861px]:p-8"><app-load-state [of]="loading" /></div>
+}
