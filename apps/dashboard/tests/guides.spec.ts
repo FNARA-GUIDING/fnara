@@ -270,13 +270,17 @@ test('going back again while the page asks about leaving stays on the page, and 
   const back = () => page.evaluate(() => history.back());
   await back();
   await expect(question).toBeVisible();
+  // Marks the dialog of the first question. It is made anew for the next one.
+  await question.locator('form').evaluate((form) => (form.dataset['first'] = 'yes'));
   await back();
-  // The first question is answered with no. Depending on which navigation the router ends first, it asks again for the second.
-  await expect(async () => {
-    if (await question.isVisible()) await page.keyboard.press('Escape');
-    await expect(question).toBeHidden({ timeout: 500 });
-    await expect(page).toHaveURL(at(tidemark, `guides/${nps}`), { timeout: 500 });
-  }).toPass();
+  // The first question is answered with no, and the second navigation asks again.
+  await expect(question.locator('form:not([data-first])')).toBeVisible();
+  // It stays: nothing that is left over from the first one answers it.
+  await page.waitForTimeout(300);
+  await expect(question).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(question).toBeHidden();
+  await expect(page).toHaveURL(at(tidemark, `guides/${nps}`));
   await expect(page.getByLabel('Guide name')).toHaveValue('Only on screen');
   await page.getByRole('link', { name: 'All guides' }).press('Enter');
   await expect(question).toBeVisible();

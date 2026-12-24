@@ -78,6 +78,8 @@ export class PersonPage {
   }
 
   protected async reset(guide: PersonGuide): Promise<void> {
+    // Right after going to another person, the buttons of the one before are still there.
+    if (!this.profile.hasValue()) return;
     // Before asking: the page can go to another person while the question is open.
     const id = this.id();
     // Only the browser of a user who is signed in asks the server how far they got, once a visit.
@@ -96,6 +98,7 @@ export class PersonPage {
   }
 
   protected async delete(): Promise<void> {
+    if (!this.profile.hasValue()) return;
     const id = this.id();
     const agreed = await this.confirm.ask({
       title: `Delete ${this.name()}?`,
