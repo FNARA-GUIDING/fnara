@@ -1,0 +1,25 @@
+<app-dialog #dialog [heading]="heading()" (closed)="closed.emit()">
+  <form (submit)="$event.preventDefault(); replace()">
+    <div class="grid gap-4 px-5 pt-4 pb-5">
+      @if (problem(); as problem) {
+        <app-callout tone="danger">{{ problem }}</app-callout>
+      }
+      <div class="field">
+        <label for="keep-old">The old one keeps working for</label>
+        <select #keep class="select" id="keep-old" autofocus aria-describedby="keep-old-text" (change)="days.set(+keep.value)">
+          @for (choice of choices; track choice.days) {
+            <option [value]="choice.days" [selected]="choice.days === days()">{{ choice.label }}</option>
+          }
+        </select>
+      </div>
+      <app-callout tone="warning"><p id="keep-old-text" aria-live="polite">{{ consequence() }}</p></app-callout>
+      @if (kind() === 'public') {
+        <p class="text-ink-muted">Browsers remember under the key what a visitor saw. With the new key, visitors you do not identify can see a guide again.</p>
+      }
+    </div>
+    <footer class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">
+      <p-button type="button" severity="secondary" label="Cancel" (onClick)="dialog.close()" />
+      <p-button type="submit" severity="danger" [label]="kind() === 'public' ? 'Replace key' : 'Replace secret'" [loading]="saving()" />
+    </footer>
+  </form>
+</app-dialog>

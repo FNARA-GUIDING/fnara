@@ -54,6 +54,7 @@ update public.settings set event_months_kept = null;  -- keep everything
 ```
 
 The next night uses the new number. A smaller number deletes events for good. The API has no access to this table.
+Results do not need the events: they come from summaries, which stay. Deleting a person or a project deletes theirs too.
 
 ## Dashboard
 

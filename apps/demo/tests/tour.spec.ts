@@ -308,13 +308,16 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
           await start(page);
           for (const [name, target] of [['high', page.getByTestId('new-project')], ['low', page.locator('#low')]] as const) {
             await expect(card(page, name)).toBeVisible();
-            const box = await expectInside(page);
-            const bright = await boxOf(page, spot(page));
-            const element = (await target.boundingBox())!;
-            expect(bright.x).toBeCloseTo(element.x - 6, 0);
-            expect(bright.y).toBeCloseTo(element.y - 6, 0);
-            expect(overlaps(box, element)).toBe(false);
-            await expect(target).toBeInViewport();
+            // Again until the page has stopped scrolling: it is slow to draw here, and can stand still halfway.
+            await expect(async () => {
+              await expect(target).toBeInViewport({ ratio: 1, timeout: 100 });
+              const box = await expectInside(page);
+              const bright = await boxOf(page, spot(page));
+              const element = (await target.boundingBox())!;
+              expect(bright.x).toBeCloseTo(element.x - 6, 0);
+              expect(bright.y).toBeCloseTo(element.y - 6, 0);
+              expect(overlaps(box, element)).toBe(false);
+            }).toPass({ timeout: 5000 });
             await next(page);
           }
           for (const name of ['center', 'dark']) {

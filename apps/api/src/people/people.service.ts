@@ -15,8 +15,8 @@ import { Database } from '../database.js';
 import { EventWriter } from '../events/event-writer.js';
 import { lockSubjects } from '../events/people.js';
 import { ApiError } from '../http/api-error.js';
+import { CSV_START, csvLine } from '../http/csv.js';
 import { keepProject } from '../releases/release-requests.js';
-import { CSV_START, csvLine } from './csv.js';
 import { matchPeople, TABS } from './people-filter.js';
 
 const PAGE_SIZE = 50;
