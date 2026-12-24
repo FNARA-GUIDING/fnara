@@ -1,0 +1,14 @@
+<app-icon-tile [name]="icon()" [tone]="tone()" />
+<div class="min-w-0 flex-[1_1_220px]">
+  <p class="font-display text-title-3 font-semibold">
+    @if (link(); as link) {
+      <a class="text-ink no-underline hover:text-primary hover:underline" [routerLink]="link">{{ heading() }}</a>
+    } @else {
+      {{ heading() }}
+    }
+  </p>
+  @if (text()) {
+    <p class="text-ink-muted">{{ text() }}</p>
+  }
+</div>
+<ng-content />

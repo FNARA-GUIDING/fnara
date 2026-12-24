@@ -1,0 +1,70 @@
+<main class="mx-auto max-w-[1180px] px-4 py-5 min-[861px]:p-8">
+  <app-page-header heading="Overview" text="Every shared part of the dashboard, with made-up content.">
+    <p-button severity="warn"><app-icon name="flag" [size]="16" />Review 2 changes</p-button>
+    <p-button><app-icon name="plus" [size]="16" />New guide</p-button>
+  </app-page-header>
+
+  <div class="grid gap-6">
+    <app-panel heading="3 things need a look" large flush>
+      <ul>
+        <li appListRow icon="crosshair" tone="danger" heading="Find your best route: “Seats sold” is hard to find" text="64 people lost the tour here in 30 days. Found only by its position on the page. Any layout change breaks it.">
+          <p-button size="small" severity="secondary" label="Pick it again" />
+        </li>
+        <li appListRow icon="crosshair" tone="danger" heading="Find your best route: “Export” is hard to find" text="Found only by its position in the list.">
+          <p-button size="small" severity="secondary" label="Pick it again" />
+        </li>
+        <li appListRow icon="languages" heading="1 article has an outdated translation" text="The English text changed after it was translated.">
+          <p-button size="small" severity="secondary" label="Review" />
+        </li>
+      </ul>
+    </app-panel>
+
+    <app-stats [items]="stats" />
+
+    <app-panel heading="Guides" flush>
+      <span panelEnd class="text-small text-ink-muted">5 guides</span>
+      <ul>
+        @for (guide of guides; track guide.heading) {
+          <li appListRow link="/samples" [icon]="guide.icon" [heading]="guide.heading" [text]="guide.text">
+            <app-status-badge [status]="guide.status" [changed]="guide.changed ?? false" />
+          </li>
+        }
+      </ul>
+    </app-panel>
+
+    <div class="grid items-start gap-6 min-[1001px]:grid-cols-[minmax(0,1fr)_372px]">
+      <div class="grid gap-3">
+        <app-callout>Text without a translation is shown in English.</app-callout>
+        <app-callout tone="success">Your site sent its first visit.</app-callout>
+        <app-callout tone="warning">6 steps. Shorter tours are finished more often. <a href="/samples">Open</a></app-callout>
+        <app-callout tone="danger">“Create a trip” has no element to point at. <a href="/samples">Fix it</a></app-callout>
+        <app-callout tone="waiting">2 changes wait to be published.</app-callout>
+        <app-panel flush>
+          <app-empty-state icon="guides" heading="No guides yet" text="A tour of two to four steps is a good start.">
+            <p-button label="New guide" />
+          </app-empty-state>
+        </app-panel>
+        <p dir="rtl" lang="ar">مرحبا بكم في فنارة. اختر عنصرا من موقعك.</p>
+      </div>
+      <app-panel heading="Message">
+        <div class="grid gap-5">
+          <app-block-editor message="sample" [(blocks)]="blocks" [tour]="true" [guides]="[{ id: 'reports', name: 'Find your best route' }]" [choosePicture]="choosePicture" />
+          <app-element-field [target]="target()" (pick)="target.set(newTrip)" />
+          <app-element-field label="Wait for" [target]="fragile" />
+        </div>
+      </app-panel>
+    </div>
+
+    <app-panel heading="Buttons">
+      <div class="flex flex-wrap gap-2">
+        <p-button label="Primary" />
+        <p-button label="Secondary" severity="secondary" />
+        <p-button label="Quiet" severity="secondary" [text]="true" />
+        <p-button label="Disabled" [disabled]="true" />
+        <p-button label="Loading" [loading]="true" />
+        <p-button label="Archive guide" severity="secondary" (onClick)="archive()" />
+        <p-button label="Delete workspace" severity="danger" (onClick)="deleteWorkspace()" />
+      </div>
+    </app-panel>
+  </div>
+</main>

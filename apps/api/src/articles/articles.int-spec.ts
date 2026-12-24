@@ -1,7 +1,11 @@
-import type { ApiErrorBody, Article, ArticleBlock, ArticleFile, ArticleSearchFile, ArticleSummary, Collection, DeletedCollection, GuideChanges, GuideVersion, PublishResult } from '@fnara/contracts';
+import type { ApiErrorBody, Article, ArticleBlock, ArticleFile, ArticleSearchFile, ArticleSummary, Collection, DeletedCollection, GuideChanges, GuideVersion, PublishResult, Update } from '@fnara/contracts';
 import { articleFileSchema, articleSearchFileSchema } from '@fnara/contracts/schemas';
+import { DatabaseError } from 'pg';
+import { Database } from '../database.js';
 import { loadEnv } from '../env.js';
 import { Storage } from '../storage.js';
+import { blockedBy, processId } from '../testing/local-stack.js';
+import { captureLogs } from '../testing/test-app.js';
 import { read, startWorkspace } from '../testing/workspace.js';
 
 // Against the local stack (`pnpm dev:db`). Everything made here is deleted at the end.
@@ -310,5 +314,53 @@ describe('was this helpful', () => {
     await w.publish(id);
     await w.newProject();
     expect((await say(id, 'ann', true)).status).toBe(404);
+  });
+});
+
+describe('deleting while people use it', () => {
+  afterEach(() => w.admin.query('rollback'));
+
+  it('answers both when someone signs in during the delete of a collection, without a deadlock', async () => {
+    const { id: top } = await collection('Top');
+    const [low, high] = [crypto.randomUUID(), crypto.randomUUID()].sort() as [string, string];
+    // Stored in the opposite order of their ids.
+    for (const id of [high, low]) {
+      await w.admin.query(`insert into content_items (id, project_id, kind, name, draft) values ($1, $2, 'article', 'Article', '{"title":"Article","summary":"","blocks":[]}')`, [id, w.project()]);
+      await w.admin.query('insert into articles (id, project_id, collection_id) values ($1, $2, $3)', [id, w.project(), top]);
+    }
+    await w.admin.query(`insert into end_users (project_id, anonymous_id) values ($1, 'phone')`, [w.project()]);
+    await w.admin.query(
+      `insert into article_feedback (project_id, article_id, end_user_id, helpful)
+       select a.project_id, a.id, u.id, true from articles a join end_users u using (project_id) where a.project_id = $1 and u.anonymous_id = 'phone'`,
+      [w.project()],
+    );
+    const logs = captureLogs();
+    try {
+      // The delete stops at the lower id. In any other order it would hold the higher one by then.
+      await w.admin.query('begin');
+      await w.admin.query('select 1 from articles where id = $1 for key share', [low]);
+      const deleted = w.send('DELETE', `/collections/${top}?articles=delete`);
+      const deletePid = await blockedBy(w.admin, await processId(w.admin));
+      const signedIn = w.sdk('identify', { person: { type: 'known', id: 'ann' }, anonymousId: 'phone' });
+      await Promise.race([signedIn, blockedBy(w.admin, deletePid)]);
+      await w.admin.query('commit');
+      expect((await signedIn).status).toBe(200);
+      expect(await deleted).toMatchObject({ status: 200, body: { deletedArticles: 2 } });
+      expect(logs.text()).not.toMatch(/deadlock|40P01/);
+    } finally {
+      logs.stop();
+    }
+    expect(await titles()).toEqual([]);
+  });
+
+  it.each(['article', 'update', 'collection'])('tries again when a lock stopped the delete of: %s', async (kind) => {
+    const { id: top } = await collection('Top');
+    const article = await create('Article', top);
+    const update = await w.ok<Update>('POST', '/updates', { title: 'News' });
+    const path = { article: `/articles/${article.id}`, update: `/updates/${update.id}`, collection: `/collections/${top}?articles=delete` }[kind]!;
+    const transaction = vi.spyOn(w.app.get(Database), 'transaction').mockRejectedValueOnce(Object.assign(new DatabaseError('deadlock detected', 0, 'error'), { code: '40P01' }));
+    await w.ok('DELETE', path);
+    expect(transaction).toHaveBeenCalledTimes(2);
+    expect((await w.send('DELETE', path)).status).toBe(404);
   });
 });

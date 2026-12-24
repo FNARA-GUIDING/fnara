@@ -86,7 +86,7 @@ export class CollectionsController {
     @CollectionId() id: string,
     @Query({ schema: deleteCollectionSchema }) { articles }: DeleteCollection,
   ): Promise<DeletedCollection> {
-    return this.db.transaction(async (tx) => {
+    return this.db.transactionWithRetry(async (tx) => {
       await lockProject(tx, projectId);
       const { title, parentId, articles: count } = await one(tx, projectId, id);
       const parent = parentId === null ? null : await one(tx, projectId, parentId);
@@ -98,6 +98,8 @@ export class CollectionsController {
       // First, while the articles that people see are still there. The release is built after all of this.
       await articlesChanged(tx, projectId, me.id);
       if (articles === 'delete') {
+        // In the order of `identify` and `saveEvents`, which hold several articles too.
+        await tx.query('select id from articles where project_id = $1 and collection_id = $2 order by id for update', [projectId, id]);
         await tx.query('delete from content_items i using articles a where i.project_id = $1 and a.project_id = $1 and a.id = i.id and a.collection_id = $2', [projectId, id]);
       } else {
         // After those that are there, in the same order.

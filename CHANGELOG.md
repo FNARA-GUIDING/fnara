@@ -23,6 +23,7 @@ The Release workflow folds Unreleased into a dated version entry.
 - Demo site: a small website to try the SDK on, with an Arabic page and a page with a strict content security policy. `pnpm dev` starts it on http://localhost:4300, and `pnpm test:browser` tests the built SDK on it.
 
 ### Changed
+- Dashboard: new violet look with its own fonts. Sign up asks for a name, and for the password once.
 - Database: `flows` and `flow_versions` are now content items with versions, and `events` replaces `telemetry_events`. The service-role key no longer opens the tables.
 
 ### Fixed

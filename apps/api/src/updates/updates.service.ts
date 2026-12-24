@@ -84,7 +84,7 @@ export class UpdatesService {
   }
 
   delete(projectId: string, accountId: string, id: string): Promise<void> {
-    return this.db.transaction(async (tx) => {
+    return this.db.transactionWithRetry(async (tx) => {
       await lockProject(tx, projectId);
       const stage = await lockItem(tx, projectId, 'update', id);
       await tx.query('delete from content_items where project_id = $1 and id = $2', [projectId, id]);

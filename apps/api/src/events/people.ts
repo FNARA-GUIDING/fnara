@@ -16,7 +16,7 @@ export class People {
   async identify(projectId: string, externalId: string, anonymousId: string | undefined, given: Traits = {}): Promise<FlowProgress[]> {
     // Names are not cleaned while the body is read.
     const traits = Object.fromEntries(Object.entries(given).map(([name, value]) => [cleanText(name), value]));
-    const progress = await this.db.transaction(async (tx) => {
+    const progress = await this.db.transactionWithRetry(async (tx) => {
       await keepProject(tx, projectId);
       // Anonymous first, like `saveEvents`. Made when it does not exist yet, so that its late events find the known person.
       const anonymous = anonymousId === undefined ? undefined : await this.lock(tx, 'anonymous_id', projectId, anonymousId);
@@ -52,6 +52,7 @@ export function merged(current: Traits, given: Traits): Traits {
 
 /** The anonymous row stays and points at the known person, so that events which arrive later are theirs too. */
 async function merge(tx: Queryable, from: string, to: string): Promise<void> {
+  await lockSubjects(tx, from);
   await tx.query(
     `update end_users p set first_seen_at = least(p.first_seen_at, a.first_seen_at) from end_users a where p.id = $2 and a.id = $1`,
     [from, to],
@@ -67,5 +68,21 @@ async function merge(tx: Queryable, from: string, to: string): Promise<void> {
       [from, to],
     );
     await tx.query(`update ${table} set end_user_id = $2 where end_user_id = $1`, [from, to]);
+  }
+}
+
+/**
+ * What the person's rows are about, locked before those rows change, in the order of `saveEvents`: flows, then the rest.
+ * Deleting a guide, article or update locks it first and its rows after that, so the other way round would be a deadlock.
+ */
+async function lockSubjects(tx: Queryable, person: string): Promise<void> {
+  for (const [table, column, rows] of [
+    ['flows', 'flow_id', ['events', 'flow_progress', 'survey_responses']],
+    ['articles', 'article_id', ['events', 'article_feedback']],
+    ['product_updates', 'update_id', ['update_reactions']],
+  ] as const) {
+    // With the project, because the indexes start with it.
+    const ids = rows.map((name) => `select r.${column} from ${name} r join end_users p on p.project_id = r.project_id and p.id = r.end_user_id where p.id = $1`);
+    await tx.query(`select id from ${table} where id in (${ids.join(' union ')}) order by id for key share`, [person]);
   }
 }

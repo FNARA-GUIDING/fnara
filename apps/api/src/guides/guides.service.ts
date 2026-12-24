@@ -116,7 +116,7 @@ export class GuidesService {
   }
 
   delete(projectId: string, accountId: string, id: string): Promise<void> {
-    return this.db.transaction(async (tx) => {
+    return this.db.transactionWithRetry(async (tx) => {
       await lockProject(tx, projectId);
       const { stage } = await lock(tx, projectId, id);
       // Buttons, checklist items and the resource center all name the other guide in `flowId`.

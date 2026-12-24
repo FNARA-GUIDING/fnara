@@ -1,0 +1,23 @@
+<main class="flex min-h-dvh flex-col justify-between gap-8 bg-surface px-[clamp(20px,6vw,88px)] py-8">
+  <p class="flex items-center gap-2 font-display text-title-3 font-semibold"><app-logo />Fnara</p>
+  <div class="grid w-full max-w-[380px] gap-4">
+    <div>
+      <h1 class="font-display text-title-1 font-bold">{{ heading() }}</h1>
+      <p class="text-ink-muted">{{ text() }}</p>
+    </div>
+    <ng-content />
+  </div>
+  <!-- As high as the logo, so the form stays in the middle. -->
+  <div class="h-[18px]"></div>
+</main>
+<div class="hidden place-items-center overflow-hidden bg-primary text-on-primary min-[821px]:grid" aria-hidden="true">
+  <ol class="font-display text-[clamp(24px,3vw,40px)] leading-none font-extrabold">
+    @for (stop of stops; track stop) {
+      <li class="group relative flex h-26 items-center gap-6">
+        <span class="relative z-1 grid size-13 place-items-center rounded-full border-6 border-on-primary bg-beacon pt-0.5 text-[22px] font-semibold text-on-beacon">{{ $index + 1 }}</span>
+        {{ stop }}
+        <span class="absolute start-[22px] top-[68px] h-[72px] w-2 bg-on-primary group-last:hidden"></span>
+      </li>
+    }
+  </ol>
+</div>

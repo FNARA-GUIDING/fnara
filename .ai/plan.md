@@ -174,6 +174,16 @@ Publishing (`apps/api/src/releases`, for users of the API: `docs/publishing.md`)
 
 `pnpm test` runs without Docker. `*.int-spec.ts` runs against the local stack with `pnpm test:api`, one file after another, because a release worker takes the builds of every project.
 
+## Dashboard
+
+- **Colors** live only in `apps/dashboard/src/theme/tokens.css`. Tailwind (`theme/tailwind.css`, without its default palette) and PrimeNG
+  (`app/theme.ts`) read them. `scripts/check-colors.mjs`, part of `pnpm lint`, refuses a color value anywhere else.
+- **Yellow** (`beacon`, the tone `waiting`, `severity="warn"` on a button) only marks changes that wait to be published.
+- **Shared parts** are in `apps/dashboard/src/app/ui`: use them before a PrimeNG component of the same kind. In development, `/samples` shows them all.
+  Ask before something that cannot be undone with `Confirm.ask()`. For the rest, do it and offer Undo with `Toasts.show(text, undo)`.
+- **Browser tests** (`apps/dashboard/tests`) check the pages at 390 and 1280 px, by keyboard, and with axe for contrast. `pnpm test:browser` runs them,
+  on port 4200 or `DASHBOARD_PORT`. They need Chromium once: `pnpm --filter @fnara/dashboard exec playwright install chromium`.
+
 ## Local Supabase
 
 Primary path: `docker compose -f docker/docker-compose.dev.yml up -d`.
@@ -215,7 +225,7 @@ instance that the operator supplies. It contains no dev keys.
 - No Vercel. A self-hosted remote cache server can be added later through `TURBO_API`,
   `TURBO_TOKEN` and `TURBO_TEAM`, with no code change.
 - `ci.yml`: boundary check, then lint, typecheck, test and build for affected packages,
-  then size check. A second job runs the browser tests of `apps/demo`.
+  then size check. A second job runs `pnpm test:browser`: the dashboard and the built SDK on `apps/demo`.
 - `database.yml`: starts the local stack and runs `pnpm test:db` and `pnpm test:api` when the database, the API, the contracts or the scripts change.
 - `release.yml`: manual. Picks patch/minor/major, folds `CHANGELOG.md` (`scripts/release.mjs`), runs `pnpm verify`, publishes the dashboard to Netlify, then commits, tags and creates a GitHub Release.
 - `deploy-dashboard.yml`: PR previews on Netlify. Merging to `main` does not publish.
