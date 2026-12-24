@@ -4,7 +4,7 @@
   role="alertdialog"
   aria-labelledby="confirm-title"
   aria-describedby="confirm-text"
-  (close)="confirm.answer(false)"
+  (close)="closed()"
   (mousedown)="closeOnBackdrop($event)"
 >
   @if (confirm.question(); as question) {

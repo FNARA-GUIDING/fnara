@@ -1,6 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { NavigationStart, Router } from '@angular/router';
+import { NavigationEnd, NavigationStart, Router } from '@angular/router';
 import { filter } from 'rxjs';
 
 export interface ConfirmQuestion {
@@ -25,10 +25,12 @@ export class Confirm {
 
   constructor() {
     // A question is about the page it was asked on, so leaving that page answers it with no.
-    // At the start of a navigation, not at its end: a `canDeactivate` guard asks in between, and that question stays.
+    // At the start of a navigation: a `canDeactivate` guard asks after that, and its question stays.
+    // And at its end, for what was asked while the old page was still there. A guard's question cannot be open by then,
+    // because the navigation waits for the answer. A navigation that is cancelled or fails leaves the page, and the question.
     inject(Router)
       .events.pipe(
-        filter((event) => event instanceof NavigationStart),
+        filter((event) => event instanceof NavigationStart || event instanceof NavigationEnd),
         takeUntilDestroyed(),
       )
       .subscribe(() => this.answer(false));
