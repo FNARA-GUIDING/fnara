@@ -1,0 +1,45 @@
+<form novalidate (submit)="$event.preventDefault(); submit(name.value, website.value)">
+  <div class="grid gap-4 p-5">
+    @if (problem(); as problem) {
+      <app-callout tone="danger">{{ problem }}</app-callout>
+    }
+    <div class="field">
+      <label for="workspace-name">Name</label>
+      <input
+        #name
+        pInputText
+        id="workspace-name"
+        maxlength="100"
+        placeholder="Acme dashboard"
+        autocomplete="off"
+        autofocus
+        aria-describedby="workspace-name-hint"
+        [attr.aria-invalid]="wrong().name ? true : null"
+      />
+      <p [class]="wrong().name ? 'field-error' : 'hint'" id="workspace-name-hint">{{ wrong().name ?? 'What your team calls this site or app.' }}</p>
+    </div>
+    <div class="field">
+      <label for="workspace-website">Web address</label>
+      <input
+        #website
+        pInputText
+        id="workspace-website"
+        type="url"
+        maxlength="2000"
+        placeholder="app.acme.com"
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        aria-describedby="workspace-website-hint"
+        [attr.aria-invalid]="wrong().website ? true : null"
+      />
+      <p [class]="wrong().website ? 'field-error' : 'hint'" id="workspace-website-hint">
+        {{ wrong().website ?? 'Guides appear on this address only, until you allow more in settings.' }}
+      </p>
+    </div>
+  </div>
+  <footer class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">
+    <ng-content />
+    <p-button type="submit" label="Create workspace" [loading]="saving()" />
+  </footer>
+</form>

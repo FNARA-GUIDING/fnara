@@ -1,7 +1,7 @@
 # Manual release: bump the version, fold CHANGELOG.md, verify, publish the dashboard to Netlify,
 # then commit, tag and create a GitHub Release. Run it from the Actions tab on main.
 # Needs secrets NETLIFY_AUTH_TOKEN and NETLIFY_SITE_ID, plus in the `production` GitHub environment:
-#   variables SUPABASE_URL and SUPABASE_ANON_KEY (compiled into the dashboard),
+#   variables SUPABASE_URL, SUPABASE_ANON_KEY and API_URL (compiled into the dashboard),
 #   secrets SUPABASE_ACCESS_TOKEN, SUPABASE_DB_PASSWORD and SUPABASE_PROJECT_ID (database migrations).
 # Order: verify, apply production migrations, publish the dashboard, then commit and tag.
 name: Release
@@ -34,6 +34,7 @@ jobs:
     env:
       SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+      API_URL: ${{ vars.API_URL }}
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}

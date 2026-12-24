@@ -1,0 +1,15 @@
+<dialog
+  appModal
+  class="m-auto w-[min(520px,calc(100vw-32px))] rounded-lg bg-surface p-0 text-ink shadow-overlay backdrop:bg-scrim"
+  aria-labelledby="dialog-title"
+  (closed)="closed.emit()"
+>
+  <header class="flex items-start justify-between gap-3 px-5 pt-5">
+    <h2 class="font-display text-title-2 font-semibold" id="dialog-title">{{ heading() }}</h2>
+    <!-- Not p-button: it always has an `autofocus` attribute, so it would get the focus. -->
+    <button pButton type="button" size="small" severity="secondary" [text]="true" aria-label="Close" (click)="close()">
+      <app-icon name="close" [size]="16" />
+    </button>
+  </header>
+  <ng-content />
+</dialog>

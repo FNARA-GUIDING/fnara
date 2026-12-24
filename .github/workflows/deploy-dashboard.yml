@@ -1,7 +1,7 @@
 # Builds the dashboard in Actions and uploads the result to Netlify with the CLI.
 # Pull requests get a preview URL. Production is published by the manual Release workflow.
 # Needs repository secrets NETLIFY_AUTH_TOKEN and NETLIFY_SITE_ID. Without them the deploy step is skipped.
-# Previews point at staging: SUPABASE_URL and SUPABASE_ANON_KEY come from the `staging` GitHub environment variables.
+# Previews point at staging: SUPABASE_URL, SUPABASE_ANON_KEY and API_URL come from the `staging` GitHub environment variables.
 name: Deploy dashboard
 
 on:
@@ -25,6 +25,8 @@ jobs:
     env:
       SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+      # Until staging has an API, previews still build. After signing in they say that the server cannot be reached.
+      API_URL: ${{ vars.API_URL || 'https://api.invalid' }}
       NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
       NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
     steps:

@@ -21,6 +21,7 @@ The Release workflow folds Unreleased into a dated version entry.
 - API: knowledge base and product updates. Articles in collections and sub-collections, and updates with labels, a cover and a date in the future, with drafts, history and restore. Rich text is cleaned on the server, and videos can only come from YouTube. Articles and their search index are static files in every language. Updates have a public page that you can turn on, with an RSS feed. Reactions and "was this helpful" are counted (docs/publishing.md).
 - Database: old events are deleted every night. The setting `event_months_kept` says how many months to keep, 13 unless changed (docs/env.md).
 - Demo site: a small website to try the SDK on, with an Arabic page and a page with a strict content security policy. `pnpm dev` starts it on http://localhost:4300, and `pnpm test:browser` tests the built SDK on it.
+- Dashboard: sidebar, workspace switcher, account menu, and a top bar that says how many changes wait to be published. The search box (Ctrl K) jumps to pages, guides, articles and people. New accounts name their first workspace. The workspace is part of the address, so links can be shared. Deploy builds need the new variable `API_URL` (docs/env.md).
 
 ### Changed
 - Dashboard: new violet look with its own fonts. Sign up asks for a name, and for the password once.

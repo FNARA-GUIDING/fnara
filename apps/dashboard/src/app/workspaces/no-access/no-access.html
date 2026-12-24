@@ -1,0 +1,15 @@
+<app-outside>
+  <app-panel flush>
+    <div class="grid justify-items-center gap-2 px-5 py-12 text-center">
+      <app-icon-tile name="lock" size="large" />
+      <h1 class="font-display text-title-2 font-semibold">You have no access to this workspace</h1>
+      <p class="max-w-[52ch] text-ink-muted">
+        You are signed in as <b class="break-words text-ink">{{ auth.account()?.email }}</b>. Ask an owner of the workspace to invite this address, or use another account. The workspace may also have been deleted.
+      </p>
+      <div class="mt-3 flex flex-wrap justify-center gap-2">
+        <a pButton routerLink="/workspaces">Your workspaces</a>
+        <p-button severity="secondary" label="Use another account" (onClick)="auth.signOut({ comeBack: true })" />
+      </div>
+    </div>
+  </app-panel>
+</app-outside>

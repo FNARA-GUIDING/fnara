@@ -13,6 +13,7 @@
 | `NODE_ENV` | api | `production` (set in the Docker image) prints logs as JSON |
 | `SUPABASE_SERVICE_ROLE_KEY` | api | Opens Storage, for pictures and release files. Unset: the API starts with a warning, answers 503 to uploads and publishing, and builds no releases. Server only, never ship to a browser. It also opens Auth, but none of the tables in `public` |
 | `SUPABASE_ANON_KEY` | clients | Public key |
+| `API_URL` | deploy builds of the dashboard | The `https` address of the API, like `https://api.example.com`. Local builds use `http://localhost:3000` |
 | `DATABASE_URL` | tooling and tests | The administrator (`postgres`). The API never reads it. Dev: port 54322 |
 
 Local demo values are in `docker/dev/dev.env`. They work only against the dev compose stack
@@ -56,12 +57,12 @@ The next night uses the new number. A smaller number deletes events for good. Th
 
 ## Dashboard
 
-The dashboard has no runtime config. The Supabase URL and public key are compiled into the bundle.
+The dashboard has no runtime config. The Supabase URL, its public key and the address of the API are compiled into the bundle.
 
 | Build | Command | Values come from |
 |---|---|---|
 | Local (`pnpm dev`, `pnpm build`, `pnpm verify`) | default | `apps/dashboard/src/environments/environment.ts` (local demo values, committed) |
-| Deploy (staging, production, custom) | `pnpm turbo run build:deploy --filter=@fnara/dashboard` | `SUPABASE_URL` and `SUPABASE_ANON_KEY` environment variables |
+| Deploy (staging, production, custom) | `pnpm turbo run build:deploy --filter=@fnara/dashboard` | `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `API_URL` environment variables |
 
 `build:deploy` runs `scripts/write-dashboard-env.mjs`, which writes the git-ignored
 `environment.deploy.ts`, and then builds with the `deploy` Angular configuration, which swaps that file in for
@@ -75,14 +76,15 @@ fine. Never use the service-role key here.
 |---|---|---|---|
 | PR previews | `deploy-dashboard.yml` | `staging` | Staging Supabase project |
 | Production | `release.yml` (publish step) | `production` | Production Supabase project |
-| Enterprise image | `docker/docker-compose.yml` | none: build args `SUPABASE_URL`, `SUPABASE_ANON_KEY` | The customer's Supabase |
+| Enterprise image | `docker/docker-compose.yml` | none: build args `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `API_URL` | The customer's Supabase and API |
 
-Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` as variables in each GitHub environment (Settings, Environments).
+Set `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `API_URL` as variables in each GitHub environment (Settings, Environments).
+The API must list the dashboard's address in `API_CORS_ORIGINS`, or the dashboard says that it cannot reach the server.
 The staging Supabase project must also allow the preview URLs under Authentication, URL configuration
 (redirect URLs), or email confirmation links from previews will be rejected.
 
 To try a deploy build locally:
 
 ```sh
-SUPABASE_URL=https://<project>.supabase.co SUPABASE_ANON_KEY=<public key> pnpm turbo run build:deploy --filter=@fnara/dashboard
+SUPABASE_URL=https://<project>.supabase.co SUPABASE_ANON_KEY=<public key> API_URL=https://<api> pnpm turbo run build:deploy --filter=@fnara/dashboard
 ```

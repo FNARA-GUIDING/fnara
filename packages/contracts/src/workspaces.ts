@@ -9,6 +9,14 @@ export interface Workspace {
   role: MemberRole;
 }
 
+/** One of the list of workspaces a person belongs to. */
+export interface WorkspaceSummary extends Workspace {
+  /** The website that was allowed first. Null when none is left. */
+  website: string | null;
+  /** Guides that are not archived. */
+  guides: number;
+}
+
 export interface NewWorkspace {
   name: string;
   /** Any page of the app. Its origin becomes the first allowed website. */

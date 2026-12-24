@@ -1,13 +1,12 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, model, signal } from '@angular/core';
 import type { Block, ButtonAction, OpenPageAction } from '@fnara/contracts';
 import { linkUrlSchema, youtubeUrlSchema } from '@fnara/contracts/schemas';
-import type { MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
-import { Menu, MenuModule } from 'primeng/menu';
 import { TextareaModule } from 'primeng/textarea';
 import { Icon } from '../icon/icon';
 import type { IconName } from '../icon/icons';
+import { Menu, type MenuEntry } from '../menu/menu';
 import { Toasts, type Toast } from '../toasts/toasts';
 
 type BlockType = Block['type'];
@@ -42,7 +41,7 @@ const insertAt = (blocks: Block[], index: number, block: Block) => [...blocks.sl
 @Component({
   selector: 'app-block-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonModule, Icon, InputTextModule, MenuModule, TextareaModule],
+  imports: [ButtonModule, Icon, InputTextModule, Menu, TextareaModule],
   templateUrl: './block-editor.html',
   host: { class: 'grid gap-2' },
 })
@@ -73,11 +72,11 @@ export class BlockEditor {
   /** The last block that was removed, and the toast that can bring it back. */
   private removed?: { id: string; toast: Toast };
   protected readonly actions = computed(() => ACTIONS.filter(({ type }) => type !== 'next' || this.tour()));
-  protected readonly menuItems = computed<MenuItem[]>(() =>
+  protected readonly menuItems = computed<MenuEntry[][]>(() => [
     (Object.keys(KINDS) as BlockType[])
       .filter((type) => type !== 'image' || this.choosePicture())
-      .map((type) => ({ label: KINDS[type].label, icon: KINDS[type].icon, command: () => this.add(type) })),
-  );
+      .map((type) => ({ label: KINDS[type].label, icon: KINDS[type].icon, run: () => this.add(type) })),
+  ]);
 
   constructor() {
     // The toast outlives the message on screen. Its Undo must not reach another message or a closed editor.
@@ -152,11 +151,6 @@ export class BlockEditor {
     this.focus('p-button[aria-haspopup] button');
     const toast = this.toasts.show('Block removed', () => this.blocks.update((blocks) => insertAt(blocks, index, block)));
     this.removed = { id: block.id, toast };
-  }
-
-  /** PrimeNG waits for an arrow key, so somebody who opens the menu by keyboard would not see where the focus is. */
-  protected startAtFirstItem(menu: Menu): void {
-    if (document.activeElement?.matches(':focus-visible')) menu.changeFocusedOptionIndex(0);
   }
 
   private withdrawUndo(): void {
