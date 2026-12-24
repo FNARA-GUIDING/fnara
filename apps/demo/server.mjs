@@ -26,7 +26,7 @@ const siteFile = (name) => fileURLToPath(new URL(`site/${name}`, import.meta.url
 
 /**
  * All that a site with a strict policy has to allow for the SDK: the nonce on the snippet, reading from the CDN,
- * the address of the pictures in its guides, and YouTube when a guide has a video.
+ * sending to the API (here the same address as the CDN), the address of the pictures in its guides, and YouTube when a guide has a video.
  */
 const strictPolicy = (nonce) =>
   [
@@ -44,7 +44,8 @@ async function page(path) {
   const snippet = (await readFile(resolve('@fnara/sdk/snippet.html'), 'utf8'))
     .replace('SDK_URL', `${CDN}/fnara.js`)
     .replace('PROJECT_KEY', PROJECT_KEY)
-    .replace("'POINTER_URL'", `'${CDN}/pointer.json', apiUrl: '${CDN}'`);
+    .replace('POINTER_URL', `${CDN}/pointer.json`)
+    .replace('API_URL', CDN);
   const html = await readFile(siteFile(pages[path]), 'utf8');
   return {
     body: html.replace('<!-- fnara snippet -->', () => snippet).replaceAll('<script', `<script nonce="${nonce}"`),

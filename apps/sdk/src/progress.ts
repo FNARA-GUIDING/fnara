@@ -16,8 +16,8 @@ interface Progress {
   flows: Record<string, Entry>;
   /** When the server last gave the progress of the owner. */
   syncedAt?: number;
-  /** The traits it has: fingerprints of the values, by fingerprint of the name. */
-  traits?: Record<string, string>;
+  /** `printOf` the traits it has. */
+  traits?: string;
 }
 
 const STATES: { [T in SdkEvent['type']]?: FlowHistory['state'] } = {
@@ -34,7 +34,11 @@ const KEPT_BY_SERVER: { [T in SdkEvent['type']]?: true } = {
   checklist_item_completed: true,
 };
 
-const printsOf = (traits: Traits) => Object.entries(traits).map(([name, value]) => [fingerprint(name), fingerprint(JSON.stringify(value))] as const);
+/** One fingerprint over all traits, in any order. None without traits: they change nothing on the server. */
+const printOf = (traits: Traits) => {
+  const entries = Object.entries(traits).sort(([a], [b]) => (a < b ? -1 : 1));
+  return entries.length ? fingerprint(JSON.stringify(entries)) : undefined;
+};
 
 export type ProgressStore = ReturnType<typeof createProgressStore>;
 
@@ -85,11 +89,13 @@ export function createProgressStore(projectKey: string) {
       const before = progress.flows[flowId];
       // A guide left open that shows again goes on: it keeps its time.
       if (before?.state === 'started' && state === 'started') return;
+      // Never backwards: finished stays finished.
+      const next = before && isFurther(before.state, state) ? before.state : state;
       progress.flows[flowId] = {
         shownAt: now,
         ...before,
-        // Never backwards: finished stays finished.
-        state: before && isFurther(before.state, state) ? before.state : state,
+        state: next,
+        ...(next !== 'started' && next !== before?.state && { unconfirmed: true }),
         ...(state === 'started' ? { shownAt: now } : { endedAt: now }),
       };
       write(progress);
@@ -108,7 +114,8 @@ export function createProgressStore(projectKey: string) {
     /** Has the server not heard of the person in this visit, or not of these traits? */
     isStale(traits: Traits, now: number): boolean {
       const { syncedAt, traits: sent } = read();
-      return syncedAt === undefined || syncedAt < activeAt(now).visitAt || printsOf(traits).some(([name, value]) => sent?.[name] !== value);
+      const print = printOf(traits);
+      return syncedAt === undefined || syncedAt < activeAt(now).visitAt || (print !== undefined && print !== sent);
     },
     /** Takes in what the server answered about this person. `unsent`: flows with events that have not left yet. */
     merge(personId: string, server: FlowProgress[], unsent: Set<string>, traits: Traits, askedAt: number): void {
@@ -119,7 +126,7 @@ export function createProgressStore(projectKey: string) {
         ...progress,
         flows: mergeFlows(progress.flows, server, unsent, askedAt),
         syncedAt: now,
-        traits: { ...progress.traits, ...Object.fromEntries(printsOf(traits)) },
+        ...(Object.keys(traits).length && { traits: printOf(traits)! }),
       });
     },
     /** Events left the browser. `accepted`: the server said that it took them all. */
@@ -130,7 +137,10 @@ export function createProgressStore(projectKey: string) {
         const entry = 'flowId' in event && KEPT_BY_SERVER[event.type] ? progress.flows[event.flowId] : undefined;
         if (!entry) continue;
         entry.sentAt = Date.now();
-        if (accepted && person.type === 'known' && fingerprint(person.id) === progress.owner) entry.synced = true;
+        if (accepted && person.type === 'known' && fingerprint(person.id) === progress.owner) {
+          entry.synced = true;
+          if (STATES[event.type] === entry.state) delete entry.unconfirmed;
+        }
         changed = true;
       }
       if (changed) write(progress);

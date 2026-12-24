@@ -8,6 +8,8 @@ const ORDER = ['started', 'dismissed', 'completed'];
 export interface Entry extends FlowHistory {
   /** The server is known to have an entry for this flow. */
   synced?: boolean;
+  /** It ended here, and the server has not said that it knows. */
+  unconfirmed?: boolean;
   /** When an event about it last left the browser. */
   sentAt?: number;
 }
@@ -17,16 +19,18 @@ export const isFurther = (a: FlowHistory['state'], b: FlowHistory['state']) => O
 /**
  * The furthest state wins. But once the server is known to have had an entry, and nothing about the flow is still on
  * the way, its answer rules: a missing entry means that someone reset the guide, and it is forgotten here too.
+ * A finished or dismissed guide that the server never confirmed stays so: the event may have been lost.
  */
 export function mergeFlows(local: Record<string, Entry>, server: FlowProgress[], unsent: Set<string>, askedAt: number): Record<string, Entry> {
   const isOnTheWay = (id: string) => unsent.has(id) || (local[id]?.sentAt ?? 0) > askedAt - ON_THE_WAY_MS;
-  const rules = (id: string) => !!local[id]?.synced && !isOnTheWay(id);
+  const rules = (id: string) => !!local[id]?.synced && !local[id]!.unconfirmed && !isOnTheWay(id);
   const answered = new Set(server.map(({ flowId }) => flowId));
   const flows = Object.fromEntries(Object.entries(local).filter(([id]) => answered.has(id) || !rules(id)));
   for (const { flowId, state, lastShownAt } of server) {
     const mine = local[flowId];
     const next = mine && !rules(flowId) && isFurther(mine.state, state) ? mine.state : state;
     const entry: Entry = { ...mine, state: next, shownAt: Math.max(mine?.shownAt ?? 0, lastShownAt), synced: true };
+    if (next === state) delete entry.unconfirmed;
     if (next === 'started') delete entry.endedAt;
     else entry.endedAt = (mine?.state === next && mine.endedAt) || lastShownAt;
     flows[flowId] = entry;

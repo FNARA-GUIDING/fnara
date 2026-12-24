@@ -89,7 +89,8 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       find: parts.findElement,
       isReady: (flow, type) => !active.has(flow.id) && !(type === 'element' && appeared.has(flow.id)) && mayShow(release, flow, { type }),
       start: guard(async (flows: Flow[], type: 'click' | 'element') => {
-        if (identity?.gate) await identity.gate;
+        // Not once: after `reset` and another `identify` there is a new gate.
+        while (identity?.gate) await identity.gate;
         progress.visit(Date.now());
         choose(release, { type }, flows);
       }),
@@ -206,7 +207,7 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     if (cause.type === 'page_load') resume(release);
     // Someone this browser has no progress for: a moment for the server to say what they already saw.
     if (identity?.gate) {
-      await identity.gate;
+      while (identity.gate) await identity.gate;
       if (cause.type === 'event' && asked !== session) return;
     }
     choose(release, cause);

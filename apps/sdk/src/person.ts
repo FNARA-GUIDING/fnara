@@ -52,7 +52,7 @@ export function createPersonStore(projectKey: string): PersonStore {
       // A later call that only adds traits keeps the hash.
       const hash = options?.hash ?? (changed ? undefined : known?.hash);
       known = { type: 'known', id, ...(hash ? { hash } : {}) };
-      traits = { ...traits, ...cleanTraits(rawTraits) };
+      traits = withinLimits({ ...traits, ...cleanTraits(rawTraits) });
       storage.remove(key);
       return changed;
     },
@@ -63,6 +63,24 @@ export function createPersonStore(projectKey: string): PersonStore {
       storage.remove(key);
     },
   };
+}
+
+/** The limits of the contract: one trait over them would have the whole request refused. */
+const MAX_TRAITS = 100;
+const MAX_NAME = 100;
+const MAX_TEXT = 1000;
+/** The API reads at most 100 KB, and the person and the ids need room too. */
+const MAX_BYTES = 60_000;
+
+/** Cuts long texts, and leaves out what has a bad name or is too much. */
+function withinLimits(input: Traits): Traits {
+  let bytes = 0;
+  const kept = Object.entries(input)
+    .filter(([name]) => name.length <= MAX_NAME && /\S/.test(name) && name !== '__proto__')
+    .slice(0, MAX_TRAITS)
+    .map(([name, value]): [string, TraitValue] => [name, typeof value === 'string' ? value.slice(0, MAX_TEXT) : value])
+    .filter((entry) => (bytes += new TextEncoder().encode(JSON.stringify(entry)).length) < MAX_BYTES);
+  return Object.fromEntries(kept);
 }
 
 /** Keeps the values the contract allows. */

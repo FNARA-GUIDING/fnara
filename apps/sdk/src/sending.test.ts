@@ -1,5 +1,7 @@
 /** Events, `identify` and progress at work in the core, against a fake API, with a clock the tests move. */
 import type { FlowProgress, Release } from '@fnara/contracts';
+// Tests only: what is sent is checked against what the API accepts.
+import { eventBatchSchema, identifyRequestSchema } from '@fnara/contracts/schemas';
 import fixture from '@fnara/contracts/fixtures/release.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCore, type Core } from './core.js';
@@ -25,7 +27,9 @@ interface Request {
 let requests: Request[];
 let beacons: Pick<Request, 'path' | 'body'>[];
 /** How the API answers. A number is a status, `offline` a network error, `silent` no answer at all. */
-let answer: (request: Request) => number | 'offline' | 'silent' | object;
+let answer: (request: Request) => number | 'offline' | 'silent' | object | Promise<object>;
+/** Requests and beacons that the API would refuse. */
+let invalid: unknown[];
 let flows: Release['flows'];
 let shown: string[];
 let contexts: Record<string, PlayerContext>;
@@ -39,6 +43,11 @@ const player: Player = (flow, context) => {
   return { stop: () => {} };
 };
 
+function check(path: string, body: unknown): void {
+  const result = (path === 'events' ? eventBatchSchema : identifyRequestSchema).safeParse(body);
+  if (!result.success) invalid.push(result.error.issues);
+}
+
 const ok = ({ path, body }: Request) => (path === 'events' ? { accepted: body.events.length, refused: 0 } : { progress: [] });
 
 async function fakeFetch(url: string, init: RequestInit = {}): Promise<Response> {
@@ -46,7 +55,8 @@ async function fakeFetch(url: string, init: RequestInit = {}): Promise<Response>
   if (url === '/release.json') return Response.json({ ...fixture, flows });
   const request: Request = { path: url.slice(`${API}/sdk/`.length) as Request['path'], body: JSON.parse(init.body as string), init, at: Date.now() };
   requests.push(request);
-  const result = answer(request);
+  check(request.path, request.body);
+  const result = await answer(request);
   if (result === 'offline') throw new TypeError('offline');
   if (result === 'silent') return new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(new Error('aborted'))));
   return typeof result === 'number' ? new Response('{}', { status: result }) : Response.json(result);
@@ -95,6 +105,7 @@ beforeEach(() => {
   history.replaceState(null, '', '/home');
   requests = [];
   beacons = [];
+  invalid = [];
   answer = ok;
   shown = [];
   contexts = {};
@@ -109,6 +120,7 @@ beforeEach(() => {
     value: (url: string, body: string) => {
       expect(typeof body).toBe('string');
       beacons.push({ path: url.slice(`${API}/sdk/`.length) as Request['path'], body: JSON.parse(body) });
+      check(beacons.at(-1)!.path, beacons.at(-1)!.body);
       return true;
     },
   });
@@ -127,6 +139,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   document.body.innerHTML = '';
+  expect(invalid).toEqual([]);
 });
 
 describe('events', () => {
@@ -568,5 +581,382 @@ describe('merging progress', () => {
 
   it('keeps what the server never had', () => {
     expect(mergeFlows({ a: { state: 'completed', shownAt: 1 } }, [], new Set(), at)).toHaveProperty('a');
+  });
+});
+
+const HOUR = 3_600_000;
+const MINUTE = 60_000;
+
+describe('a last beacon', () => {
+  async function lastWords(before: (core: Core) => Promise<void>): Promise<void> {
+    const core = await load();
+    core.track('one');
+    await wait(5000);
+    await before(core);
+    core.track('last');
+    hide();
+    expect(names(beacons)).toContain('last');
+  }
+
+  it('keeps a copy an hour after the last answer', async () => {
+    await lastWords(async () => {
+      await wait(HOUR);
+      answer = () => 'offline';
+    });
+    expect(stored()).toHaveLength(1);
+  });
+
+  it('keeps a copy when the browser is offline', async () => {
+    await lastWords(async () => void vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false));
+    expect(stored()).toHaveLength(1);
+  });
+
+  it('keeps a copy while a request is under way', async () => {
+    await lastWords(async (core) => {
+      answer = () => 'silent';
+      core.track('under way');
+      await wait(5000);
+    });
+    expect(stored()).toHaveLength(2);
+  });
+});
+
+describe('a finished tour that the server did not confirm', () => {
+  const started = () => [progressEntry(TOUR, 'started')];
+
+  async function finishAfterStart(how: () => void | Promise<void>): Promise<void> {
+    const core = await load();
+    core.identify('u1');
+    await wait();
+    core.start(TOUR);
+    await wait(5000);
+    finish();
+    await how();
+    await wait(HOUR);
+    answer = (request) => (request.path === 'identify' ? { progress: started() } : ok(request));
+    const next = await load();
+    next.identify('u1');
+    await wait(100);
+  }
+
+  it('stays finished when the completion went by beacon only', async () => {
+    await finishAfterStart(() => {
+      hide();
+      visibility = 'visible';
+    });
+    expect(progressOf()).toBe('completed');
+  });
+
+  it('stays finished when the completion was refused', async () => {
+    await finishAfterStart(async () => {
+      answer = (request) => ({ accepted: 0, refused: request.body.events.length });
+      await wait(5000);
+    });
+    expect(progressOf()).toBe('completed');
+  });
+});
+
+describe('what the API would refuse', () => {
+  it('of the traits is cut or left out, and the rest arrives', async () => {
+    const core = await load();
+    const many = Object.fromEntries(Array.from({ length: 110 }, (_, i) => [`t${i}`, i]));
+    core.identify('u1', { long: 'x'.repeat(1001), ['n'.repeat(101)]: 1, ' ': 2, ...JSON.parse('{"__proto__": 3}') });
+    core.identify('u1', many);
+    await wait();
+    const traits = sent('identify')[0]!.body.traits as Record<string, unknown>;
+    expect(Object.keys(traits)).toHaveLength(100);
+    expect(traits.long).toBe('x'.repeat(1000));
+    expect(traits.t0).toBe(0);
+  });
+
+  it('of the traits that would be too big for one request is left out', async () => {
+    const core = await load();
+    core.identify('u1', Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`t${i}`, 'é'.repeat(1000)])));
+    await wait();
+    const { body, init } = sent('identify')[0]!;
+    expect(Object.keys(body.traits!).length).toBeGreaterThan(20);
+    expect(new TextEncoder().encode(init.body as string).length).toBeLessThan(100_000);
+  });
+
+  it('as a hash is not sent, with events, beacons or identify', async () => {
+    const core = await load();
+    core.identify('u1', {}, { hash: 'not-a-hash' });
+    core.track('one');
+    await wait(5000);
+    core.track('two');
+    hide();
+    expect([...requests, ...beacons].map(({ body }) => body.person.hash)).toEqual([undefined, undefined, undefined]);
+    expect(beacons).toHaveLength(1);
+  });
+
+  it('as a hash says nothing about a trait with that name', async () => {
+    const core = await load();
+    core.identify('u1', { hash: 'blue' }, { hash: HASH });
+    await wait();
+    expect(sent('identify')[0]!.body).toMatchObject({ person: { hash: HASH }, traits: { hash: 'blue' } });
+  });
+});
+
+describe('a slow API', () => {
+  beforeEach(() => {
+    flows[0]!.targeting.trigger = { type: 'page_load' };
+    flows[0]!.targeting.repeat = 'always';
+  });
+
+  async function identifyOnNextPage(): Promise<void> {
+    localStorage.removeItem('fnara:demo:release');
+    shown = [];
+    (await load({ settle: false })).identify('u1');
+    await wait(1);
+  }
+
+  it.each([
+    ['does not answer', 'silent' as const],
+    ['is away', 'offline' as const],
+  ])('that %s holds up one page, not the next ones for some minutes', async (_, failure) => {
+    answer = () => failure;
+    await identifyOnNextPage();
+    await wait(1000);
+    await identifyOnNextPage();
+    expect(shown).toEqual([TOUR]);
+    answer = () => 'silent';
+    vi.setSystemTime(Date.now() + 6 * MINUTE);
+    await identifyOnNextPage();
+    expect(shown).toEqual([]);
+  });
+});
+
+describe('a late answer for the person before', () => {
+  it('leaves the next person alone', async () => {
+    let answerFirst: (body: object) => void = () => {};
+    answer = (request) => {
+      if (request.path === 'events') return ok(request);
+      return request.body.person.id === 'first' ? new Promise((resolve) => (answerFirst = resolve)) : 'silent';
+    };
+    const core = await load();
+    core.track('anonymous');
+    core.identify('first');
+    await wait();
+    core.reset();
+    core.track('anonymous again');
+    core.identify('second');
+    // Asked at once, while the first request still hangs.
+    await wait(1);
+    expect(sent('identify').map(({ body }) => body.person.id)).toEqual(['first', 'second']);
+    const merge = localStorage.getItem('fnara:demo:merge');
+    core.start(TOUR);
+    core.track('go');
+    answerFirst({ progress: [progressEntry(TOUR, 'completed')] });
+    await wait(1);
+    expect(localStorage.getItem('fnara:demo:merge')).toBe(merge);
+    expect(sent('identify')).toHaveLength(2);
+    expect(progressOf()).not.toBe('completed');
+  });
+
+  it('does not open the gate of the next person', async () => {
+    flows[0]!.targeting.trigger = { type: 'page_load' };
+    let answerFirst: (body: object) => void = () => {};
+    answer = (request) => (request.body.person.id === 'first' ? new Promise((resolve) => (answerFirst = resolve)) : 'silent');
+    const core = await load({ settle: false });
+    core.identify('first');
+    await wait(500);
+    shown = [];
+    core.reset();
+    core.identify('second');
+    await wait(1);
+    answerFirst({ progress: [] });
+    await wait(500);
+    expect(shown).toEqual([]);
+    await wait(600);
+    expect(shown).toEqual([TOUR]);
+  });
+});
+
+describe('a clock that was set back', () => {
+  it('does not send every event in a request of its own', async () => {
+    const core = await load();
+    vi.setSystemTime(Date.now() - HOUR);
+    for (let i = 0; i < 4; i++) {
+      core.track(`${i}`);
+      await wait(2000);
+    }
+    await wait(5000);
+    expect(sent('events').map(({ body }) => body.events.length)).toEqual([3, 1]);
+  });
+});
+
+describe('a missing signature', () => {
+  it('does not silence the anonymous events after `reset`', async () => {
+    answer = (request) => (request.body.person.type === 'known' ? 403 : ok(request));
+    const core = await load();
+    core.identify('u1');
+    core.track('known');
+    await wait(5000);
+    core.reset();
+    core.track('anonymous');
+    await wait(5000);
+    expect(names(sent('events'))).toEqual(['anonymous']);
+    expect(sent('identify')).toHaveLength(1);
+    expect(stored()).toHaveLength(1);
+  });
+});
+
+describe('the traits', () => {
+  it('are remembered as one fingerprint, without their names', async () => {
+    (await load()).identify('u1', { plan: 'pro', seats: 3 });
+    await wait();
+    const { traits } = JSON.parse(localStorage.getItem(PROGRESS)!);
+    expect(traits).toEqual(expect.any(String));
+  });
+});
+
+describe('storage that', () => {
+  const denied = () => {
+    throw new DOMException('Denied', 'SecurityError');
+  };
+
+  it.each([
+    ['is full', () => void vi.spyOn(Storage.prototype, 'setItem').mockImplementation(denied)],
+    ['is blocked', () => void vi.spyOn(globalThis, 'localStorage', 'get').mockImplementation(denied)],
+  ])('%s costs no events while the page is open', async (_, breakIt) => {
+    breakIt();
+    const core = await load();
+    core.track('before');
+    core.identify('u1');
+    core.track('after');
+    core.start(TOUR);
+    await wait(100);
+    finish();
+    await wait(5000);
+    expect(names(sent('events')).sort()).toEqual(['after', 'before', 'guide_completed', 'guide_shown']);
+    expect(sent('identify')[0]!.body.anonymousId).toBeDefined();
+    expect(core.events.entries).toEqual([]);
+  });
+});
+
+describe('the lock of a guide', () => {
+  const LOCK = 'fnara:demo:guide:welcome-tour';
+  let held: Map<string, () => void>;
+  let waiting: (() => void)[];
+  let player_: () => Promise<Player | undefined>;
+
+  /** As much of the Web Locks API as the SDK uses. */
+  async function request(name: string, { ifAvailable, signal }: LockOptions, run: (lock: object | null) => unknown): Promise<void> {
+    if (held.has(name)) {
+      if (ifAvailable) return void (await run(null));
+      await new Promise<void>((resolve, reject) => {
+        waiting.push(resolve);
+        signal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      });
+    }
+    let free: () => void = () => {};
+    held.set(name, () => free());
+    try {
+      await Promise.race([run({ name }), new Promise<void>((resolve) => (free = resolve))]);
+    } finally {
+      held.delete(name);
+      waiting.shift()?.();
+    }
+  }
+  const oldPage = () => void request(LOCK, {}, () => new Promise(() => {}));
+  const tourOnTheWay = () => sessionStorage.setItem('fnara:demo:tour', JSON.stringify({ flowId: TOUR, steps: ['hello'], isOpen: true, at: Date.now() }));
+
+  async function open(): Promise<Core> {
+    const core = createCore({ projectKey: 'demo', pointerUrl: '/pointer.json' }, { chooseFlows, loadPlayer: player_, findElement, waitForElement });
+    await wait();
+    return core;
+  }
+
+  beforeEach(() => {
+    held = new Map();
+    waiting = [];
+    player_ = async () => player;
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
+  });
+  afterEach(() => void delete (navigator as { locks?: unknown }).locks);
+
+  it('is waited for by a tour that goes on, for 3 seconds', async () => {
+    oldPage();
+    tourOnTheWay();
+    await open();
+    await wait(2000);
+    expect(shown).toEqual([]);
+    held.get(LOCK)!();
+    await wait(1);
+    expect(shown).toEqual([TOUR]);
+  });
+
+  it('is given up on after 3 seconds', async () => {
+    oldPage();
+    tourOnTheWay();
+    await open();
+    await wait(3001);
+    held.get(LOCK)!();
+    await wait(1000);
+    expect(shown).toEqual([]);
+  });
+
+  it.each<[string, () => Promise<Player | undefined>]>([
+    ['the tour file does not load', async () => Promise.reject(new Error('Could not load'))],
+    ['the player breaks', async () => () => {
+      throw new Error('SDK bug');
+    }],
+  ])('is not held when %s', async (_, load_) => {
+    player_ = load_;
+    const core = await open();
+    core.start(TOUR);
+    await wait(1);
+    expect(held.size).toBe(0);
+  });
+});
+
+describe('a reset on the dashboard', () => {
+  async function finishThenReset(how: () => unknown, between?: () => object): Promise<void> {
+    const core = await load();
+    core.identify('u1');
+    await wait();
+    core.start(TOUR);
+    await wait(100);
+    finish();
+    await how();
+    for (const progress of [between?.(), []]) {
+      if (!progress) continue;
+      await wait(HOUR);
+      answer = (request) => (request.path === 'identify' ? { progress } : ok(request));
+      (await load()).identify('u1');
+      await wait(100);
+    }
+  }
+
+  it('forgets a completion that the server took', async () => {
+    await finishThenReset(() => wait(5000));
+    expect(progressOf()).toBeUndefined();
+  });
+
+  it('forgets a completion by beacon that a later answer confirmed', async () => {
+    await finishThenReset(
+      () => {
+        hide();
+        visibility = 'visible';
+      },
+      () => [progressEntry(TOUR, 'completed')],
+    );
+    expect(progressOf()).toBeUndefined();
+  });
+});
+
+describe('another person without `reset`', () => {
+  it('is asked for at once, and does not get the late answer of the one before', async () => {
+    let answerFirst: (body: object) => void = () => {};
+    answer = (request) => (request.body.person.id === 'first' ? new Promise((resolve) => (answerFirst = resolve)) : 'silent');
+    const core = await load();
+    core.identify('first');
+    await wait();
+    core.identify('second');
+    await wait(1);
+    expect(sent('identify').map(({ body }) => body.person.id)).toEqual(['first', 'second']);
+    answerFirst({ progress: [progressEntry(TOUR, 'completed')] });
+    await wait(1);
+    expect(progressOf()).toBeUndefined();
   });
 });

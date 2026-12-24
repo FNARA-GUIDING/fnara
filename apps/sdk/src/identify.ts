@@ -14,6 +14,8 @@ const GATE_MS = 1000;
 const HOLD_FAILURES = 3;
 /** Anonymous people of one browser that still have to be merged. */
 const MAX_MERGES = 5;
+/** So long after an `identify` that failed or took too long, pages do not wait for the next one. */
+const SKIP_WAIT_MS = 5 * 60_000;
 
 interface IdentityParts {
   projectKey: string;
@@ -31,7 +33,12 @@ type Request = Omit<IdentifyRequest, 'projectKey'>;
 export function createIdentity({ projectKey, api, person, progress, events, changed }: IdentityParts) {
   /** The anonymous people that still have to be merged, kept over a reload. */
   const mergeKey = `fnara:${projectKey}:merge`;
+  /** When `identify` last failed or was too slow, kept over page loads. */
+  const slowKey = `fnara:${projectKey}:slow`;
   const retry = createBackoff();
+  /** Goes up when another person takes over: what was asked before no longer counts. */
+  let generation = 0;
+  let askingFor: string | undefined;
   let pending: Request | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let busy = false;
@@ -55,7 +62,10 @@ export function createIdentity({ projectKey, api, person, progress, events, chan
 
   function shutGate(): void {
     gate ??= new Promise((resolve) => {
-      const limit = setTimeout(() => openGate(), GATE_MS);
+      const limit = setTimeout(() => {
+        storage.set(slowKey, `${Date.now()}`);
+        openGate();
+      }, GATE_MS);
       openGate = () => {
         clearTimeout(limit);
         gate = undefined;
@@ -64,21 +74,34 @@ export function createIdentity({ projectKey, api, person, progress, events, chan
     });
   }
 
+  /** The answer under way is for someone who left. */
+  function drop(): void {
+    generation++;
+    busy = false;
+    openGate();
+  }
+
   function plan(): void {
     clearTimeout(timer);
-    if (pending && !busy && !api.refused) timer = setTimeout(guard(send), retry.wait());
+    if (pending && !busy && !api.refuses(pending.person)) timer = setTimeout(guard(send), retry.wait());
   }
 
   async function send(): Promise<void> {
     const request = pending;
-    if (!request || busy || api.refused) return;
+    if (!request || busy || api.refuses(request.person)) return;
     busy = true;
+    askingFor = request.person.id;
+    const asked = generation;
     const askedAt = Date.now();
     const answer = await api.post('identify', request);
+    if (asked !== generation) return;
     busy = false;
     const given = answer.result === 'ok' ? (answer.body as { progress?: FlowProgress[] } | null)?.progress : undefined;
-    if (answer.result === 'later' || (answer.result === 'ok' && !Array.isArray(given))) retry.failed();
-    else {
+    if (answer.result === 'later' || (answer.result === 'ok' && !Array.isArray(given))) {
+      retry.failed();
+      storage.set(slowKey, `${Date.now()}`);
+    } else {
+      storage.remove(slowKey);
       retry.succeeded();
       if (pending === request) pending = undefined;
       if (given) accept(request, given, askedAt);
@@ -109,6 +132,7 @@ export function createIdentity({ projectKey, api, person, progress, events, chan
     identify(): void {
       const who = person.current();
       if (who.type !== 'known') return;
+      if (busy && askingFor !== who.id) drop();
       const owner = fingerprint(who.id);
       const current = person.mergeFrom();
       const ids = [...new Set([...toMerge(owner), ...(current ? [current] : [])])].slice(-MAX_MERGES);
@@ -124,14 +148,16 @@ export function createIdentity({ projectKey, api, person, progress, events, chan
       // The same as what is on the way already is not sent twice.
       if (JSON.stringify(next) !== JSON.stringify(pending)) pending = next;
       plan();
-      if (!progress.isSynced() && !retry.failures && !api.refused) shutGate();
+      const age = Date.now() - Number(storage.get(slowKey));
+      const isSlow = age >= 0 && age < SKIP_WAIT_MS;
+      if (!progress.isSynced() && !retry.failures && !isSlow && !api.refuses(who)) shutGate();
     },
     holds: (who: { type: string; id: string }) => who.type === 'known' && pending?.person.id === who.id && retry.failures < HOLD_FAILURES,
     /** The person signed out. */
     cancel(): void {
       pending = undefined;
       clearTimeout(timer);
-      openGate();
+      drop();
     },
   };
 }

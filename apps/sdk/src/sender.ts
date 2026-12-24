@@ -41,21 +41,21 @@ const bodyOf = ({ person, entries }: NonNullable<ReturnType<typeof batchOf>>) =>
  */
 export function createSender({ api, events, holds, sent }: SenderParts) {
   const retry = createBackoff();
-  /** What is older waited since a page before this one: it does not wait again. */
-  const startedAt = Date.now();
+  /** These waited since a page before this one: they do not wait again. Not told by time, as a clock can be set back. */
+  const old = new Set(events.entries.map(({ event }) => event.id));
   let timer: ReturnType<typeof setTimeout> | undefined;
   let busy = false;
   /** Beaconed, but kept: not sent by beacon again while the page stays hidden. */
   const left = new Set<string>();
-  const ready = () => events.entries.filter(({ person, event }) => event.release && !holds(person));
+  const ready = () => events.entries.filter(({ person, event }) => event.release && !holds(person) && !api.refuses(person));
 
   function plan(): void {
     clearTimeout(timer);
-    if (busy || api.refused) return;
+    if (busy) return;
     const waiting = ready();
     if (!waiting.length) return;
     const { at } = waiting[0]!.event;
-    const isDue = waiting.length >= MAX_BATCH || at < startedAt;
+    const isDue = waiting.length >= MAX_BATCH || old.has(waiting[0]!.event.id);
     const due = isDue ? 0 : Math.min(EVERY_MS, Math.max(0, at + EVERY_MS - Date.now()));
     timer = setTimeout(guard(send), Math.max(due, retry.wait()));
   }
@@ -63,7 +63,7 @@ export function createSender({ api, events, holds, sent }: SenderParts) {
   async function send(): Promise<void> {
     events.expire();
     const batch = batchOf(ready());
-    if (!batch || busy || api.refused) return;
+    if (!batch || busy) return;
     busy = true;
     const answer = await api.post('events', bodyOf(batch));
     busy = false;
@@ -79,10 +79,9 @@ export function createSender({ api, events, holds, sent }: SenderParts) {
 
   /** The page is hidden or about to go. Also what still waits for `identify` goes: this may be the last chance. */
   function leave(): void {
-    if (api.refused) return;
     events.expire();
     for (;;) {
-      const batch = batchOf(events.entries.filter(({ event }) => event.release && !left.has(event.id)));
+      const batch = batchOf(events.entries.filter(({ person, event }) => event.release && !left.has(event.id) && !api.refuses(person)));
       if (!batch || !api.beacon('events', bodyOf(batch))) return;
       sent(batch.entries, false);
       // Without a sign that the API is there, a copy stays. The same id counts once.
