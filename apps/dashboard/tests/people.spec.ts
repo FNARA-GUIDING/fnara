@@ -33,6 +33,7 @@ class PeopleBackend extends Backend {
   people = [omar, visitor] as (typeof omar | typeof visitor)[];
   counts = { all: 120, new: 1, active: 2, inactive: 0 };
   profile: typeof profile | null = profile;
+  visitorGuides: typeof profile.guides = [];
   readonly asked: { rest: string; body?: Asked }[] = [];
   readonly checked: (string | null)[] = [];
 
@@ -75,7 +76,7 @@ class PeopleBackend extends Backend {
         return route.fulfill({ status: 204 });
       }
       if (rest === `people/${omar.id}` && this.profile) return route.fulfill({ json: this.profile });
-      if (rest === `people/${visitor.id}`) return route.fulfill({ json: { ...visitor, guides: [], surveys: [], activity: [] } });
+      if (rest === `people/${visitor.id}`) return route.fulfill({ json: { ...visitor, guides: this.visitorGuides, surveys: [], activity: [] } });
       return route.fulfill({ status: 404, json: { code: 'not_found', message: 'This person does not exist.', fields: [], requestId: 'r' } });
     });
     return this;
@@ -191,11 +192,25 @@ test('a person has details, guides, answers and activity, and a guide is reset',
   // Never seen, so there is nothing to reset.
   await expect(button(page, 'Reset News')).toHaveCount(0);
   await button(page, 'Reset Welcome tour').click();
-  await expect(dialog(page)).toContainText('A browser that already showed it still remembers');
+  await expect(dialog(page)).toContainText(
+    'We forget how far they got. They stay counted in the guides list and the results, and their events and answers are kept. ' +
+      'On your site, the reset takes effect from their next visit, after 30 minutes without activity.',
+  );
   await dialog(page).getByRole('button', { name: 'Reset guide' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Guide reset' })).toBeVisible();
   await expect(button(page, 'Reset Welcome tour')).toHaveCount(0);
   expect(backend.asked.map(({ rest }) => rest)).toEqual([`POST people/${omar.id}/guides/${welcome.id}/reset`]);
+});
+
+test('a reset for a user who is not signed in says that their browser still remembers', async ({ page }) => {
+  const backend = await new PeopleBackend().signIn(page);
+  backend.visitorGuides = [profile.guides[0]!];
+  await page.goto(at(tidemark, `users/${visitor.id}`));
+  await button(page, 'Reset Welcome tour').click();
+  await expect(dialog(page)).toContainText(
+    'We forget how far they got. They stay counted in the guides list and the results, and their events and answers are kept. ' +
+      'They are not signed in, so their browser still remembers it and the reset changes nothing there.',
+  );
 });
 
 test('a person is deleted after typing it, and is gone from the list', async ({ page }) => {
