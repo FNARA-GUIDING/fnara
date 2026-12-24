@@ -1,17 +1,30 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { ApiErrorBody, Invitation, Member, MemberRole, ProjectKey, Workspace } from '@fnara/contracts';
-import type { Client } from 'pg';
+import { Client } from 'pg';
 import type { MockInstance } from 'vitest';
 import { Mailer } from '../email/mailer.js';
-import { connectAsAdmin, env, type Person, signUp } from '../testing/local-stack.js';
+import { loadEnv } from '../env.js';
+import { onlyLocal, signUp as signUpWith } from '../testing/local-stack.js';
 import { SdkController } from '../testing/sdk.controller.js';
 import { startApp } from '../testing/test-app.js';
 
 // Against the local stack (`pnpm dev:db`). Everything made here is deleted at the end.
+const env = loadEnv();
+onlyLocal(env);
 const run = crypto.randomUUID();
 const invited = `invited-${run}@example.com`;
 
-let admin: Client;
+interface Person {
+  id: string;
+  email: string;
+  token: string;
+}
+const signUp = async (name: string): Promise<Person> => {
+  const email = `${name}-${run}@example.com`;
+  return { email, ...(await signUpWith(env, email)) };
+};
+
+const admin = new Client({ connectionString: process.env.DATABASE_URL });
 let app: NestExpressApplication;
 let call: Awaited<ReturnType<typeof startApp>>['call'];
 let send: MockInstance<Mailer['send']>;
@@ -23,8 +36,8 @@ let other: Person;
 let guest: Person;
 
 beforeAll(async () => {
-  admin = await connectAsAdmin();
-  [owner, editor, other, guest] = await Promise.all(['owner', 'editor', 'other', 'invited'].map((name) => signUp(`${name}-${run}`))) as [Person, Person, Person, Person];
+  await admin.connect();
+  [owner, editor, other, guest] = await Promise.all(['owner', 'editor', 'other', 'invited'].map(signUp)) as [Person, Person, Person, Person];
   ({ app, call } = await startApp(env, { controllers: [SdkController], emailLimits: { sender: 1_000, recipient: 1_000 } }));
   send = vi.spyOn(app.get(Mailer), 'send');
 });
@@ -169,7 +182,7 @@ describe('a workspace', () => {
     const { body } = await request<Workspace>(owner, 'POST', '/v1/projects', { name: `Sdk ${run}`, website: 'app.example.com' });
     const [key] = (await request<ProjectKey[]>(owner, 'GET', `/v1/projects/${body.id}/keys`)).body;
     const event = async () =>
-      (await call('/sdk/events', { method: 'POST', headers: { origin: 'https://app.example.com', 'content-type': 'application/json' }, body: JSON.stringify({ projectKey: key!.value }) })).status;
+      (await call('/sdk/test', { method: 'POST', headers: { origin: 'https://app.example.com', 'content-type': 'application/json' }, body: JSON.stringify({ projectKey: key!.value }) })).status;
     expect(await event()).toBe(201);
     await request(owner, 'DELETE', `/v1/projects/${body.id}`);
     expect(await event()).toBe(401);

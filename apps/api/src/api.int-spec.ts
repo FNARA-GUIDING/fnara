@@ -1,32 +1,37 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { ApiErrorBody } from '@fnara/contracts';
 import { decodeJwt, type JWTPayload, SignJWT, UnsecuredJWT } from 'jose';
-import type { Client } from 'pg';
+import { Client } from 'pg';
 import { Database } from './database.js';
-import { connectAsAdmin, env, type Person, signUp } from './testing/local-stack.js';
+import { loadEnv } from './env.js';
+import { onlyLocal, signUp as signUpWith } from './testing/local-stack.js';
 import { ProjectController } from './testing/project.controller.js';
 import { captureLogs, startApp, withToken } from './testing/test-app.js';
 
 // Against the local stack (`pnpm dev:db`), with people who really sign up. Everything made here is deleted at the end.
+const env = loadEnv();
 const DEMO = '00000000-0000-0000-0000-000000000001';
 const run = crypto.randomUUID();
 const project = crypto.randomUUID();
 const otherProject = crypto.randomUUID();
 
-let admin: Client;
+onlyLocal(env);
+const admin = new Client({ connectionString: process.env.DATABASE_URL });
 let app: NestExpressApplication;
 let call: Awaited<ReturnType<typeof startApp>>['call'];
 let db: Database;
-let owner: Person;
-let editor: Person;
+let owner: { id: string; token: string };
+let editor: { id: string; token: string };
+
+const signUp = (name: string) => signUpWith(env, `${name}-${run}@example.com`);
 
 /** The owner's own token, changed and signed again. */
 const forged = (change: JWTPayload, secret = env.SUPABASE_JWT_SECRET!) =>
   new SignJWT({ ...decodeJwt(owner.token), ...change }).setProtectedHeader({ alg: 'HS256' }).sign(new TextEncoder().encode(secret));
 
 beforeAll(async () => {
-  admin = await connectAsAdmin();
-  [owner, editor] = await Promise.all([signUp(`owner-${run}`), signUp(`editor-${run}`)]);
+  await admin.connect();
+  [owner, editor] = await Promise.all([signUp('owner'), signUp('editor')]);
   await admin.query('insert into projects (id, name) values ($1, $3), ($2, $3)', [project, otherProject, run]);
   await admin.query(`insert into memberships values ($1, $2, 'owner'), ($1, $3, 'editor')`, [project, owner.id, editor.id]);
   ({ app, call } = await startApp(env, { controllers: [ProjectController], mayCallSdk: (origin) => origin === 'https://customer.example.com' }));
@@ -69,7 +74,7 @@ describe('GET /v1/me', () => {
   });
 
   it('refuses a valid token whose account was deleted', async () => {
-    const gone = await signUp(`gone-${run}`);
+    const gone = await signUp('gone');
     expect(await status('/v1/me', withToken(gone.token))).toBe(200);
     await admin.query('delete from auth.users where id = $1', [gone.id]);
     expect(await status('/v1/me', withToken(gone.token))).toBe(401);

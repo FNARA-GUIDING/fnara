@@ -5,6 +5,10 @@ import type { IncomingMessage } from 'node:http';
 import { AssetsModule } from './assets/assets.module.js';
 import { CoreModule } from './core.module.js';
 import { ENV, type Env } from './env.js';
+import { cleanText } from './events/clean-text.js';
+import { EventWriter } from './events/event-writer.js';
+import { EventsController } from './events/events.controller.js';
+import { People } from './events/people.js';
 import { GuidesModule } from './guides/guides.module.js';
 import { HealthController } from './health.controller.js';
 import { corsPolicies, WEBSITE_CHECK } from './http/cors.js';
@@ -16,9 +20,12 @@ import { isSdkPath } from './sdk/sdk-access.js';
 import { WebsitesController } from './websites/websites.controller.js';
 
 /** `sendBeacon` sends JSON as text, because that needs no preflight. */
-const readSdkBody = express.json({ type: ['application/json', 'text/plain'] });
+const readSdkBody = express.json({ type: ['application/json', 'text/plain'], reviver: (_, value: unknown) => (typeof value === 'string' ? cleanText(value) : value) });
 
-@Module({ controllers: [HealthController, MeController, WebsitesController, KeysController] })
+@Module({
+  controllers: [HealthController, MeController, WebsitesController, KeysController, EventsController],
+  providers: [EventWriter, People],
+})
 export class AppModule {
   static with(env: Env): DynamicModule {
     return { module: AppModule, imports: [CoreModule.with(env), WorkspacesModule, AssetsModule, GuidesModule] };

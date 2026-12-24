@@ -1,13 +1,16 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { AllowedWebsite, ProjectKey, Websites } from '@fnara/contracts';
 import { Client } from 'pg';
+import { loadEnv } from '../env.js';
 import { ProjectKeys } from '../keys/project-keys.js';
 import { TurnedAway } from '../sdk/turned-away.js';
-import { env, signUp } from '../testing/local-stack.js';
+import { onlyLocal, signUp } from '../testing/local-stack.js';
 import { SdkController } from '../testing/sdk.controller.js';
 import { captureLogs, startApp } from '../testing/test-app.js';
 
 // Websites and keys, from the dashboard's endpoints to a request from a website. Everything made here is deleted at the end.
+const env = loadEnv();
+onlyLocal(env);
 const run = crypto.randomUUID();
 const project = crypto.randomUUID();
 const otherProject = crypto.randomUUID();
@@ -21,7 +24,7 @@ let editor: string;
 
 beforeAll(async () => {
   await admin.connect();
-  const [one, two] = await Promise.all([signUp(`owner-${run}`), signUp(`editor-${run}`)]);
+  const [one, two] = await Promise.all([signUp(env, `owner-${run}@example.com`), signUp(env, `editor-${run}@example.com`)]);
   [owner, editor] = [one.token, two.token];
   await admin.query('insert into projects (id, name) values ($1, $3), ($2, $3)', [project, otherProject, run]);
   await admin.query(`insert into memberships values ($1, $2, 'owner'), ($1, $3, 'editor')`, [project, one.id, two.id]);
@@ -55,7 +58,7 @@ const replace = async (kind: string, keepOldForDays: number) =>
 
 /** What the SDK does. */
 const send = async (projectKey: string | null, origin = SITE, api = call) =>
-  (await api('/sdk/events', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ projectKey }) })).status;
+  (await api('/sdk/test', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ projectKey }) })).status;
 const turnedAway = async (count: number) =>
   vi.waitFor(async () => {
     const list = (await websites()).turnedAway;
