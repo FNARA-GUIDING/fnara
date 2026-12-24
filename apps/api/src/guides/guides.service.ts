@@ -12,6 +12,7 @@ import type {
   UpdateGuide,
 } from '@fnara/contracts';
 import { checkGuideDraft } from '@fnara/contracts/schemas';
+import { changeStage, listVersions, lockItem, missing, replaceDraft, SAVED, type StageAction, versionBody } from '../content/items.js';
 import { Database, type Queryable } from '../database.js';
 import { ApiError } from '../http/api-error.js';
 import { invalidInput } from '../http/input.pipe.js';
@@ -21,30 +22,12 @@ import { lockProject, requestRelease } from '../releases/release-requests.js';
 import { describeChanges } from './changes.js';
 import { STARTERS } from './starters.js';
 
-const NAME = (account: string) => `coalesce(nullif(${account}.name, ''), ${account}.email)`;
-const SUMMARY = `
-  i.id, i.name, f.type, i.stage, f.folder_id as "folderId", coalesce(i.draft_revision > v.draft_revision, false) as "hasUnpublishedChanges",
-  i.created_at as "createdAt", i.draft_saved_at as "savedAt", ${NAME('a')} as "savedBy"`;
+const SUMMARY = `i.id, i.name, f.type, f.folder_id as "folderId", ${SAVED}`;
 const GUIDES = `
   content_items i
   join flows f on f.project_id = i.project_id and f.id = i.id
   left join content_versions v on v.id = i.live_version_id
   left join accounts a on a.id = i.draft_saved_by`;
-
-type StageAction = 'pause' | 'resume' | 'unpublish' | 'archive' | 'unarchive';
-/** `to` is SQL. The live version stays on the guide, except after `unpublish`: then only the history has it. */
-const STAGE_CHANGES: Record<StageAction, { from: GuideStage[]; to: string; refusal: string }> = {
-  pause: { from: ['published'], to: `'paused'`, refusal: 'This guide is not live, so it cannot be paused.' },
-  resume: { from: ['paused'], to: `'published'`, refusal: 'This guide is not paused, so it cannot be resumed.' },
-  unpublish: { from: ['published', 'paused'], to: `'draft'`, refusal: 'This guide is not published.' },
-  archive: { from: ['draft', 'published', 'paused'], to: `'archived'`, refusal: 'This guide is already archived.' },
-  // Never straight back to people.
-  unarchive: {
-    from: ['archived'],
-    to: `case when live_version_id is null then 'draft' else 'paused' end`,
-    refusal: 'This guide is not archived.',
-  },
-};
 
 /**
  * The draft is `content_items.draft`, and people see `live_version_id`. Only publishing (`Publisher`)
@@ -74,7 +57,7 @@ export class GuidesService {
       `select ${SUMMARY}, i.draft, i.draft_revision as revision from ${GUIDES} where i.project_id = $1 and i.id = $2`,
       [projectId, id],
     );
-    if (!guide) throw noGuide();
+    if (!guide) throw missing('guide');
     return guide;
   }
 
@@ -118,30 +101,17 @@ export class GuidesService {
   restore(projectId: string, accountId: string, id: string, number: number, revision: number): Promise<Guide> {
     return this.db.transaction(async (tx) => {
       await lock(tx, projectId, id);
-      const [version] = await tx.query<{ body: object }>(
-        'select body from content_versions where project_id = $1 and item_id = $2 and number = $3',
-        [projectId, id, number],
-      );
-      if (!version) throw new ApiError('not_found', 'This guide has no such version.');
-      return this.replaceDraft(tx, projectId, accountId, id, revision, version.body);
+      return this.replaceDraft(tx, projectId, accountId, id, revision, await versionBody(tx, projectId, 'guide', id, number));
     });
   }
 
   changeStage(projectId: string, accountId: string, id: string, action: StageAction): Promise<Guide> {
-    const { from, to, refusal } = STAGE_CHANGES[action];
     return this.db.transaction(async (tx) => {
       await lockProject(tx, projectId);
-      const { stage } = await lock(tx, projectId, id);
-      if (!from.includes(stage)) throw new ApiError('conflict', refusal);
-      await tx.query(
-        `update content_items set stage = (${to})::content_stage, live_version_id = case when $3 then null else live_version_id end
-         where project_id = $1 and id = $2`,
-        [projectId, id, action === 'unpublish'],
-      );
-      const guide = await this.one(projectId, id, tx);
-      if (guide.stage === 'published') await checkTogether(tx, projectId, id);
-      if (stage === 'published' || guide.stage === 'published') await requestRelease(tx, projectId, accountId);
-      return guide;
+      const [before, after] = await changeStage(tx, projectId, 'guide', id, action);
+      if (after === 'published') await checkTogether(tx, projectId, id);
+      if (before === 'published' || after === 'published') await requestRelease(tx, projectId, accountId);
+      return this.one(projectId, id, tx);
     });
   }
 
@@ -169,24 +139,14 @@ export class GuidesService {
       `select f.type, i.draft, v.body as live from ${GUIDES} where i.project_id = $1 and i.id = $2`,
       [projectId, id],
     );
-    if (!guide) throw noGuide();
+    if (!guide) throw missing('guide');
     const { type, draft, live } = guide;
     return { changes: live ? describeChanges(type, live, draft) : ['Goes live for the first time'] };
   }
 
   /** Newest first. */
-  async versions(projectId: string, id: string): Promise<GuideVersion[]> {
-    const versions = await this.db.query<GuideVersion>(
-      `select v.number, v.id is not distinct from i.live_version_id as "isLive", v.created_at as "publishedAt", ${NAME('a')} as "publishedBy"
-       from content_versions v
-       join content_items i on i.project_id = v.project_id and i.id = v.item_id and i.kind = 'guide'
-       left join accounts a on a.id = v.published_by
-       where v.project_id = $1 and v.item_id = $2
-       order by v.number desc`,
-      [projectId, id],
-    );
-    if (versions.length === 0) await this.one(projectId, id);
-    return versions;
+  versions(projectId: string, id: string): Promise<GuideVersion[]> {
+    return listVersions(this.db, projectId, 'guide', id);
   }
 
   private async add(
@@ -205,28 +165,16 @@ export class GuidesService {
 
   /** On a guide that is locked. */
   private async replaceDraft(tx: Queryable, projectId: string, accountId: string, id: string, revision: number, draft: object): Promise<Guide> {
-    const saved = await tx.query(
-      `update content_items set draft = $4, draft_revision = draft_revision + 1, draft_saved_by = $5, draft_saved_at = now()
-       where project_id = $1 and id = $2 and draft_revision = $3 returning id`,
-      [projectId, id, revision, JSON.stringify(draft), accountId],
-    );
-    const guide = await this.one(projectId, id, tx);
-    if (saved.length === 0) {
-      throw new ApiError('conflict', `${guide.savedBy ?? 'Someone'} saved this guide after you opened it. Reload to get the latest version.`);
-    }
-    return guide;
+    await replaceDraft(tx, { projectId, accountId, kind: 'guide', id, revision, draft });
+    return this.one(projectId, id, tx);
   }
 }
 
 /** Until the transaction ends, nobody else changes or deletes this guide. */
 async function lock(tx: Queryable, projectId: string, id: string): Promise<{ type: FlowType; stage: GuideStage }> {
-  const [guide] = await tx.query<{ type: FlowType; stage: GuideStage }>(
-    `select f.type, i.stage from content_items i join flows f on f.project_id = i.project_id and f.id = i.id
-     where i.project_id = $1 and i.id = $2 for update of i`,
-    [projectId, id],
-  );
-  if (!guide) throw noGuide();
-  return guide;
+  const stage = await lockItem(tx, projectId, 'guide', id);
+  const [flow] = await tx.query<{ type: FlowType }>('select type from flows where project_id = $1 and id = $2', [projectId, id]);
+  return { type: flow!.type, stage };
 }
 
 /** Others may have gone live while this guide was paused, such as another resource center. */
@@ -241,8 +189,6 @@ async function checkFolder(tx: Queryable, projectId: string, folderId: string | 
   const folders = await tx.query('select id from folders where project_id = $1 and id = $2 for key share', [projectId, folderId]);
   if (folders.length === 0) throw invalidInput([{ path: ['folderId'], message: 'This folder does not exist. It may have been deleted.' }]);
 }
-
-const noGuide = () => new ApiError('not_found', 'This guide does not exist. It may have been deleted.');
 
 function stillUsed(names: string[]): string {
   const shown = names.slice(0, 3).map((name) => `"${name}"`);

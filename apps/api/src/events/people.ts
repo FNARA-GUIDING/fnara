@@ -34,7 +34,7 @@ export class People {
   }
 
   /** The person's row, made if needed. Others who write for them wait until this transaction ends. */
-  private async lock(tx: Queryable, column: 'anonymous_id' | 'external_id', projectId: string, value: string) {
+  async lock(tx: Queryable, column: 'anonymous_id' | 'external_id', projectId: string, value: string) {
     const [row] = await tx.query<{ id: string; traits: Traits; merged_into: string | null }>(
       `insert into end_users (project_id, ${column}) values ($1, $2)
        on conflict (project_id, ${column}) do update set last_seen_at = now() returning id, traits, merged_into`,

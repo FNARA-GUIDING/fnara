@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ChecklistFlow, Flow } from '../flows.js';
 import type { Release } from '../release.js';
-import { blocksSchema, hasButton, leavesPage } from './blocks.js';
+import { blockSchema, blocksSchema, hasButton, leavesPage } from './blocks.js';
 import { dateTimeSchema, hexColorSchema, httpUrlSchema, idSchema, languageCodeSchema, listOf, recordOf, text } from './common.js';
 import { flowSchema } from './flows.js';
 
@@ -56,9 +56,30 @@ export const articleCollectionSchema = z.strictObject({ id: idSchema, title: tex
 export const articleEntrySchema = z.strictObject({
   id: idSchema,
   title: text(200),
+  summary: text(500).optional(),
   collectionId: idSchema.optional(),
   files: filesSchema,
 });
+
+/** About twice an article of 5,000 words. */
+export const MAX_HTML = 100_000;
+const isEmptyHtml = (html: string) => !html.includes('<img') && !/\S/.test(html.replace(/<[^<>]*>/g, ''));
+
+/** Checks the size, not the markup: the API cleans that. */
+export const richTextBlockSchema = z.strictObject({
+  type: z.literal('html'),
+  id: idSchema,
+  html: z.string().max(MAX_HTML).refine((html) => !isEmptyHtml(html), 'Must not be empty'),
+});
+export const articleBlockSchema = z.discriminatedUnion('type', [...blockSchema.options, richTextBlockSchema]);
+export const articleBlocksSchema = listOf(articleBlockSchema, 1, 400).refine(
+  (blocks) => blocks.every((block) => block.type !== 'button' || block.action.type === 'open_page' || block.action.type === 'start_flow'),
+  'A button in an article opens a page or starts a guide',
+);
+
+export const articleFileSchema = z.strictObject({ id: idSchema, title: text(200), summary: text(500).optional(), blocks: articleBlocksSchema });
+export const articleSearchEntrySchema = z.strictObject({ id: idSchema, title: text(200), summary: text(500).optional(), words: z.string() });
+export const articleSearchFileSchema = z.strictObject({ items: listOf(articleSearchEntrySchema, 0, 5000) });
 
 export const articleIndexSchema = z.strictObject({
   collections: listOf(articleCollectionSchema, 0, 500),
@@ -190,8 +211,9 @@ function checkArticles({ articles, languages }: Release, report: Report): void {
 }
 
 // Addresses are left out: a translation is not checked as an address, so it must not replace one.
-const TEXT_FIELDS = new Set([
-  'alt', 'buttonLabel', 'finishedMessage', 'highLabel', 'label', 'lowLabel',
+/** The fields that can be translated. The last part of a translation key is one of them. */
+export const TEXT_FIELDS: ReadonlySet<string> = new Set([
+  'alt', 'buttonLabel', 'finishedMessage', 'highLabel', 'html', 'label', 'lowLabel',
   'subtitle', 'summary', 'text', 'thankYou', 'title',
 ]);
 

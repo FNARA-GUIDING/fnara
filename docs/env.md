@@ -3,7 +3,7 @@
 | Variable | Used by | Notes |
 |---|---|---|
 | `API_PORT` | api | Default 3000 |
-| `API_CORS_ORIGINS` | api | Comma-separated browser origins. The first is the dashboard's main address: invitation emails link to it. Add Netlify preview origins on staging, after it |
+| `API_CORS_ORIGINS` | api | Comma-separated browser origins. The first is the dashboard's main address: invitation emails and the RSS feed of the updates page link to it. Add Netlify preview origins on staging, after it |
 | `API_DATABASE_URL` | api | Required. Signs in as `fnara_api`, see [below](#the-apis-database-role). The API refuses to start as an administrator (`postgres`, `supabase_admin`) |
 | `SUPABASE_URL` | api | Required. Dev: `http://127.0.0.1:54321`. Access tokens must come from `<SUPABASE_URL>/auth/v1` |
 | `SUPABASE_JWT_SECRET` | api | Set it only when Supabase Auth signs tokens with a shared secret (HS256), like the local stack. Unset: the API reads the public keys of `SUPABASE_URL` |
