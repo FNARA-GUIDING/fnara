@@ -13,7 +13,7 @@ test('every table belongs to a project', () => {
   const without = rows(`
     select name from (${TABLES}) t
     where not exists (select from pg_attribute where attrelid = t.oid and attname = 'project_id' and attnotnull) order by name`);
-  assert.deepEqual(without.map((t) => t.name), ['accounts', 'projects']);
+  assert.deepEqual(without.map((t) => t.name), ['accounts', 'deleted_projects', 'projects']);
 });
 
 test('every foreign key to a project-owned table carries the project id', () => {
@@ -26,7 +26,7 @@ test('every foreign key to a project-owned table carries the project id', () => 
 
 test('every table reaches its project through a foreign key', () => {
   const owned = new Set(foreignKeys.filter((k) => k.columns.includes('project_id')).map((k) => k.child));
-  const tables = rows(TABLES).map((t) => t.name).filter((name) => name !== 'accounts' && name !== 'projects');
+  const tables = rows(TABLES).map((t) => t.name).filter((name) => !['accounts', 'projects', 'deleted_projects'].includes(name));
   assert.deepEqual(tables.filter((name) => !owned.has(name)), []);
 });
 

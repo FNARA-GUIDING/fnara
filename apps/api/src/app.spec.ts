@@ -202,6 +202,14 @@ describe('CORS', () => {
     expect(response.headers.get('access-control-expose-headers')).toBe('X-Request-Id');
   });
 
+  it('lets the dashboard read why a body was refused', async () => {
+    for (const [body, status] of [['{"name": broken', 400], [JSON.stringify({ name: 'x'.repeat(200_000) }), 413]] as const) {
+      const request = send(body);
+      const response = await call(`/v1/projects/${MINE}/guides`, { ...request, headers: { ...request.headers, origin: DASHBOARD } });
+      expect({ status: response.status, origin: response.headers.get('access-control-allow-origin') }).toEqual({ status, origin: DASHBOARD });
+    }
+  });
+
   it('lets no website call the rest', async () => {
     for (const path of ['/health', '/v1x', '/sdkx']) expect(await allowed(path, DASHBOARD)).toBeNull();
   });
@@ -220,5 +228,13 @@ describe('without a database', () => {
     expect((await lonely.call('/health')).status).toBe(200);
     await expectError(await lonely.call('/v1/me', withToken(token)), 503, 'unavailable');
     await lonely.app.close();
+  });
+});
+
+describe('without the key to storage', () => {
+  it('starts, warns, and says that pictures are unavailable', async () => {
+    expect(logs.text()).toContain('SUPABASE_SERVICE_ROLE_KEY is not set');
+    await expectError(await call(`/v1/projects/${MINE}/assets`, send('{"type":"image/png","size":10}')), 503, 'unavailable');
+    await expectError(await call(`/v1/projects/${MINE}/assets`, send('{"type":"image/png","size":0}')), 400, 'invalid_input');
   });
 });
