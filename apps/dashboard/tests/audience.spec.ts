@@ -1,0 +1,238 @@
+import AxeBuilder from '@axe-core/playwright';
+import { checkGuideDraft, targetingSchema } from '@fnara/contracts/schemas';
+import type { PersonRules, Targeting } from '@fnara/contracts';
+import { expect, test, type Page } from '@playwright/test';
+import { Backend, at, guides, tidemark } from './backend';
+
+test.use({ timezoneId: 'Africa/Tunis' });
+
+const tour = '00000000-0000-0000-0000-0000000000a1';
+const center = '00000000-0000-0000-0000-0000000000a4';
+const everyone: Targeting = { pages: [], people: { match: 'all', rules: [] }, trigger: { type: 'page_load' }, repeat: 'once', delaySeconds: 0, priority: 50 };
+const attributes = [{ name: 'beta', type: 'boolean' }, { name: 'plan', type: 'text' }, { name: 'seats', type: 'number' }, { name: 'signedUp', type: 'date' }];
+
+/** `matching` is how many of the 120 known people pass rules. */
+class AudienceBackend extends Backend {
+  matching = 7;
+  known = 120;
+  names = true;
+  readonly counted: PersonRules[] = [];
+  /** What the API would have refused to save. */
+  readonly refused: unknown[] = [];
+
+  override async signIn(page: Page): Promise<this> {
+    await super.signIn(page);
+    await page.route('http://localhost:3000/v1/projects/*/people/*', (route) => {
+      const [, last] = /\/people\/(\w+)$/.exec(new URL(route.request().url()).pathname)!;
+      if (last === 'search') {
+        const { rules } = route.request().postDataJSON();
+        if (rules) this.counted.push(rules);
+        const all = rules?.rules.length ? this.matching : this.known;
+        return route.fulfill({ json: { people: [], pageSize: 50, counts: { all, new: 0, active: 0, inactive: 0 } } });
+      }
+      if (!this.names) return route.abort();
+      return route.fulfill({ json: last === 'attributes' ? attributes : [{ name: 'trip_saved' }] });
+    });
+    page.on('request', (request) => {
+      if (request.method() === 'PUT' && request.url().endsWith('/draft')) this.refused.push(...checkGuideDraft('survey', request.postDataJSON().draft));
+    });
+    return this;
+  }
+
+  targeting = (id = tour) => this.guides.find((entry) => entry.id === id)!.draft['targeting'] as Targeting;
+}
+
+const open = async (page: Page, targeting: Partial<Targeting> = {}, change: Partial<AudienceBackend> = {}, id = tour) => {
+  const backend = await new AudienceBackend().signIn(page);
+  backend.guides = guides().map((entry) => ({ ...entry, draft: { ...entry.draft, targeting: { ...everyone, ...targeting } } }));
+  Object.assign(backend, change);
+  await page.goto(at(tidemark, `guides/${id}/audience`));
+  await expect(page.getByTestId('summary')).toBeVisible();
+  return backend;
+};
+const pageRule = (page: Page, n: number) => page.getByRole('group', { name: `Page rule ${n}`, exact: true });
+const userRule = (page: Page, n: number) => page.getByRole('group', { name: `User rule ${n}`, exact: true });
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const says = (page: Page) => page.getByTestId('summary');
+
+test('page rules are made, read back in words and saved', async ({ page }) => {
+  const backend = await open(page);
+  await expect(says(page)).toContainText('Everyone can see it on every page.');
+  await button(page, 'Add page rule').click();
+  await expect(pageRule(page, 1)).toContainText('Write a value');
+  await pageRule(page, 1).getByLabel('Value').fill('trips');
+  await expect(pageRule(page, 1).getByLabel('Value')).toHaveAttribute('aria-invalid', 'true');
+  await expect(pageRule(page, 1)).toContainText('A path starts with /');
+  await pageRule(page, 1).getByLabel('Value').fill('/trips');
+  await button(page, 'Add page rule').click();
+  await pageRule(page, 2).getByLabel('Joined with').selectOption('and');
+  await pageRule(page, 2).getByLabel('What to compare').selectOption('Address has the parameter');
+  await pageRule(page, 2).getByLabel('Value').fill('plan=pro');
+  await expect(says(page)).toContainText('on pages where the path starts with /trips and address has the parameter plan=pro.');
+  await expect.poll(() => backend.targeting().pages).toEqual([
+    { op: 'path_starts_with', value: '/trips', join: 'or' },
+    { op: 'has_param', value: 'plan=pro', join: 'and' },
+  ]);
+  await button(page, 'Remove page rule 1').click();
+  await expect(button(page, 'Add page rule')).toBeFocused();
+  await expect.poll(() => backend.targeting().pages).toHaveLength(1);
+  expect(backend.refused).toEqual([]);
+});
+
+test('user rules offer what fits the attribute, and count who matches', async ({ page }) => {
+  const backend = await open(page);
+  await expect(page.getByText('All 120 users we know match.')).toBeVisible();
+  await button(page, 'Add user rule').click();
+  const rule = userRule(page, 1);
+  await expect(rule.getByLabel('Attribute')).toHaveValue('beta');
+  await rule.getByLabel('Value').selectOption('no');
+  await expect(page.getByText('7 of the 120 users we know match.')).toBeVisible();
+  expect(backend.counted.at(-1)).toEqual({ match: 'all', rules: [{ trait: 'beta', op: 'is', value: false }] });
+
+  await rule.getByLabel('Attribute').fill('seats');
+  await rule.getByLabel('Attribute').blur();
+  await expect(rule.getByLabel('Comparison').getByRole('option')).toHaveText(['is', 'is not', 'is more than', 'is less than', 'is set', 'is not set']);
+  await expect(page.getByText('Finish the rules to see how many users match.')).toBeVisible();
+  await rule.getByLabel('Comparison').selectOption('is more than');
+  await rule.getByLabel('Value').fill('2.5');
+  await rule.getByLabel('Value').blur();
+  await expect(says(page)).toContainText('Users whose seats is more than 2.5 can see it');
+  // An emptied number comes back: the rule stays one that works.
+  await rule.getByLabel('Value').fill('');
+  await rule.getByLabel('Value').blur();
+  await expect(rule.getByLabel('Value')).toHaveValue('2.5');
+
+  await rule.getByLabel('Attribute').fill('signedUp');
+  await rule.getByLabel('Attribute').blur();
+  await rule.getByLabel('Value').fill('2026-02-01');
+  await rule.getByLabel('Value').blur();
+  await expect(rule).toContainText('Compared with the start of that day, in UTC.');
+  await expect.poll(() => backend.targeting().people.rules).toEqual([{ trait: 'signedUp', op: 'greater_than', value: '2026-02-01' }]);
+
+  await rule.getByLabel('Attribute').fill('company');
+  await rule.getByLabel('Attribute').blur();
+  await expect(rule).toContainText('Your site has not sent company yet.');
+  await expect(rule.getByLabel('Comparison').getByRole('option')).toHaveCount(9);
+  expect(backend.refused).toEqual([]);
+});
+
+test('nobody who matches is a warning, and no users at all is not', async ({ page }) => {
+  const people: PersonRules = { match: 'all', rules: [{ trait: 'plan', op: 'is', value: 'gold' }] };
+  const backend = await open(page, { people }, { matching: 0 });
+  await expect(page.locator('app-callout')).toContainText('None of the 120 users we know matches this rule.');
+  backend.known = 0;
+  await page.reload();
+  await expect(page.getByText('Your site has not sent any users yet')).toBeVisible();
+  await expect(page.locator('app-callout')).toHaveCount(0);
+});
+
+test('contradicting rules show a warning', async ({ page }) => {
+  await open(page, {
+    pages: [{ op: 'path_is', value: '/a', join: 'and' }, { op: 'path_is', value: '/b', join: 'and' }],
+    people: { match: 'all', rules: [{ trait: 'plan', op: 'is', value: 'pro' }, { trait: 'plan', op: 'is', value: 'free' }] },
+    startsAt: '2099-02-01T00:00:00Z',
+    endsAt: '2099-01-01T00:00:00Z',
+  });
+  const warnings = page.locator('app-callout');
+  await expect(warnings).toHaveText([/No page fits both “\/a” and “\/b”/, /plan cannot be “pro” and also/, /The end has to be after the start/]);
+  await pageRule(page, 2).getByLabel('Joined with').selectOption('or');
+  await page.getByLabel('Show it to users who match').selectOption('Any of the rules');
+  await page.getByLabel('End', { exact: true }).fill('');
+  await page.getByLabel('End', { exact: true }).blur();
+  await expect(warnings).toHaveCount(0);
+});
+
+test('every trigger can be made', async ({ page }) => {
+  const backend = await open(page);
+  const starts = page.getByLabel('What starts it');
+  await starts.selectOption('When your site sends an event');
+  await page.getByLabel('Name of the event').fill('trip_deleted');
+  await expect(page.getByText('Your site has not sent this event yet.')).toBeVisible();
+  await page.getByLabel('Name of the event').fill('trip_saved');
+  await expect(page.getByText('Exactly as your code sends it.')).toBeVisible();
+  await expect.poll(() => backend.targeting().trigger).toEqual({ type: 'event', name: 'trip_saved' });
+
+  await starts.selectOption('When they click an element');
+  await page.getByLabel('Element', { exact: true }).fill('#new[');
+  await expect(page.getByText('This is not a CSS selector that browsers know.')).toBeVisible();
+  await page.getByLabel('Element', { exact: true }).fill('#new-trip');
+  await expect(says(page)).toContainText('It starts when they click the element #new-trip.');
+  await starts.selectOption('When an element appears');
+  await page.getByLabel('Find the element by').selectOption('data-testid');
+  await expect.poll(() => backend.targeting().trigger).toEqual({ type: 'element', element: { selectors: [{ kind: 'testid', value: '#new-trip' }], grade: 'fragile' } });
+
+  await expect(page.getByLabel('Priority')).toBeVisible();
+  await starts.selectOption('Only from another guide, a link or your code');
+  for (const label of ['Show it again', 'Wait before it shows, in seconds', 'Priority']) await expect(page.getByLabel(label)).toHaveCount(0);
+  await expect.poll(() => backend.targeting().trigger).toEqual({ type: 'manual' });
+  expect(backend.refused).toEqual([]);
+});
+
+test('an element that was picked on the page is kept until another one is chosen', async ({ page }) => {
+  const element = { selectors: [{ kind: 'testid' as const, value: 'new' }, { kind: 'role' as const, value: 'button', name: 'New trip' }], grade: 'stable' as const };
+  const backend = await open(page, { trigger: { type: 'click', element } });
+  await expect(says(page)).toContainText('when they click the “New trip” button');
+  await page.getByLabel('What starts it').selectOption('When an element appears');
+  await expect.poll(() => backend.targeting().trigger).toEqual({ type: 'element', element });
+  await button(page, 'Choose another element').click();
+  await expect(page.getByLabel('Element', { exact: true })).toHaveValue('');
+});
+
+test('delay and priority take only numbers that the API takes', async ({ page }) => {
+  const backend = await open(page);
+  const delay = page.getByLabel('Wait before it shows, in seconds');
+  await delay.fill('601');
+  await delay.blur();
+  await expect(page.getByText('Write a whole number from 0 to 600.')).toBeVisible();
+  await delay.fill('5');
+  await page.getByLabel('Priority').fill('80');
+  await page.getByLabel('Priority').blur();
+  await page.getByLabel('Show it again').selectOption('Every time');
+  await expect(says(page)).toContainText('It starts when the page opens, after 5 seconds.');
+  await expect.poll(() => backend.targeting()).toEqual({ ...everyone, delaySeconds: 5, priority: 80, repeat: 'always' });
+  expect(backend.refused).toEqual([]);
+});
+
+test('dates say their time zone, and can be removed', async ({ page }) => {
+  const backend = await open(page);
+  const start = page.getByLabel('Start', { exact: true });
+  await expect(page.getByText('Your time zone: Africa/Tunis, GMT+01:00.')).toHaveCount(2);
+  await start.fill('2099-06-01T09:30');
+  await start.blur();
+  await expect(says(page)).toContainText('It is live from 1 Jun 2099, 09:30 (Africa/Tunis, GMT+01:00).');
+  await expect.poll(() => backend.targeting().startsAt).toBe('2099-06-01T08:30:00.000Z');
+  expect(targetingSchema.safeParse(backend.targeting()).success).toBe(true);
+  await start.fill('');
+  await start.blur();
+  await expect.poll(() => backend.targeting()).toEqual(everyone);
+});
+
+test('a resource center has no trigger, delay or repeat, and works without suggestions', async ({ page }) => {
+  await open(page, { repeat: 'always' }, { names: false }, center);
+  await expect(page.getByRole('heading', { name: 'When it shows' })).toHaveCount(0);
+  await expect(says(page).getByRole('listitem')).toHaveCount(1);
+  await button(page, 'Add user rule').click();
+  await userRule(page, 1).getByLabel('Attribute').fill('plan');
+  await userRule(page, 1).getByLabel('Value').fill('pro');
+  await expect(says(page)).toContainText('Users whose plan is “pro”');
+  await expect(userRule(page, 1)).not.toContainText('has not sent');
+});
+
+const full: Partial<Targeting> = {
+  pages: [{ op: 'path_is', value: '/a', join: 'and' }, { op: 'path_is', value: '/b', join: 'and' }, { op: 'url_matches', value: '(a+)+', join: 'or' }],
+  people: { match: 'all', rules: [{ trait: 'plan', op: 'contains', value: 'pro' }, { trait: 'seats', op: 'less_than', value: 3 }, { trait: 'signedUp', op: 'less_than', value: '2026-01-01T10:00:00Z' }, { trait: 'beta', op: 'is', value: true }, { trait: '', op: 'is_set' }] },
+  trigger: { type: 'click', element: { selectors: [{ kind: 'css', value: '#a[' }], grade: 'fragile' } },
+  endsAt: '2020-01-01T00:00:00Z',
+};
+for (const width of [390, 1280]) {
+  test(`fits and has no accessibility problems at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    for (const targeting of [full, { trigger: { type: 'event', name: '' } } satisfies Partial<Targeting>]) {
+      await open(page, targeting);
+      await expect(page.getByText(/Finish the rules|All 120/)).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(violations.map((found) => [found.id, ...found.nodes.map((node) => node.html)])).toEqual([]);
+    }
+  });
+}

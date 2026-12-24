@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type {
   AttributeDefinition,
+  EventDefinition,
   PeopleFilters,
   PeoplePage,
   PeopleQuery,
@@ -54,6 +55,10 @@ export class PeopleService {
 
   attributes(projectId: string): Promise<AttributeDefinition[]> {
     return this.db.query('select name, type from attribute_definitions where project_id = $1 order by lower(name), name', [projectId]);
+  }
+
+  events(projectId: string): Promise<EventDefinition[]> {
+    return this.db.query('select name from event_definitions where project_id = $1 order by lower(name), name', [projectId]);
   }
 
   /** The file in parts, for any number of people. A column for each attribute. What fails before the first part throws here. */

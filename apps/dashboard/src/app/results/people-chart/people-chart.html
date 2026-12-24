@@ -1,0 +1,87 @@
+@if (table()) {
+  <div class="max-h-[340px] overflow-auto" role="region" aria-label="People per day" tabindex="0">
+    <table class="w-full border-collapse text-start">
+      <thead>
+        <tr class="text-small text-ink-muted [&>th]:sticky [&>th]:top-0 [&>th]:bg-surface [&>th]:py-2 [&>th]:pe-4 [&>th]:text-start [&>th]:font-normal">
+          <th scope="col">Day</th>
+          <th scope="col" class="!text-end">Saw a guide</th>
+          <th scope="col" class="!text-end">Completed one</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (point of newestFirst(); track point.day) {
+          <tr class="[&>*]:border-t [&>*]:border-line [&>*]:py-2 [&>*]:pe-4">
+            <th scope="row" class="text-start font-normal whitespace-nowrap">{{ point.day }}</th>
+            <td class="text-end tabular-nums">{{ count(point.reached) }}</td>
+            <td class="text-end tabular-nums">{{ count(point.completed) }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+} @else {
+  <ul class="mb-4 flex flex-wrap gap-x-5 gap-y-1 text-small">
+    <li class="flex items-center gap-2">
+      <svg class="stroke-chart-1" width="24" height="4" aria-hidden="true"><line x1="0" y1="2" x2="24" y2="2" stroke-width="2" /></svg>Saw a guide
+    </li>
+    <li class="flex items-center gap-2">
+      <svg class="stroke-chart-2" width="24" height="4" aria-hidden="true"><line x1="0" y1="2" x2="24" y2="2" stroke-width="2" stroke-dasharray="6 4" /></svg>Completed one
+    </li>
+  </ul>
+  <div class="flex gap-3">
+    <div class="relative h-[220px] flex-none text-end text-small text-ink-muted tabular-nums" aria-hidden="true">
+      <!-- Holds the width: the numbers lie on their lines. -->
+      <span class="invisible">{{ lines().at(-1)!.text }}</span>
+      @for (line of lines(); track line.value) {
+        <span class="absolute end-0 -translate-y-1/2" [style.top.%]="line.y">{{ line.text }}</span>
+      }
+    </div>
+    <div class="min-w-0 flex-1">
+      <div
+        class="relative h-[220px] touch-pan-y rounded-sm"
+        role="slider"
+        tabindex="0"
+        aria-label="People per day"
+        aria-valuemin="0"
+        [attr.aria-valuemax]="points().length - 1"
+        [attr.aria-valuenow]="at() ?? points().length - 1"
+        [attr.aria-valuetext]="said()"
+        (pointermove)="point($event)"
+        (pointerdown)="point($event)"
+        (pointerleave)="at.set(null)"
+        (keydown)="press($event)"
+        (focus)="go(at() ?? points().length - 1)"
+        (blur)="at.set(null)"
+      >
+        @for (line of lines(); track line.value) {
+          <span class="absolute inset-x-0 h-px bg-line" [style.top.%]="line.y"></span>
+        }
+        <svg class="absolute inset-0 size-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <polygon class="fill-chart-1/10" [attr.points]="'0,100 ' + reachedLine() + ' 100,100'" />
+          <polyline class="fill-none stroke-chart-1" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" [attr.points]="reachedLine()" />
+          <polyline class="fill-none stroke-chart-2" stroke-width="2" stroke-linejoin="round" stroke-dasharray="6 4" vector-effect="non-scaling-stroke" [attr.points]="completedLine()" />
+        </svg>
+        @if (read(); as point) {
+          <span class="pointer-events-none absolute inset-y-0 w-px bg-line-strong" [style.left.%]="point.x"></span>
+          <span class="pointer-events-none absolute size-3 -translate-1/2 rounded-full border-2 border-surface bg-chart-1" [style.left.%]="point.x" [style.top.%]="point.reachedY"></span>
+          <span class="pointer-events-none absolute size-3 -translate-1/2 rounded-full border-2 border-surface bg-chart-2" [style.left.%]="point.x" [style.top.%]="point.completedY"></span>
+          <div
+            class="pointer-events-none absolute top-0 z-1 mx-3 grid gap-0.5 rounded-md bg-surface px-3 py-2 text-small whitespace-nowrap shadow-overlay tabular-nums"
+            data-testid="day"
+            [style.left.%]="point.x <= 50 ? point.x : null"
+            [style.right.%]="point.x > 50 ? 100 - point.x : null"
+          >
+            <p class="text-ink-muted">{{ point.day }}</p>
+            <p><b>{{ count(point.reached) }}</b> saw a guide</p>
+            <p><b>{{ count(point.completed) }}</b> completed one</p>
+          </div>
+        }
+      </div>
+      <div class="mt-2 flex justify-between text-small text-ink-muted" aria-hidden="true">
+        @for (date of dates(); track $index) {
+          <span>{{ date }}</span>
+        }
+      </div>
+    </div>
+  </div>
+}

@@ -51,6 +51,11 @@ export interface AttributeDefinition {
   type: 'text' | 'number' | 'boolean' | 'date';
 }
 
+/** An event of the site itself that was seen, to choose from as what starts a guide. */
+export interface EventDefinition {
+  name: string;
+}
+
 export interface PersonProfile extends PersonSummary {
   guides: PersonGuide[];
   /** Newest first. */

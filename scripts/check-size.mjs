@@ -11,6 +11,7 @@ const budgets = {
   'fnara-announcement.js': 8 * KB,
   'fnara-survey.js': 8 * KB,
   'fnara-checklist.js': 8 * KB,
+  'fnara-hotspot.js': 8 * KB,
   'fnara-resource-center.js': 12 * KB,
 };
 

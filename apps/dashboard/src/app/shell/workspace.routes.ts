@@ -12,7 +12,7 @@ const soon = (path: string, heading: string, text: string): Route => ({
 /** The pages under `/w/:workspaceId`. The names are in `pages.ts`. */
 export const workspaceRoutes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'overview' },
-  soon('overview', 'Overview', 'You will see here what needs a look and how your guides are doing.'),
+  { path: 'overview', title: 'Overview · Fnara', loadComponent: () => import('../overview/overview').then((m) => m.OverviewPage) },
   { path: 'guides', title: 'Guides · Fnara', loadComponent: () => import('../guides/guide-list/guide-list').then((m) => m.GuideList) },
   {
     path: 'guides/:guideId',

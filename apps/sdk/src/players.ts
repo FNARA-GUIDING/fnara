@@ -25,6 +25,10 @@ export interface PlayerContext {
   steps: string[];
   /** Keeps `steps` over a page load. `isOpen`: the tour goes on by itself on the next page. An empty list forgets them. */
   saveSteps(steps: string[], isOpen: boolean): void;
+  /** Hotspots only. Ids of those the person already opened, also on another page. */
+  opened: string[];
+  /** Keeps `opened` over a page load. An empty list forgets them. */
+  saveOpened(ids: string[]): void;
   /** The flow ended by itself. The core forgets it and does not call `stop`. */
   ended(): void;
 }
@@ -48,13 +52,14 @@ declare global {
   var FnaraParts: { [T in FlowType]?: { play: PlayerOf<T> } } | undefined;
 }
 
-/** Players inside the core file: tour, and later hotspot. */
+/** Players inside the core file. */
 const builtIn: { [T in FlowType]?: PlayerOf<T> } = { tour: playTour };
 
 /** Players in a file of their own. */
 const separate: { [T in FlowType]?: string } = {
   announcement: 'fnara-announcement.js',
   checklist: 'fnara-checklist.js',
+  hotspot: 'fnara-hotspot.js',
   survey: 'fnara-survey.js',
   resource_center: 'fnara-resource-center.js',
 };

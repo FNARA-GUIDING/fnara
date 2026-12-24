@@ -33,6 +33,8 @@ function play(content: AnnouncementContent, more: Partial<PlayerContext> = {}, t
     asked: false,
     steps: [],
     saveSteps: vi.fn(),
+    opened: [],
+    saveOpened: vi.fn(),
     ended,
     ...more,
   });
