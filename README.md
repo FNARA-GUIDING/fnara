@@ -8,6 +8,7 @@ Fnara is a monorepo: an Angular dashboard, a NestJS API, an embeddable SDK and s
 | API | `apps/api` | Backend service (NestJS) |
 | SDK | `apps/sdk` | Small script embedded in customer sites (15 KB budget) |
 | Studio | `apps/studio` | Editor UI the SDK loads on demand |
+| Demo site | `apps/demo` | A small website to try the SDK on, and the browser tests |
 | Contracts | `packages/contracts` | Shared types (Zod schemas live in `@fnara/contracts/schemas`, an example release in `@fnara/contracts/fixtures/release.json`) |
 | Targeting | `packages/targeting` | Decides who sees which guide, and when. Used by the SDK and the API (shared test cases in `@fnara/targeting/cases`) |
 | UI primitives | `packages/ui-primitives` | Shadow DOM helpers, used only by the SDK and studio |
@@ -34,7 +35,7 @@ corepack enable
 git clone <repo-url> fnara && cd fnara
 pnpm install
 pnpm dev:db      # starts local Supabase, applies migrations and seed data
-pnpm dev         # dashboard on :4200 and API on :3000, with live reload
+pnpm dev         # dashboard on :4200, API on :3000 and demo site on :4300
 ```
 
 Check that it worked:
@@ -56,6 +57,7 @@ The dev account exists only in local databases. You can also sign up with any em
 | Check everything before a PR (same as CI) | `pnpm verify` |
 | Test the database: rights, isolation, migrations (needs `pnpm dev:db`) | `pnpm test:db` |
 | Test the API with real sign-ins (needs `pnpm dev:db`) | `pnpm test:api` |
+| Test the built SDK in a real browser (first time: `pnpm --filter @fnara/demo exec playwright install chromium`) | `pnpm test:browser` |
 | Run one check | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
 | Work on one package only | `pnpm turbo run test --filter=@fnara/dashboard` |
 
@@ -63,7 +65,12 @@ The dev account exists only in local databases. You can also sign up with any em
 The dashboard and API start without the database, but anything that talks to Supabase needs `pnpm dev:db` first.
 `pnpm dev` gives the API the local values from `docker/dev/dev.env`. To change some, put them in `apps/api/.env`.
 
-Local addresses: dashboard http://localhost:4200, API http://localhost:3000, Supabase gateway http://127.0.0.1:54321, Studio http://127.0.0.1:54323, Postgres port 54322.
+Local addresses: dashboard http://localhost:4200, API http://localhost:3000, demo site http://localhost:4300, Supabase gateway http://127.0.0.1:54321, Studio http://127.0.0.1:54323, Postgres port 54322.
+
+The demo site (`apps/demo`) uses the example release from `packages/contracts/fixtures`, not the database. After a change in `apps/sdk`,
+run `pnpm turbo run build --filter=@fnara/sdk` and reload the page. `DEMO_PORT` moves the site to another port.
+Its `/strict` page shows what a site with a content security policy has to allow: the nonce on the snippet, and the CDN in `connect-src`.
+
 The local demo keys are in `docker/dev/dev.env`. They work only against the local stack. `npx supabase start` is an alternative to `pnpm dev:db` (same ports, run only one).
 
 ## Environments
@@ -109,7 +116,7 @@ Rules most likely to catch you out (full list in [`AGENTS.md`](AGENTS.md)):
 
 | Workflow | When it runs | What it does |
 |---|---|---|
-| **CI** | Every PR, and every push to `main` | Boundaries, lint, typecheck, test, build (changed packages only), SDK size |
+| **CI** | Every PR, and every push to `main` | Boundaries, lint, typecheck, test, build (changed packages only), SDK size. A second job runs `pnpm test:browser` |
 | **Database tests** | PRs and pushes to `main` or `dev` that touch `supabase/`, `docker/`, `apps/api/`, `packages/contracts/` or the scripts behind them | Starts the local stack and runs `pnpm test:db` and `pnpm test:api` |
 | **Deploy dashboard** | PRs that touch `apps/dashboard`, `packages/` or the lockfile | Builds a preview on Netlify against **staging** Supabase and comments the URL on the PR. Never touches production |
 | **Deploy database** | Push to `main` that changes `supabase/migrations/**`, or run manually | Applies the migrations to the staging Supabase project |

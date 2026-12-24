@@ -1,0 +1,14 @@
+{
+  "name": "@fnara/demo",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test:browser": "playwright test"
+  },
+  "dependencies": { "@fnara/contracts": "workspace:*", "@fnara/sdk": "workspace:*" },
+  "devDependencies": { "@fnara/tsconfig": "workspace:*", "@playwright/test": "1.63.0", "@types/node": "^24.0.0", "typescript": "~6.0.3" }
+}
