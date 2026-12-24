@@ -9,6 +9,7 @@ Fnara is a monorepo: an Angular dashboard, a NestJS API, an embeddable SDK and s
 | SDK | `apps/sdk` | Small script embedded in customer sites (15 KB budget) |
 | Studio | `apps/studio` | Editor UI the SDK loads on demand |
 | Contracts | `packages/contracts` | Shared types (Zod schemas live in `@fnara/contracts/schemas`, an example release in `@fnara/contracts/fixtures/release.json`) |
+| Targeting | `packages/targeting` | Decides who sees which guide, and when. Used by the SDK and the API (shared test cases in `@fnara/targeting/cases`) |
 | UI primitives | `packages/ui-primitives` | Shadow DOM helpers, used only by the SDK and studio |
 | Database | `supabase/` | Migrations and seed data |
 | Local stack | `docker/` | Local Supabase (Postgres, Auth, REST, Storage, Studio) and the Enterprise template |
@@ -86,7 +87,7 @@ The seeded dev account is described in [`docs/dev-account.md`](docs/dev-account.
 
 Rules most likely to catch you out (full list in [`AGENTS.md`](AGENTS.md)):
 
-- `apps/sdk` and `apps/studio` may import only `@fnara/contracts` (types) and `@fnara/ui-primitives`. No Zod, no third-party packages. `pnpm check:boundaries` enforces it.
+- `apps/sdk` and `apps/studio` may import only `@fnara/contracts` (types) and `@fnara/ui-primitives`, and the SDK also `@fnara/targeting`. No Zod, no third-party packages. `pnpm check:boundaries` enforces it.
 - Angular components keep their template in a separate `.html` file (`templateUrl`), not inline.
 - Never commit `.env` files. Do not bump the version, tag or deploy by hand.
 

@@ -4,8 +4,10 @@ Fnara monorepo: pnpm workspaces + Turborepo. See `.ai/plan.md` for decisions and
 
 ## Rules
 - `apps/sdk` and `apps/studio` may import only `@fnara/contracts` (types) and `@fnara/ui-primitives`.
+  `apps/sdk` may also import `@fnara/targeting`, but not its `/cases` (test data).
   No Zod, no third-party runtime packages, no Node built-ins, no apps. The studio is loaded by script injection.
 - `@fnara/contracts` root entry is types only. Zod lives in `@fnara/contracts/schemas`.
+- `@fnara/targeting` ships inside the SDK and runs in the API: it imports only `@fnara/contracts`, and has no DOM or Node access.
 - `ui-primitives` is used only by sdk and studio.
 - SDK budget: 15 KB minified and gzipped (`pnpm check:size`).
 - Do not upgrade PrimeNG past 21 (v22 needs a commercial licence) or TypeScript past 6 (Angular 21).

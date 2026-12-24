@@ -52,8 +52,9 @@ export interface Translation extends Language {
   texts: Record<string, string>;
 }
 
-/** Limits for flows that start by themselves. Left out: no limit. */
+/** Limits for flows that start by themselves, except the resource center. Left out: no limit. */
 export interface FrequencyLimits {
+  /** Different flows in any 24 hours. */
   maxPerDay?: number;
   hoursBetween?: number;
 }
