@@ -31,6 +31,16 @@ test('the list shows every guide with its status and numbers', async ({ page }) 
   await expect(names(page).first()).toHaveText('Help center');
 });
 
+test('a guide that more completed than saw shows 100%, and one that nobody saw has no share', async ({ page }) => {
+  const backend = await start(page);
+  const [first, second] = guides();
+  backend.guides = [{ ...first!, seen: 2, completed: 3 }, { ...second!, seen: 0, completed: 1 }];
+  await page.reload();
+  const row = (name: string) => page.getByRole('row').filter({ hasText: name });
+  await expect(row('Welcome to Tidemark').getByText(/^\d+%$/)).toHaveText('100%');
+  await expect(row('Get started')).toContainText(/None.*No data yet/s);
+});
+
 test('the filters survive a reload, the back button and a visit to a guide', async ({ page }) => {
   await start(page);
   await tab(page, 'Live').click();
