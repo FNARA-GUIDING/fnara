@@ -1,9 +1,4 @@
-import type { PageRule } from '@fnara/contracts';
-
-export interface PageRuleCheck {
-  rule: PageRule;
-  passed: boolean;
-}
+import type { PageRule, PageRuleCheck } from '@fnara/contracts';
 
 /** In browsers and in Node. Declared here because this package has neither's types. */
 declare const URL: new (url: string) => { pathname: string; searchParams: { getAll(name: string): string[] } };
