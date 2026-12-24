@@ -1,6 +1,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { AssetsModule } from './assets/assets.module.js';
 import { CoreModule } from './core.module.js';
 import { ENV, type Env } from './env.js';
 import { HealthController } from './health.controller.js';
@@ -18,7 +19,7 @@ const readSdkBody = express.json({ type: ['application/json', 'text/plain'] });
 @Module({ controllers: [HealthController, MeController, WebsitesController, KeysController], providers: [ProjectKeys], exports: [ProjectKeys] })
 export class AppModule {
   static with(env: Env): DynamicModule {
-    return { module: AppModule, imports: [CoreModule.with(env)] };
+    return { module: AppModule, imports: [CoreModule.with(env), AssetsModule] };
   }
 }
 

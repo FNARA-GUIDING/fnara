@@ -121,7 +121,7 @@ export const COUNT_ROWS = (into) => `
 create temporary table ${into} (name text, project_id uuid, count bigint);
 do $$ declare t record; p uuid; begin
   for t in select name, exists (select from pg_attribute where attrelid = q.oid and attname = 'project_id') as owned
-    from (${TABLES}) q where name <> 'accounts'
+    from (${TABLES}) q where name not in ('accounts', 'deleted_projects')
   loop
     foreach p in array array['${A}', '${B}']::uuid[] loop
       execute format('insert into ${into} select %L, $1, count(*) from public.%I where %I = $1',
