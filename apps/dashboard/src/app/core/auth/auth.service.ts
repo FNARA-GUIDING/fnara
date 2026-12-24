@@ -62,6 +62,39 @@ export class AuthService {
     return { error: null, needsConfirmation: data.session === null };
   }
 
+  /**
+   * Sends a link to choose a new password. False when there was no answer. Any other error is only logged: some come up
+   * only for addresses that have an account, such as too many emails to one address, so showing them would give it away.
+   */
+  async sendPasswordLink(email: string): Promise<boolean> {
+    const { error } = await this.client.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/reset-password` });
+    if (!error) return true;
+    if (error.name === 'AuthRetryableFetchError' && !error.status) return false;
+    console.error('The password link may not have been sent', error.code ?? error.status);
+    return true;
+  }
+
+  /** For whoever is signed in, also by the link in the email. */
+  async setPassword(password: string): Promise<AuthResult> {
+    const { error } = await this.client.updateUser({ password });
+    return { error: error?.message ?? null };
+  }
+
+  /** Asks for the current password first, so an open laptop is not enough to take over an account. */
+  async changePassword(current: string, password: string): Promise<AuthResult> {
+    const email = this.account()?.email;
+    if (!email) return { error: 'This account has no email address to sign in with.' };
+    const { error } = await this.client.signInWithPassword({ email, password: current });
+    if (error) return { error: error.code === 'invalid_credentials' ? 'The current password is not right.' : error.message };
+    return this.setPassword(password);
+  }
+
+  /** A trigger in the database copies the name to the account that teammates see. */
+  async rename(name: string): Promise<AuthResult> {
+    const { error } = await this.client.updateUser({ data: { name } });
+    return { error: error?.message ?? null };
+  }
+
   /** Null when the sign-in ran out and could not be renewed. */
   async accessToken(): Promise<string | null> {
     const { data } = await this.client.getSession();

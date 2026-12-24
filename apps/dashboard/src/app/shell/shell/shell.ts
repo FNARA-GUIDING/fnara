@@ -62,7 +62,12 @@ export class Shell {
       { label: 'New workspace', icon: 'plus', run: () => this.creating.set(true) },
     ],
   ]);
-  protected readonly accountMenu: MenuEntry[][] = [[{ label: 'Sign out', icon: 'signOut', run: () => void this.auth.signOut() }]];
+  protected readonly accountMenu: MenuEntry[][] = [
+    [
+      { label: 'Your account', icon: 'user', run: () => void this.router.navigateByUrl('/account') },
+      { label: 'Sign out', icon: 'signOut', run: () => void this.auth.signOut() },
+    ],
+  ];
 
   constructor() {
     effect(() => {
