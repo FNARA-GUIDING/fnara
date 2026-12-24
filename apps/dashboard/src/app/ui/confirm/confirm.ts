@@ -1,4 +1,7 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationStart, Router } from '@angular/router';
+import { filter } from 'rxjs';
 
 export interface ConfirmQuestion {
   title: string;
@@ -19,6 +22,17 @@ export class Confirm {
 
   /** Shown by the dialog in `app.html`. */
   readonly question = this._question.asReadonly();
+
+  constructor() {
+    // A question is about the page it was asked on, so leaving that page answers it with no.
+    // At the start of a navigation, not at its end: a `canDeactivate` guard asks in between, and that question stays.
+    inject(Router)
+      .events.pipe(
+        filter((event) => event instanceof NavigationStart),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => this.answer(false));
+  }
 
   /** True when the person agrees. */
   ask(question: ConfirmQuestion): Promise<boolean> {
