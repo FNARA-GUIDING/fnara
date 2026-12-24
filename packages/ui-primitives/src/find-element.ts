@@ -79,9 +79,25 @@ export function roleOf(el: Element): string | undefined {
   return clean(el.getAttribute('role')).split(' ')[0] || IMPLICIT_ROLES.find(([, css]) => matchesCss(el, css))?.[0];
 }
 
-/** A short version of the accessible name rules. Never returns what a person typed into a field. */
-export function nameOf(el: Element): string {
-  const { labels, type, value } = el as HTMLInputElement;
+/**
+ * The labels of every control in this root. Not `control.labels`: after a page change each of those lists
+ * walks the whole page again, which takes seconds for a page full of buttons.
+ */
+function labelsIn(root: Root): Map<Element, Element[]> {
+  const labels = new Map<Element, Element[]>();
+  for (const label of root.querySelectorAll<HTMLLabelElement>('label')) {
+    const { control } = label;
+    if (control) labels.set(control, [...(labels.get(control) ?? []), label]);
+  }
+  return labels;
+}
+
+/**
+ * A short version of the accessible name rules. Never returns what a person typed into a field.
+ * To name many elements, pass the labels of their root, so they are collected once.
+ */
+export function nameOf(el: Element, labels = labelsIn(el.getRootNode() as Root)): string {
+  const { type, value } = el as HTMLInputElement;
   const labelledBy = clean(el.getAttribute('aria-labelledby'))
     .split(' ')
     .map((id) => {
@@ -91,8 +107,7 @@ export function nameOf(el: Element): string {
   return (
     clean(labelledBy.join(' ')) ||
     clean(el.getAttribute('aria-label')) ||
-    // On a form, `labels` can be a field with that name. On a custom element it can be anything.
-    (el.localName !== 'form' && clean(Array.from(labels ?? [], textOf).join(' '))) ||
+    clean(labels.get(el)?.map(textOf).join(' ')) ||
     clean(el.getAttribute('alt')) ||
     (el.localName === 'input' && /^(button|submit|reset)$/.test(type) && clean(value)) ||
     textOf(el) ||
@@ -148,7 +163,10 @@ function matchesIn(root: Root, selector: Selector): Element[] {
   }
   if (kind === 'role') {
     const name = clean(selector.name);
-    return [...root.querySelectorAll(ANY_ROLE)].filter((el) => roleOf(el) === value && (!name || nameOf(el) === name));
+    const withRole = [...root.querySelectorAll(ANY_ROLE)].filter((el) => roleOf(el) === value);
+    if (!name || !withRole.length) return withRole;
+    const labels = labelsIn(root);
+    return withRole.filter((el) => nameOf(el, labels) === name);
   }
   try {
     return [...root.querySelectorAll(value)];

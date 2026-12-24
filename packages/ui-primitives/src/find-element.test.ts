@@ -84,7 +84,7 @@ describe('equal matches', () => {
   it('uses the next selector when the first is not unique', () => {
     page('<button data-testid="a">Edit</button><button data-testid="a">Copy</button>');
     expect(findElement(target(testid('a'), { kind: 'text', value: 'Copy' }))).toEqual({
-      element: pick('button:last-child'),
+      element: pick('body > button:last-child'),
       grade: 'usable',
     });
   });
@@ -138,6 +138,8 @@ describe('findElement', () => {
     ['<input type="submit" value="Send">', 'button', 'Send'],
     ['<a href="/x"><img alt=""> Docs</a>', 'link', 'Docs'],
     ['<label>Email <input></label>', 'textbox', 'Email'],
+    ['<label for="e">Work</label><label for="e">Email</label><input id="e">', 'textbox', 'Work Email'],
+    ['<label for="b">Dark mode</label><button id="b">Off</button>', 'button', 'Dark mode'],
     ['<h2 id="t">Plan</h2><nav aria-labelledby="t"></nav>', 'navigation', 'Plan'],
     ['<select title="Country"><option>Iceland</option></select>', 'combobox', 'Country'],
   ])('reads role and name of %s', (html, value, name) => {
@@ -163,6 +165,25 @@ describe('findElement', () => {
     page('<x-chart role="img">Sales</x-chart>');
     Object.assign(pick('x-chart'), { labels: { x: 'Month' } });
     expect(findElement(target({ kind: 'role', value: 'img', name: 'Sales' })).element).toBe(pick('x-chart'));
+  });
+
+  it('reads a label in the same shadow root', () => {
+    page('<label for="e">Phone</label><div></div>');
+    const root = pick('div').attachShadow({ mode: 'open' });
+    root.innerHTML = '<label for="e">Email</label><input id="e">';
+    expect(findElement(target({ kind: 'role', value: 'textbox', name: 'Email' })).element).toBe(pick('input', root));
+    expect(findElement(target({ kind: 'role', value: 'textbox', name: 'Phone' }))).toEqual(missing);
+  });
+
+  it('never asks a control for its labels: in a browser each time walks the whole page', () => {
+    page(`<label>All <button>x</button></label>${'<button>Edit</button>'.repeat(50)}<button>Save</button>`);
+    const read = vi.spyOn(HTMLButtonElement.prototype, 'labels', 'get');
+    const saved = describeElement(pick('body > button:last-child'));
+    expect(saved.selectors[0]).toEqual({ kind: 'role', value: 'button', name: 'Save' });
+    expect(findElement(saved).element).toBe(pick('body > button:last-child'));
+    expect(findElement(target({ kind: 'role', value: 'button', name: 'All x' })).element).toBe(pick('label button'));
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
   });
 
   it('treats invalid CSS as no match', () => {
