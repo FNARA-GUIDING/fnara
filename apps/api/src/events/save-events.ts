@@ -33,7 +33,7 @@ export async function saveEvents(tx: Queryable, received: ReceivedEvent[]): Prom
 
   const rows = [...events.values()].flatMap(({ projectId, person, event }) => {
     const endUserId = people.get(personKey(projectId, person));
-    // The project was deleted.
+    // The project was deleted, or is being deleted.
     if (!endUserId) return [];
     // One id that does not exist would make the database refuse the whole group.
     const flowId = 'flowId' in event ? existing(flows, projectId, event.flowId) : null;
@@ -73,7 +73,10 @@ export async function saveEvents(tx: Queryable, received: ReceivedEvent[]): Prom
   await saveEventNames(tx, stored);
 }
 
-/** Makes the people that are new, and gives the id of each. */
+/**
+ * Makes the people that are new, and gives the id of each. Only deleting a project locks out `key share`. That can take minutes,
+ * so its events are left out as if it were gone: waiting would hold up the events of every other project.
+ */
 async function savePeople(tx: Queryable, received: ReceivedEvent[]): Promise<Map<string, string>> {
   const ids = new Map<string, string>();
   const people = new Map(received.map(({ projectId, person }) => [personKey(projectId, person), { projectId, person }]));
@@ -84,7 +87,7 @@ async function savePeople(tx: Queryable, received: ReceivedEvent[]): Promise<Map
     const rows = await tx.query<{ project_id: string; key: string; id: string }>(
       `insert into end_users (project_id, ${column})
        select p.id, r.key from json_to_recordset($1) as r (project_id uuid, key text) join projects p on p.id = r.project_id
-       order by p.id, r.key
+       order by p.id, r.key for key share of p skip locked
        on conflict (project_id, ${column}) do update set last_seen_at = now()
        returning project_id, ${column} as key, coalesce(merged_into, id) as id`,
       [JSON.stringify(group.map(({ projectId, person }) => ({ project_id: projectId, key: person.id })))],

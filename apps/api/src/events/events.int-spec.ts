@@ -1,5 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { FlowProgress, IdentifyAnswer } from '@fnara/contracts';
+import type { FlowProgress, IdentifyAnswer, SdkEvent } from '@fnara/contracts';
 import { Client } from 'pg';
 import { loadEnv } from '../env.js';
 import { onlyLocal } from '../testing/local-stack.js';
@@ -108,6 +108,18 @@ describe('events', () => {
       { flow_id: null, article_id: null, count: 4 },
     ]);
     expect([...(await identify(ann)).keys()]).toEqual([tour]);
+  });
+
+  it('do not wait for the deletion of another project', async () => {
+    await admin.query('begin');
+    try {
+      await admin.query('delete from projects where id = $1', [otherProject]);
+      app.get(EventWriter).add([otherProject, project].map((projectId) => ({ projectId, person: ann, event: event('custom', { name: 'Order placed' }) as SdkEvent })));
+      await flush();
+      expect(await stored()).toHaveLength(1);
+    } finally {
+      await admin.query('rollback');
+    }
   });
 
   it('of a deleted project do not take the others down', async () => {
