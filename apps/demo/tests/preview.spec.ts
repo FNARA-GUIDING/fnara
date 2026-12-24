@@ -1,0 +1,258 @@
+/** The dashboard's preview (`fnara-preview.js`) must show a step the way the tour shows it on a site. */
+import fixture from '@fnara/contracts/fixtures/release.json' with { type: 'json' };
+import type { Block, PreviewInput, Release, TourFlow, TourStep } from '@fnara/contracts';
+import { expect, test, type Page } from '@playwright/test';
+
+const release = fixture as Release;
+const tour = release.flows.find((flow): flow is TourFlow => flow.type === 'tour')!;
+const PICTURE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const DIM = 'rgba(20, 14, 44, 0.45)';
+const VIDEO = 'https://www.youtube.com/watch?v=M7lc1UVf-VE';
+
+type Box = { left: number; top: number; width: number; height: number };
+type Sdk = { Fnara: { start(id: string): void }; FnaraPreview: { show(input: PreviewInput): void } };
+
+/** The blocks of the example tour, which the translations of the release belong to. */
+const blocksOf = (id: string) => tour.content.steps.find((step) => step.id === id)!.blocks;
+const everything: Block[] = [...blocksOf('finish'), { type: 'video', id: 'video', url: VIDEO }];
+
+function step(id: string, more: Partial<TourStep> = {}): TourStep {
+  return { id, blocks: blocksOf('hello'), placement: 'center', size: 'medium', dim: true, advance: { type: 'button' }, onMissing: 'wait', ...more };
+}
+
+const input = (steps: TourStep[], more: Partial<PreviewInput> = {}): PreviewInput => ({
+  flow: { id: tour.id, type: 'tour', content: { steps, showBack: true, showProgress: true } },
+  stepId: steps[steps.length - 1]!.id,
+  theme: release.theme,
+  languages: release.languages,
+  language: 'en',
+  ...more,
+});
+
+const show = (page: Page, value: PreviewInput) => page.evaluate((value) => (window as unknown as Sdk).FnaraPreview.show(value), value);
+const card = (page: Page) => page.locator('#fnara-overlay-root .card');
+const part = (page: Page, name: string) => page.locator(`#fnara-overlay-root .${name}`);
+
+/** A blank page of its own, as the dashboard's frame will be. Returns what went wrong on it. */
+async function openPreview(page: Page, baseURL: string): Promise<string[]> {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+  const cdn = baseURL.replace('localhost', '127.0.0.1');
+  // A real page first: Chromium lets a page that Playwright made up read nothing from this machine.
+  await page.goto('/nothing');
+  await page.setContent('<!doctype html><html lang="en"><title>Preview</title><link rel="icon" href="data:,"><body>');
+  await page.addScriptTag({ url: `${cdn}/fnara-preview.js` });
+  errors.length = 0;
+  return errors;
+}
+
+/** Plays the tour on the site up to its last step, with a button where the preview has its box. */
+async function playOnSite(page: Page, value: PreviewInput, box: Box | undefined, path: string) {
+  const targeting = { ...tour.targeting, trigger: { type: 'manual' } };
+  const flow = { ...tour, targeting, content: value.flow.content };
+  await page.route('**/release.json*', (route) =>
+    route.fulfill({ json: { ...release, flows: [flow] }, headers: { 'access-control-allow-origin': '*' } }),
+  );
+  await page.goto(path);
+  if (box) {
+    await page.evaluate((box) => {
+      const target = document.body.appendChild(Object.assign(document.createElement('button'), { id: 'stand', textContent: 'x' }));
+      const { left, top, width, height } = box;
+      Object.assign(target.style, { position: 'fixed', margin: '0', padding: '0', boxSizing: 'border-box', left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+    }, box);
+  }
+  await page.evaluate((id) => (window as unknown as Sdk).Fnara.start(id), tour.id);
+  for (let i = 1; i < value.flow.content.steps.length; i++) await card(page).getByRole('button', { name: 'Next' }).click();
+}
+
+/** The card and the bright part as they are written, with their places. Without what only the preview adds to a video. */
+const markup = async (page: Page) => {
+  const written = [await card(page).evaluate((element) => element.outerHTML.replaceAll(' inert=""', ''))];
+  for (const spot of await part(page, 'spot').all()) written.push(await spot.evaluate((element) => element.outerHTML));
+  return written;
+};
+
+/** The card reaches its place after pictures and fonts, and the player moves it every frame. */
+async function settled(page: Page) {
+  let before: string[] = [];
+  await expect(async () => {
+    const now = await markup(page);
+    const isSame = JSON.stringify(now) === JSON.stringify(before);
+    before = now;
+    expect(isSame).toBe(true);
+  }).toPass({ intervals: [100] });
+  return before;
+}
+
+const boxOf = async (page: Page, name: string): Promise<Box> => {
+  const { x: left, y: top, width, height } = (await part(page, name).boundingBox())!;
+  return { left, top, width, height };
+};
+
+const element = { selectors: [{ kind: 'css' as const, value: '#stand' }], grade: 'stable' as const };
+/** One step before it, so it has Back and two dots. */
+const first = step('hello', { size: 'small', blocks: [{ type: 'button', id: 'go', label: 'Next', style: 'primary', action: { type: 'next' } }] });
+
+const CASES: [string, TourStep, { language?: string; path?: string }?][] = [
+  ...(['auto', 'top', 'right', 'bottom', 'left', 'center'] as const).map(
+    (placement): [string, TourStep] => [`an element, ${placement}`, step('create', { element, placement, size: 'small', blocks: blocksOf('create') })],
+  ),
+  ['a large card with every block, not dimmed', step('finish', { element, placement: 'bottom', size: 'large', dim: false, blocks: everything })],
+  ['the center, dimmed', step('finish', { blocks: everything })],
+  ['the center, not dimmed', step('name', { dim: false, size: 'large', blocks: blocksOf('name') })],
+  ['right to left', step('create', { element, placement: 'left', blocks: blocksOf('create') }), { language: 'ar', path: '/ar' }],
+];
+
+test.beforeEach(async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('https://www.youtube-nocookie.com/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en"><title>Video</title></html>' }),
+  );
+  await page.route('https://cdn.example.com/**', (route) => route.fulfill({ contentType: 'image/png', body: PICTURE }));
+});
+
+for (const [width, height] of [[1280, 800], [390, 844]] as const) {
+  test.describe(`at ${width} px`, () => {
+    test.use({ viewport: { width, height } });
+
+    for (const [name, last, { language = 'en', path = '/home' } = {}] of CASES) {
+      test(`the preview and the site show the same: ${name}`, async ({ page, context, baseURL }) => {
+        const value = input([first, last], { language });
+        const errors = await openPreview(page, baseURL!);
+        await show(page, value);
+        const preview = await settled(page);
+        const hasElement = !!last.element;
+        const box = hasElement ? await boxOf(page, 'stand-in') : undefined;
+        if (!hasElement) await expect(part(page, 'dim')).toHaveCount(last.dim ? 1 : 0);
+        if (!hasElement && last.dim) await expect(part(page, 'dim')).toHaveCSS('background-color', DIM);
+        await expect(card(page).locator('.back')).toHaveCount(1);
+
+        const site = await context.newPage();
+        await site.emulateMedia({ reducedMotion: 'reduce' });
+        await site.route('https://www.youtube-nocookie.com/**', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+        await site.route('https://cdn.example.com/**', (route) => route.fulfill({ contentType: 'image/png', body: PICTURE }));
+        // The site has its own first button, in the language of the page.
+        await playOnSite(site, value, box, path);
+        await expect(card(site)).toHaveAttribute('style', /left/);
+        await expect.poll(() => markup(site)).toEqual(preview);
+        expect(errors).toEqual([]);
+      });
+    }
+
+    test('the card goes to the side the step asks for', async ({ page, baseURL }) => {
+      await openPreview(page, baseURL!);
+      for (const placement of ['top', 'right', 'bottom', 'left'] as const) {
+        await show(page, input([step('create', { element, placement, size: 'small', blocks: blocksOf('create') })]));
+        const [box, bright] = [await boxOf(page, 'card'), await boxOf(page, 'stand-in')];
+        const isThere = {
+          top: box.top + box.height <= bright.top,
+          bottom: box.top >= bright.top + bright.height,
+          left: box.left + box.width <= bright.left,
+          right: box.left >= bright.left + bright.width,
+        };
+        expect(isThere[placement], placement).toBe(true);
+        await expect(part(page, 'arrow')).toBeVisible();
+      }
+    });
+  });
+}
+
+test('the preview follows a change of its size, and a picture that loads late', async ({ page, baseURL }) => {
+  let load = () => {};
+  const loading = new Promise<void>((resolve) => (load = resolve));
+  await page.route('https://cdn.example.com/**', async (route) => {
+    await loading;
+    await route.fulfill({ contentType: 'image/png', body: PICTURE });
+  });
+  await openPreview(page, baseURL!);
+  await show(page, input([step('finish', { blocks: blocksOf('finish') })]));
+  const before = await boxOf(page, 'card');
+  load();
+  // The picture makes the card higher, and nothing of it is cut off.
+  await expect.poll(async () => (await boxOf(page, 'card')).height).toBeGreaterThan(before.height + 50);
+  await expect.poll(() => part(page, 'body').evaluate((body) => body.scrollHeight - body.clientHeight)).toBe(0);
+
+  await page.setViewportSize({ width: 600, height: 500 });
+  await expect
+    .poll(async () => {
+      const { left, top, width, height } = await boxOf(page, 'card');
+      return [Math.round(left + width / 2), Math.round(top + height / 2)];
+    })
+    .toEqual([300, 250]);
+});
+
+test('an unfinished draft shows something, loads nothing and keeps nothing', async ({ page, baseURL }) => {
+  const errors = await openPreview(page, baseURL!);
+  const asked: string[] = [];
+  page.on('request', (request) => asked.push(request.url()));
+  const halfway: Block[] = [
+    { type: 'heading', id: 'title', text: '' },
+    { type: 'text', id: 'body', text: '' },
+    { type: 'image', id: 'none', url: '', alt: '' },
+    { type: 'image', id: 'half', url: 'https://exa', alt: 'A list of projects' },
+    { type: 'video', id: 'video', url: 'https://www.youtube.com/watch?v=M7l' },
+    { type: 'button', id: 'go', label: '', style: 'primary', action: { type: 'open_page', url: 'htt', newTab: false } },
+  ];
+  for (const [blocks, placement] of [[halfway, 'center'], [halfway, 'right'], [[], 'auto']] as const) {
+    await show(page, input([step('create', { blocks: [...blocks], placement })]));
+    await expect(card(page)).toBeVisible();
+    await expect(part(page, 'close')).toBeVisible();
+  }
+  await show(page, input([step('create', { blocks: halfway })]));
+  await expect(part(page, 'placeholder')).toHaveText(['', 'A list of projects', 'Video']);
+  expect(asked).toEqual([]);
+  expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('buttons and the video of the preview do nothing', async ({ page, context, baseURL }) => {
+  await openPreview(page, baseURL!);
+  await show(page, input([step('finish', { blocks: everything })]));
+  const before = await settled(page);
+  for (const name of ['Read the docs', 'Done', 'Close']) await card(page).getByRole('button', { name }).click();
+  await part(page, 'video').scrollIntoViewIfNeeded();
+  const video = (await part(page, 'video').boundingBox())!;
+  await page.mouse.click(video.x + video.width / 2, video.y + video.height / 2);
+  expect(await page.evaluate(() => document.querySelector('#fnara-overlay-root')!.shadowRoot!.activeElement?.tagName)).not.toBe('IFRAME');
+  expect(context.pages()).toHaveLength(1);
+  expect(page.url()).toContain('/nothing');
+  await expect(card(page)).toBeVisible();
+  expect((await markup(page))[0]!.length).toBe(before[0]!.length);
+});
+
+test('a change draws only what changed, and does not load the video again', async ({ page, baseURL }) => {
+  await openPreview(page, baseURL!);
+  let loads = 0;
+  page.on('request', (request) => request.url().startsWith('https://www.youtube-nocookie.com/') && loads++);
+  const video: Block = { type: 'video', id: 'video', url: VIDEO };
+  const [title, body] = blocksOf('hello') as [Block, Block];
+  const draw = (blocks: Block[], more: Partial<TourStep> = {}, language = 'en') => show(page, input([step('hello', { blocks, ...more })], { language }));
+
+  await draw([title, video, body]);
+  await expect.poll(() => loads).toBe(1);
+  const frame = await part(page, 'video').elementHandle();
+  const shown = await card(page).elementHandle();
+  for (let i = 1; i <= 5; i++) await draw([{ type: 'heading', id: 'title', text: 'Typing'.slice(0, i) }, video, body]);
+  await draw([video, title, body], { size: 'large' });
+  await draw([body, title, video], { dim: false, placement: 'right' });
+  await draw([title, video, body], {}, 'ar');
+  await expect(part(page, 'body').locator('> *')).toHaveCount(3);
+  await expect(card(page).getByRole('heading')).toHaveText('مرحبا بك في User Guider');
+  // Long enough for another load to be asked for.
+  await page.waitForTimeout(500);
+  expect(loads).toBe(1);
+  for (const kept of [frame!, shown!]) expect(await kept.evaluate((element) => element.isConnected)).toBe(true);
+
+  await draw([{ ...video, url: `${VIDEO}&t=30` }]);
+  await expect.poll(() => loads).toBe(2);
+});
+
+test('a visitor of a site does not download the preview', async ({ page }) => {
+  const files: string[] = [];
+  page.on('request', (request) => files.push(new URL(request.url()).pathname));
+  await page.goto('/home');
+  await expect(card(page)).toBeVisible();
+  expect(files).toContain('/fnara-tour.js');
+  expect(files.filter((file) => file.includes('preview'))).toEqual([]);
+});
