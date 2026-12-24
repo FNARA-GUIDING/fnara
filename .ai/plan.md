@@ -35,7 +35,8 @@ fnara/
 │  ├─ dashboard/            shell route, /health, Tailwind, PrimeNG
 │  ├─ api/                  /health, /v1/me, sign-in, database access, errors
 │  ├─ sdk/                  core (fnara.js, fnara.mjs), snippet, separately loaded files
-│  └─ studio/               fnara-studio.js stub
+│  ├─ studio/               fnara-studio.js stub
+│  └─ demo/                 website to try the SDK on, Playwright tests
 ├─ packages/
 │  ├─ contracts/            types; /schemas holds Zod
 │  ├─ targeting/            who sees which guide, and when
@@ -50,7 +51,7 @@ fnara/
 │  └─ dev/                      gateway config, roles.sql, migration script, env defaults
 ├─ supabase/                config.toml, seed.sql, migrations/, tests/
 ├─ scripts/                 check-boundaries.mjs, check-size.mjs, release.mjs
-├─ docs/env.md
+├─ docs/env.md, docs/publishing.md
 ├─ turbo.json, pnpm-workspace.yaml, package.json, eslint.config.mjs
 ├─ CHANGELOG.md, .env.example, .nvmrc, .dockerignore
 └─ AGENTS.md, CONTRIBUTING.md, README.md
@@ -120,14 +121,19 @@ Each app also gets its own `.env.example` or env notes.
   For ids use `z.guid()`: `z.uuid()` refuses the ids in the seed.
 - **One error shape,** `ApiErrorBody` in the contracts. Throw `ApiError`: any other error is answered with a general message.
 - **Logs** carry the request id, and the route's pattern instead of the address. No tokens, bodies, queries or values from database errors.
-- **Database.** `Database.query` and `Database.transaction`, with `$1` parameters. Statements stop after 15 seconds.
-  A connection that breaks or stops answering is closed, and the request gets 503.
+- **Database.** `Database.query` and `Database.transaction`, with `$1` parameters. Statements stop after 15 seconds, or after `{ seconds }` in a transaction.
+  A connection that breaks or stops answering is closed, and the request gets 503. So does one that waits more than 5 seconds for a lock.
+- **Members.** Everything that changes who belongs to a workspace runs in `changeMembers` or `changeMembersAsOwner`
+  (`apps/api/src/workspaces/member-changes.ts`). They lock the project, so the last owner stays even with two requests at once.
+- **Email.** `Mailer` (`apps/api/src/email/mailer.ts`) is one method, `send`. With `API_EMAIL=log` (development) it writes to the log. Otherwise it
+  fails until a provider is chosen, because invitation links let people in and must not be in a log. Call `EmailLimits.allow` before sending
+  to an address that someone typed. Like the `/sdk` limits, it counts in memory.
 - **CORS.** `/v1` for `API_CORS_ORIGINS`, `/sdk` for the allowed websites of the project. A `/sdk` preflight always gets a yes: it has no
   key to look at, and refusing it would hide the website from the turned-away list.
 - **`/sdk/*`.** `SdkGuard` checks every route there: `projectKey` in the body, then the `Origin`, then the limits (`person` in the body, address, key).
   A route adds `@Public()` and gets its project from `@SdkProjectId()`. Keys and websites are kept in memory for 30 seconds, so a removal
   reaches every instance within a minute. Limits are counted in memory too: each instance of the API has its own.
-- **Keys.** A new project needs `ProjectKeys.create(tx, projectId, 'public')`. `signingSecrets(projectId)` gives every secret to check a signature with.
+- **Keys.** A new project gets its public key from `ProjectKeys.create(tx, projectId, 'public')`. `signingSecrets(projectId)` gives every secret to check a signature with.
 - **Pictures** (`apps/api/src/assets`). The browser uploads to the private `uploads` bucket with a signed address. `POST .../assets/:assetId/check`
   reads the real type, refuses what is not a picture or an SVG that can run scripts, and writes a new file without hidden data, plus smaller copies, to `assets`.
   Only then does anyone get an address. It holds the asset's id: triggers find the id in drafts and versions.
@@ -141,11 +147,19 @@ Each app also gets its own `.env.example` or env notes.
 
 Guides (`apps/api/src/guides`):
 
-- **Drafts** may be unfinished. `checkGuideDraft` refuses only a wrong shape and characters that Postgres cannot store. Publishing must use
-  `finishedGuideSchemas`, and check that every `flowId` is a guide of the project: a draft may name one that was deleted.
+- **Drafts** may be unfinished. `checkGuideDraft` refuses only a wrong shape and characters that Postgres cannot store. Publishing checks the rest.
 - **Saving** names the revision it started from. An older one gets 409 with the name of the person who saved last.
-- **The live version** moves only when someone publishes. Pause, archive and restore leave it where it is.
+- **The live version** moves only when someone publishes. Pause, archive and restore leave it where it is. Unpublish takes it off.
 - **Deleting** is refused while the draft or live version of another item holds the guide's id in a `flowId`.
+
+Publishing (`apps/api/src/releases`, for users of the API: `docs/publishing.md`):
+
+- **Anything that changes what people see** calls `lockProject` first and `requestRelease` in the same transaction. That lock always comes before others.
+- **`Publisher`** publishes for real, checks everything that is then live together, and rolls back when there is a problem or it was only a check.
+- **`ReleaseWorker`** runs inside every instance of the API. The unique index on `building` keeps it to one build per project. The pointer is written last, under the project lock,
+  and only by a build that nobody overtook. A build whose instance disappeared is taken over after two minutes.
+- **`buildRelease`** reads only live versions and drops links to guides that are not live. Articles and updates are still empty in the file.
+- Translations are published with the item, under the keys of `Translation` in the contracts. An outdated line is still used.
 
 `pnpm test` runs without Docker. `*.int-spec.ts` runs against the local stack with `pnpm test:api`.
 
@@ -200,7 +214,7 @@ instance that the operator supplies. It contains no dev keys.
 - No Vercel. A self-hosted remote cache server can be added later through `TURBO_API`,
   `TURBO_TOKEN` and `TURBO_TEAM`, with no code change.
 - `ci.yml`: boundary check, then lint, typecheck, test and build for affected packages,
-  then size check. A second job runs `pnpm test:browser`.
+  then size check. A second job runs `pnpm test:browser`: the dashboard and the built SDK on `apps/demo`.
 - `database.yml`: starts the local stack and runs `pnpm test:db` and `pnpm test:api` when the database, the API, the contracts or the scripts change.
 - `release.yml`: manual. Picks patch/minor/major, folds `CHANGELOG.md` (`scripts/release.mjs`), runs `pnpm verify`, publishes the dashboard to Netlify, then commits, tags and creates a GitHub Release.
 - `deploy-dashboard.yml`: PR previews on Netlify. Merging to `main` does not publish.

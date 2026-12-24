@@ -46,13 +46,15 @@ export class TurnedAway implements BeforeApplicationShutdown {
 
   private async save(rows: { projectId: string; origin: string; count: number }[]): Promise<void> {
     await this.db.transaction(async (tx) => {
-      // Joined with projects, because one may be deleted by now. In a fixed order, so that two instances do not wait for each other.
-      await tx.query(
+      // Joined with projects, because one may be deleted by now. One that is being deleted is left out too: waiting would hold up the others.
+      // In a fixed order, so that two instances do not wait for each other.
+      const written = await tx.query<{ project_id: string }>(
         `insert into turned_away_origins as t (project_id, origin, count)
          select p.id, r.origin, r.count from unnest($1::uuid[], $2::text[], $3::bigint[]) as r (project_id, origin, count)
          join projects p on p.id = r.project_id
-         order by p.id, r.origin
-         on conflict (project_id, origin) do update set count = t.count + excluded.count, last_seen_at = now()`,
+         order by p.id, r.origin for key share of p skip locked
+         on conflict (project_id, origin) do update set count = t.count + excluded.count, last_seen_at = now()
+         returning t.project_id`,
         [rows.map((r) => r.projectId), rows.map((r) => r.origin), rows.map((r) => r.count)],
       );
       // Ignored websites stay, or they would show up again.
@@ -62,7 +64,7 @@ export class TurnedAway implements BeforeApplicationShutdown {
            from turned_away_origins where project_id = any($1::uuid[]) and ignored_at is null
          ) ranked
          where t.project_id = ranked.project_id and t.origin = ranked.origin and ranked.place > ${MAX_WEBSITES}`,
-        [[...new Set(rows.map((r) => r.projectId))]],
+        [[...new Set(written.map((r) => r.project_id))]],
       );
     });
   }

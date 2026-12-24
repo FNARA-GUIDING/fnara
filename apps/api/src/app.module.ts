@@ -14,22 +14,22 @@ import { HealthController } from './health.controller.js';
 import { corsPolicies, WEBSITE_CHECK } from './http/cors.js';
 import { withRequestContext } from './http/request-context.js';
 import { KeysController } from './keys/keys.controller.js';
-import { ProjectKeys } from './keys/project-keys.js';
 import { MeController } from './me.controller.js';
+import { ReleasesModule } from './releases/releases.module.js';
 import { isSdkPath } from './sdk/sdk-access.js';
 import { WebsitesController } from './websites/websites.controller.js';
+import { WorkspacesModule } from './workspaces/workspaces.module.js';
 
 /** `sendBeacon` sends JSON as text, because that needs no preflight. */
 const readSdkBody = express.json({ type: ['application/json', 'text/plain'], reviver: (_, value: unknown) => (typeof value === 'string' ? cleanText(value) : value) });
 
 @Module({
   controllers: [HealthController, MeController, WebsitesController, KeysController, EventsController],
-  providers: [ProjectKeys, EventWriter, People],
-  exports: [ProjectKeys],
+  providers: [EventWriter, People],
 })
 export class AppModule {
   static with(env: Env): DynamicModule {
-    return { module: AppModule, imports: [CoreModule.with(env), AssetsModule, GuidesModule] };
+    return { module: AppModule, imports: [CoreModule.with(env), WorkspacesModule, AssetsModule, GuidesModule, ReleasesModule] };
   }
 }
 

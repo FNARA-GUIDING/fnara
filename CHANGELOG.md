@@ -11,11 +11,15 @@ The Release workflow folds Unreleased into a dated version entry.
 - SDK: decides which guides start by themselves, from the page and person rules, triggers, repeat, delay, dates, priority and limits in the release, and remembers in the browser what the person already saw.
 - Database: tables for members, guides, articles, updates, people, results and releases, closed to browsers. `pnpm test:db` checks them.
 - API: sign-in with the Supabase access token, access per project and role, one error shape, a request id, and `GET /v1/me`. It needs the new `API_DATABASE_URL` (docs/env.md).
+- API: create, rename and delete a workspace, invite people by email, change roles, remove members and leave. The last owner always stays. Emails go to the log with the new setting `API_EMAIL=log`, which `pnpm dev` uses; production needs a provider first.
+- Element finder: finds the element a guide points at, says how far the match can be trusted, and never picks between two equal matches.
 - API: guides and folders. Drafts are saved apart from the live version and never overwrite a teammate's, with history, restore, pause, archive, duplicate and a list of what publishing would change.
 - API: upload pictures up to 20 MB straight to storage. The file itself is checked before it gets an address, smaller copies are made, and pictures that nothing uses are removed after a week. It needs `SUPABASE_SERVICE_ROLE_KEY` (docs/env.md).
 - API: allowed websites per workspace, with a list of websites that were turned away, public keys and signing secrets that can be replaced while the old one still works, and rate limits for `/sdk`. New settings: `API_SECRETS_KEY` and `API_PROXY_HOPS` (docs/env.md).
+- API: publish one or many guides together, after a check that names what to fix. Publish, pause, resume, unpublish and changes to theme, limits or languages reach websites in under a minute, as a static file. A failed build leaves the previous release in place, and you can go back to an earlier one. The file is public: never put secrets in audience rules (docs/publishing.md).
 - API: `POST /sdk/events` receives events in batches and `POST /sdk/identify` stores traits, joins what a person did before signing in, and returns their progress. With a signing secret, known people must be signed.
 - Database: old events are deleted every night. The setting `event_months_kept` says how many months to keep, 13 unless changed (docs/env.md).
+- Demo site: a small website to try the SDK on, with an Arabic page and a page with a strict content security policy. `pnpm dev` starts it on http://localhost:4300, and `pnpm test:browser` tests the built SDK on it.
 
 ### Changed
 - Dashboard: new violet look with its own fonts. Sign up asks for a name, and for the password once.

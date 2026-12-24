@@ -3,14 +3,15 @@
 | Variable | Used by | Notes |
 |---|---|---|
 | `API_PORT` | api | Default 3000 |
-| `API_CORS_ORIGINS` | api | Comma-separated browser origins. Add Netlify preview origins on staging |
+| `API_CORS_ORIGINS` | api | Comma-separated browser origins. The first is the dashboard's main address: invitation emails link to it. Add Netlify preview origins on staging, after it |
 | `API_DATABASE_URL` | api | Required. Signs in as `fnara_api`, see [below](#the-apis-database-role). The API refuses to start as an administrator (`postgres`, `supabase_admin`) |
 | `SUPABASE_URL` | api | Required. Dev: `http://127.0.0.1:54321`. Access tokens must come from `<SUPABASE_URL>/auth/v1` |
 | `SUPABASE_JWT_SECRET` | api | Set it only when Supabase Auth signs tokens with a shared secret (HS256), like the local stack. Unset: the API reads the public keys of `SUPABASE_URL` |
 | `API_SECRETS_KEY` | api | 32 random bytes in base64 (`openssl rand -base64 32`). Encrypts the signing secrets of projects; without it, no project can have one. Keep it: with another key, existing signing secrets cannot be read and must be replaced |
 | `API_PROXY_HOPS` | api | Default 0. How many proxies (load balancer, CDN) stand between the caller and the API. The rate limit per address needs it: too low and everyone seems to share one address, too high and callers can make one up |
+| `API_EMAIL` | api | `log` writes emails to the log, with invitation links that let people in: for development only, set in `docker/dev/dev.env`. Unset: sending fails with a clear message, because no email provider is set up yet |
 | `NODE_ENV` | api | `production` (set in the Docker image) prints logs as JSON |
-| `SUPABASE_SERVICE_ROLE_KEY` | api | Opens Storage, for pictures. Unset: the API starts with a warning and answers 503 to uploads. Server only, never ship to a browser. It also opens Auth, but none of the tables in `public` |
+| `SUPABASE_SERVICE_ROLE_KEY` | api | Opens Storage, for pictures and release files. Unset: the API starts with a warning, answers 503 to uploads and publishing, and builds no releases. Server only, never ship to a browser. It also opens Auth, but none of the tables in `public` |
 | `SUPABASE_ANON_KEY` | clients | Public key |
 | `DATABASE_URL` | tooling and tests | The administrator (`postgres`). The API never reads it. Dev: port 54322 |
 

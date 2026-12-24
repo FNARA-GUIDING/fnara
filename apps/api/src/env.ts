@@ -8,6 +8,7 @@ const originsSchema = z.string().transform((list, ctx) => {
       ctx.addIssue(`"${origin}" is not an origin. Write it like https://app.example.com, without a path or a slash at the end`);
     }
   }
+  if (!origins.length) ctx.addIssue('Give at least one origin');
   return origins;
 });
 
@@ -30,8 +31,10 @@ function databaseProblem(address: string): string | undefined {
 
 const envSchema = z.object({
   NODE_ENV: z.string().optional(),
+  /** `log` writes emails, with their secret links, to the log. Unset: sending fails, because there is no provider yet. */
+  API_EMAIL: z.enum(['log']).optional(),
   API_PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
-  /** Comma-separated origins of the dashboard. */
+  /** Comma-separated origins of the dashboard. Links in emails open the first one. */
   API_CORS_ORIGINS: originsSchema.prefault('http://localhost:4200'),
   /** Proxies between the caller and the API. With a wrong number, everyone seems to have one address, or can pretend to have any. */
   API_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
@@ -49,7 +52,7 @@ const envSchema = z.object({
   SUPABASE_URL: z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),
   /** Set only when Supabase Auth signs tokens with a shared secret (HS256). Unset: its public keys are used. */
   SUPABASE_JWT_SECRET: z.string().min(32).optional(),
-  /** Opens storage. Unset: the API starts, and refuses pictures. */
+  /** Opens storage. Unset: the API starts, and refuses pictures and publishing. */
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
 });
 

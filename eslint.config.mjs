@@ -23,6 +23,10 @@ export default tseslint.config(
     languageOptions: { globals: { ...globals.browser } },
   },
   {
+    files: ['apps/demo/site/**/*.js'],
+    languageOptions: { globals: { ...globals.browser } },
+  },
+  {
     files: ['apps/sdk/src/**/*.ts'],
     rules: onlyImports('contracts', 'ui-primitives', 'targeting'),
   },

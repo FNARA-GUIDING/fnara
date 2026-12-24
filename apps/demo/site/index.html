@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fnara demo</title>
+    <link rel="stylesheet" href="/style.css" />
+    <!-- fnara snippet -->
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Main">
+        <a href="/home">Home</a>
+        <a href="/projects">Projects</a>
+        <a href="/calendar">Calendar</a>
+        <a href="/settings/team">Team</a>
+        <a href="/settings/look">Look</a>
+        <a href="/ar" lang="ar">العربية</a>
+        <a href="/strict">Strict policy</a>
+      </nav>
+      <button type="button" data-testid="new-project">New project</button>
+      <div class="menu">
+        <button type="button" data-testid="more-menu" aria-haspopup="menu" aria-expanded="false">More</button>
+        <div role="menu" aria-label="More" hidden>
+          <button type="button" role="menuitem">Export</button>
+          <button type="button" role="menuitem">Archive</button>
+        </div>
+      </div>
+    </header>
+    <main></main>
+
+    <template data-path="/home">
+      <section>
+        <h1>Home</h1>
+        <p>A small website to try the SDK on. The guides come from the example release.</p>
+      </section>
+      <section>
+        <h2>Start a guide</h2>
+        <p class="buttons">
+          <button type="button" data-start="welcome-tour">Tour</button>
+          <button type="button" data-start="get-started">Checklist</button>
+          <button type="button" data-start="dark-mode-news">Announcement</button>
+          <button type="button" data-start="trial-banner">Banner</button>
+          <button type="button" data-start="calendar-tips">Hotspots</button>
+          <button type="button" data-start="quarterly-nps">Survey</button>
+          <button type="button" data-start="help-center">Help center</button>
+        </p>
+      </section>
+    </template>
+
+    <template data-path="/projects">
+      <section>
+        <h1>Projects</h1>
+        <p>The list loads late, like on a slow site.</p>
+        <ul id="projects" aria-label="Projects">
+          <li>Loading…</li>
+        </ul>
+        <button type="button" data-track="project_finished">Finish a project</button>
+      </section>
+    </template>
+
+    <template data-path="/calendar">
+      <section>
+        <h1>Calendar</h1>
+        <p class="buttons">
+          <button type="button" data-testid="calendar-filter">Filter</button>
+          <button type="button">Sync</button>
+        </p>
+      </section>
+    </template>
+
+    <template data-path="/settings/team">
+      <section>
+        <h1>Team</h1>
+        <button type="button" data-track="teammate_invited">Invite a teammate</button>
+      </section>
+    </template>
+
+    <template data-path="/settings/look">
+      <section>
+        <h1>Look</h1>
+        <label><input type="checkbox" /> Dark mode</label>
+      </section>
+    </template>
+
+    <template id="project-list">
+      <li>Website</li>
+      <li>Mobile app</li>
+      <li>Spring campaign</li>
+    </template>
+
+    <template id="new-project">
+      <form id="project-form">
+        <label>Project name <input name="project-name" required autocomplete="off" /></label>
+        <button>Create</button>
+      </form>
+    </template>
+  </body>
+</html>

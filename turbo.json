@@ -8,7 +8,7 @@
     "typecheck": { "dependsOn": ["^build"] },
     "test": { "dependsOn": ["^build"], "outputs": ["coverage/**"] },
     "test:int": { "dependsOn": ["^build"], "cache": false },
-    "test:browser": { "dependsOn": ["^build"], "cache": false, "passThroughEnv": ["CI", "DASHBOARD_PORT", "PLAYWRIGHT_*"] },
-    "dev": { "dependsOn": ["^build"], "cache": false, "persistent": true }
+    "test:browser": { "dependsOn": ["^build"], "cache": false, "passThroughEnv": ["CI", "DASHBOARD_PORT", "DEMO_PORT", "PLAYWRIGHT_*"] },
+    "dev": { "dependsOn": ["^build"], "cache": false, "persistent": true, "passThroughEnv": ["DEMO_PORT"] }
   }
 }
