@@ -20,9 +20,20 @@ const pages = { ...Object.fromEntries(APP_PAGES.map((path) => [path, 'index.html
 const resolve = (specifier) => fileURLToPath(import.meta.resolve(specifier));
 const siteFile = (name) => fileURLToPath(new URL(`site/${name}`, import.meta.url));
 
-/** All that a site with a strict policy has to allow for the SDK: the nonce on the snippet, and reading from the CDN. */
+/**
+ * All that a site with a strict policy has to allow for the SDK: the nonce on the snippet, reading from the CDN,
+ * the address of the pictures in its guides, and YouTube when a guide has a video.
+ */
 const strictPolicy = (nonce) =>
-  ["default-src 'none'", "base-uri 'none'", "img-src 'self'", "style-src 'self'", `script-src 'nonce-${nonce}'`, `connect-src ${CDN}`].join('; ');
+  [
+    "default-src 'none'",
+    "base-uri 'none'",
+    "img-src 'self' https://cdn.example.com",
+    'frame-src https://www.youtube-nocookie.com',
+    "style-src 'self'",
+    `script-src 'nonce-${nonce}'`,
+    `connect-src ${CDN}`,
+  ].join('; ');
 
 async function page(path) {
   const nonce = randomBytes(16).toString('base64');
@@ -66,7 +77,8 @@ createServer(async (request, response) => {
     const { pathname } = url;
     const { status = 200, headers = {}, body } = (await answer(request.headers.host, pathname)) ?? { status: 404, body: 'Not found' };
     const type = status === 404 ? 'text/plain' : (TYPES[extname(pathname)] ?? 'text/html');
-    response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', ...headers }).end(body);
+    // Not `no-store`: then the browser never keeps a page for its back button, which most sites allow.
+    response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-cache', ...headers }).end(body);
   } catch (error) {
     console.error(error);
     response.writeHead(500, { 'content-type': 'text/plain' }).end('The demo site failed. Is the SDK built?');
