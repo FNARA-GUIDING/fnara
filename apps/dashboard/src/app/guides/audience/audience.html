@@ -1,0 +1,118 @@
+<app-panel heading="In plain words">
+  <ul class="grid gap-1" data-testid="summary">
+    @for (sentence of sentences(); track $index) {
+      <li class="wrap-anywhere">{{ sentence }}</li>
+    }
+  </ul>
+</app-panel>
+
+<app-panel heading="Pages">
+  <app-page-rules [rules]="targeting().pages" (changed)="change({ pages: $event })" />
+  <div class="grid gap-2" role="status">
+    @for (problem of pageProblems(); track problem) {
+      <app-callout class="mt-4" tone="warning">{{ problem }}</app-callout>
+    }
+  </div>
+</app-panel>
+
+<app-panel heading="Users">
+  <app-person-rules [people]="targeting().people" [attributes]="attributes()" (changed)="change({ people: $event })" />
+  <div class="mt-4 grid gap-2" role="status">
+    @for (problem of personProblems(); track problem) {
+      <app-callout tone="warning">{{ problem }}</app-callout>
+    }
+    @if (count(); as count) {
+      @if (count.none) {
+        <app-callout tone="warning">{{ count.text }}</app-callout>
+      } @else {
+        <p class="text-ink-muted">{{ count.text }}</p>
+      }
+    }
+  </div>
+  <p class="hint mt-1">Pages do not count here: a user who matches still has to open one that fits.</p>
+</app-panel>
+
+@if (hasTrigger()) {
+  <app-panel heading="When it shows">
+    <div class="grid gap-5">
+      <app-trigger-field [trigger]="targeting().trigger" [events]="events()" (changed)="change({ trigger: $event })" />
+      @if (startsByItself()) {
+        <div class="field max-w-md">
+          <label for="repeat">Show it again</label>
+          <select class="select" id="repeat" aria-describedby="repeat-hint" (change)="change({ repeat: $any($event.target).value })">
+            @for (repeat of repeats; track repeat.value) {
+              <option [value]="repeat.value" [selected]="repeat.value === targeting().repeat">{{ repeat.label }}</option>
+            }
+          </select>
+          <p class="hint" id="repeat-hint">{{ repeatHint() }}</p>
+        </div>
+        <div class="field">
+          <label for="delay">Wait before it shows, in seconds</label>
+          <input
+            #delay
+            pInputText
+            class="!w-36"
+            id="delay"
+            type="number"
+            inputmode="numeric"
+            min="0"
+            aria-describedby="delay-hint"
+            [max]="max.delay"
+            [value]="targeting().delaySeconds"
+            [attr.aria-invalid]="wrong().delaySeconds || null"
+            (change)="setNumber('delaySeconds', delay, max.delay)"
+          />
+          <p [class]="wrong().delaySeconds ? 'field-error' : 'hint'" id="delay-hint">
+            {{ wrong().delaySeconds ? 'Write a whole number from 0 to ' + max.delay + '. This one is not saved.' : '0 shows it at once.' }}
+          </p>
+        </div>
+        <div class="field">
+          <label for="priority">Priority</label>
+          <input
+            #priority
+            pInputText
+            class="!w-36"
+            id="priority"
+            type="number"
+            inputmode="numeric"
+            min="0"
+            aria-describedby="priority-hint"
+            [max]="max.priority"
+            [value]="targeting().priority"
+            [attr.aria-invalid]="wrong().priority || null"
+            (change)="setNumber('priority', priority, max.priority)"
+          />
+          <p [class]="wrong().priority ? 'field-error' : 'hint'" id="priority-hint">
+            {{ wrong().priority ? 'Write a whole number from 0 to ' + max.priority + '. This one is not saved.' : 'When several guides could start, the one with the highest number goes first.' }}
+          </p>
+        </div>
+      }
+    </div>
+  </app-panel>
+}
+
+<app-panel heading="Dates">
+  <div class="flex flex-wrap items-start gap-5">
+    @for (date of dates(); track date.key) {
+      <div class="field flex-[1_1_240px]">
+        <label [for]="date.key">{{ date.label }}</label>
+        <input
+          #field
+          pInputText
+          type="datetime-local"
+          max="9999-12-31T23:59"
+          [id]="date.key"
+          [value]="date.local"
+          [attr.aria-describedby]="date.key + '-hint'"
+          (change)="setDate(date.key, field)"
+        />
+        <p class="hint" [id]="date.key + '-hint'">{{ date.local ? '' : date.key === 'startsAt' ? 'Empty: as soon as it is published. ' : 'Empty: no end. ' }}Your time zone: {{ date.zone }}.</p>
+      </div>
+    }
+  </div>
+  <div role="status">
+    @for (problem of dateProblems(); track problem) {
+      <app-callout class="mt-4" tone="warning">{{ problem }}</app-callout>
+    }
+  </div>
+</app-panel>

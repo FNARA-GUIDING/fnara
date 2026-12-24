@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
-import type { AttributeDefinition, PeopleFilters, PeoplePage, PeopleQuery, PersonCheck, PersonCheckQuery, PersonProfile } from '@fnara/contracts';
+import type { AttributeDefinition, EventDefinition, PeopleFilters, PeoplePage, PeopleQuery, PersonCheck, PersonCheckQuery, PersonProfile } from '@fnara/contracts';
 import { peopleFiltersSchema, peopleQuerySchema, personCheckQuerySchema } from '@fnara/contracts/schemas';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -33,6 +33,11 @@ export class PeopleController {
   @Get('attributes')
   attributes(@CurrentProjectId() projectId: string): Promise<AttributeDefinition[]> {
     return this.people.attributes(projectId);
+  }
+
+  @Get('events')
+  events(@CurrentProjectId() projectId: string): Promise<EventDefinition[]> {
+    return this.people.events(projectId);
   }
 
   @Get(':personId')

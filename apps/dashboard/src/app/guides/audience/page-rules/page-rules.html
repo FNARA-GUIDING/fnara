@@ -1,0 +1,47 @@
+@if (!rows().length) {
+  <p class="text-ink-muted">It can show on every page. Add a rule to choose pages.</p>
+}
+@for (rule of rows(); track $index) {
+  <fieldset class="grid gap-2 rounded-md border border-line p-3" [attr.aria-label]="'Page rule ' + ($index + 1)">
+    <div class="flex flex-wrap items-center gap-2">
+      @if ($index) {
+        <select class="select !w-20 flex-none" aria-label="Joined with" (change)="change($index, { join: $any($event.target).value })">
+          <option value="and" [selected]="rule.join === 'and'">and</option>
+          <option value="or" [selected]="rule.join === 'or'">or</option>
+        </select>
+      }
+      <select class="select min-w-0 flex-[1_1_180px]" aria-label="What to compare" (change)="change($index, { op: $any($event.target).value })">
+        @for (kind of kinds; track kind.op) {
+          <option [value]="kind.op" [selected]="kind.op === rule.op">{{ kind.label }}</option>
+        }
+      </select>
+      <input
+        pInputText
+        class="!w-auto min-w-0 flex-[2_1_200px]"
+        aria-label="Value"
+        autocomplete="off"
+        spellcheck="false"
+        maxlength="500"
+        [placeholder]="rule.example"
+        [value]="rule.value"
+        [attr.aria-invalid]="rule.wrong ? true : null"
+        [attr.aria-describedby]="rule.wrong || rule.empty ? 'page-rule-note-' + $index : null"
+        (input)="change($index, { value: $any($event.target).value })"
+      />
+      <button pButton type="button" size="small" severity="secondary" [text]="true" [attr.aria-label]="'Remove page rule ' + ($index + 1)" (click)="remove($index); addButton.focus()">
+        <app-icon name="trash" [size]="16" />
+      </button>
+    </div>
+    @if (rule.wrong) {
+      <p class="field-error" [id]="'page-rule-note-' + $index">{{ rule.wrong }}.</p>
+    } @else if (rule.empty) {
+      <p class="hint" [id]="'page-rule-note-' + $index">Write a value, such as {{ rule.example }}. The guide cannot be published without it.</p>
+    }
+  </fieldset>
+}
+@if (rows().length > 2) {
+  <p class="hint">“And” goes before “or”: a and b, or c.</p>
+}
+<div>
+  <button #addButton pButton type="button" size="small" severity="secondary" [disabled]="rows().length >= maxRules" (click)="add()"><app-icon name="plus" [size]="16" />Add page rule</button>
+</div>
