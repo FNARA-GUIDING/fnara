@@ -101,3 +101,10 @@ export interface EventBatch {
   /** 1 to 50 events. A larger batch is refused whole, a bad event is refused alone. */
   events: SdkEvent[];
 }
+
+/** Accepted events are stored a moment later. Send the same batch again only after an error: what arrived before counts once. */
+export interface EventBatchAnswer {
+  accepted: number;
+  /** Not valid, or from a clock that is far off. Sending these again does not help. */
+  refused: number;
+}

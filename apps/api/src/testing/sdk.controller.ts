@@ -9,8 +9,8 @@ export class SdkController {
   /** The projects that got something, in order. */
   readonly stored: string[] = [];
 
-  @Post('events')
-  events(@SdkProjectId() projectId: string) {
+  @Post('test')
+  test(@SdkProjectId() projectId: string) {
     this.stored.push(projectId);
     return { projectId };
   }

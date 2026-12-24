@@ -5,6 +5,7 @@ import { Database, type Queryable } from '../database.js';
 import { ENV, type Env } from '../env.js';
 import { ApiError } from '../http/api-error.js';
 import { KnownKeys } from '../sdk/known-keys.js';
+import { Remembered } from '../sdk/remembered.js';
 import { open, seal } from './secret-box.js';
 
 const PREFIX: Record<ProjectKeyKind, string> = { public: 'pk_', signing: 'sk_' };
@@ -18,6 +19,8 @@ interface Row {
 
 @Injectable()
 export class ProjectKeys {
+  private readonly secrets = new Remembered((projectId) => this.loadSecrets(projectId));
+
   constructor(
     private readonly db: Database,
     private readonly knownKeys: KnownKeys,
@@ -46,6 +49,7 @@ export class ProjectKeys {
       return this.create(tx, projectId, kind);
     });
     this.knownKeys.forget();
+    this.secrets.forget();
     return key;
   }
 
@@ -60,8 +64,12 @@ export class ProjectKeys {
     return shown(row!, value);
   }
 
-  /** Every signing secret that works now, the current one first. None: people need no signature. */
-  async signingSecrets(projectId: string): Promise<string[]> {
+  /** Every signing secret that works now, the current one first. None: people need no signature. Remembered for a moment. */
+  signingSecrets(projectId: string): Promise<string[]> {
+    return this.secrets.get(projectId);
+  }
+
+  private async loadSecrets(projectId: string): Promise<string[]> {
     const rows = await this.db.query<Row>(
       `select value from project_keys
        where project_id = $1 and kind = 'signing' and (valid_until is null or valid_until > now()) order by valid_until desc nulls first`,
