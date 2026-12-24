@@ -78,6 +78,8 @@ export class PersonPage {
   }
 
   protected async reset(guide: PersonGuide): Promise<void> {
+    // Before asking: the page can go to another person while the question is open.
+    const id = this.id();
     const agreed = await this.confirm.ask({
       title: `Reset “${guide.name}” for ${this.name()}?`,
       text:
@@ -85,13 +87,14 @@ export class PersonPage {
         'A browser that already showed it still remembers, so there it may not come up again.',
       action: 'Reset guide',
     });
-    if (agreed) await this.run(guide.id, (id) => this.api.post(`${this.path(id)}/guides/${guide.id}/reset`), () => {
+    if (agreed) await this.run(id, guide.id, () => this.api.post(`${this.path(id)}/guides/${guide.id}/reset`), () => {
       this.toasts.show('Guide reset');
       this.profile.reload();
     });
   }
 
   protected async delete(): Promise<void> {
+    const id = this.id();
     const agreed = await this.confirm.ask({
       title: `Delete ${this.name()}?`,
       text: 'Everything we store about them goes too: attributes, progress, answers and activity. This cannot be undone. If they open your site again, they start as a new user.',
@@ -99,21 +102,20 @@ export class PersonPage {
       danger: true,
       typeToConfirm: 'delete',
     });
-    if (agreed) await this.run('delete', (id) => this.api.delete(this.path(id)), () => {
+    if (agreed) await this.run(id, 'delete', () => this.api.delete(this.path(id)), () => {
       this.toasts.show('User deleted');
       void this.router.navigateByUrl(this.current.url('users'));
     });
   }
 
-  /** `then` only runs while this person is still open. */
-  private async run(what: string, action: (id: string) => Promise<unknown>, then: () => void): Promise<void> {
-    if (this.busy()) return;
-    const id = this.id();
+  /** Does nothing unless the person who was asked about is still open. `then` only runs if they still are. */
+  private async run(id: string, what: string, action: () => Promise<unknown>, then: () => void): Promise<void> {
+    const isOpen = () => !this.left && this.id() === id;
+    if (!isOpen() || this.busy()) return;
     this.problem.set(null);
     this.busy.set(what);
-    const isOpen = () => !this.left && this.id() === id;
     try {
-      await action(id);
+      await action();
       if (isOpen()) then();
     } catch (error) {
       if (isOpen()) this.problem.set(failureMessage(error));

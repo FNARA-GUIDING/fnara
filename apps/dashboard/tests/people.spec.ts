@@ -258,6 +258,62 @@ test('going to another person from the search box shows only that person', async
   await expect(page.getByText('u-omar')).toHaveCount(0);
 });
 
+/** From one person to another with the search box. The page is the same one, so Back keeps it too. */
+const jumpTo = async (page: Page, backend: PeopleBackend, person: { id: string }, name: string) => {
+  backend.found = { people: [{ id: person.id, name, email: null }] };
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type(name);
+  await page.getByRole('option', { name }).click();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+};
+
+test('Back answers an open delete question with no', async ({ page }) => {
+  const backend = await open(page, `users/${omar.id}`);
+  await expect(page.getByText('u-omar')).toBeVisible();
+  await jumpTo(page, backend, visitor, 'Visitor 1a2b3c4d');
+  await button(page, 'Delete user').click();
+  await expect(dialog(page)).toContainText('Delete Visitor 1a2b3c4d?');
+  await dialog(page).getByRole('textbox').fill('delete');
+  await page.goBack();
+  await expect(page.getByText('u-omar')).toBeVisible();
+  await expect(dialog(page)).toHaveCount(0);
+  expect(backend.asked).toEqual([]);
+  // The next question starts empty, has the focus, and gives it back.
+  await button(page, 'Delete user').click();
+  await expect(dialog(page)).toContainText('Delete Omar Saleh?');
+  await expect(dialog(page).getByRole('textbox')).toBeFocused();
+  await expect(dialog(page).getByRole('textbox')).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(button(page, 'Delete user')).toBeFocused();
+  expect(backend.asked).toEqual([]);
+});
+
+test('Back answers an open reset question with no', async ({ page }) => {
+  const backend = await open(page, `users/${visitor.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Visitor 1a2b3c4d' })).toBeVisible();
+  await jumpTo(page, backend, omar, 'Omar Saleh');
+  await button(page, 'Reset Welcome tour').click();
+  await expect(dialog(page)).toContainText('for Omar Saleh?');
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'Visitor 1a2b3c4d' })).toBeVisible();
+  await expect(dialog(page)).toHaveCount(0);
+  expect(backend.asked).toEqual([]);
+});
+
+test('Back to the list answers an open question with no', async ({ page }) => {
+  const backend = await open(page);
+  await link(page, 'Omar Saleh').click();
+  await button(page, 'Delete user').click();
+  await dialog(page).getByRole('textbox').fill('delete');
+  await page.goBack();
+  await expect(link(page, 'Visitor 1a2b3c4d')).toBeVisible();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  // Only the list was asked for.
+  expect(backend.asked.filter(({ rest }) => rest !== 'POST people/search')).toEqual([]);
+});
+
 test('a person who is gone is said to be gone', async ({ page }) => {
   await open(page, `users/${id(99)}`);
   await expect(page.getByRole('heading', { name: 'This user does not exist' })).toBeVisible();
