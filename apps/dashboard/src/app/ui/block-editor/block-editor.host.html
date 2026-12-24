@@ -1,0 +1,3 @@
+@if (step(); as id) {
+  <app-block-editor [message]="id" [(blocks)]="steps[id]" [choosePicture]="choosePicture()" />
+}

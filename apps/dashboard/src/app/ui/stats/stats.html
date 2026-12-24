@@ -1,0 +1,21 @@
+<dl
+  class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-px overflow-hidden rounded-lg border border-line bg-line max-[480px]:[&>:nth-child(odd):last-child:not(:first-child)]:col-span-full"
+>
+  @for (stat of items(); track stat.label) {
+    <div class="grid content-start gap-0.5 bg-surface px-5 py-4 tabular-nums">
+      <dt class="text-small text-ink-muted">{{ stat.label }}</dt>
+      <dd class="font-display text-figure font-semibold">{{ stat.value }}</dd>
+      @if (stat.note) {
+        <dd
+          class="flex items-center gap-1 text-small"
+          [class]="stat.trend === 'up' ? 'text-success-ink' : stat.trend === 'down' ? 'text-danger-ink' : 'text-ink-muted'"
+        >
+          @if (stat.trend) {
+            <app-icon [name]="stat.trend === 'up' ? 'arrowUp' : 'arrowDown'" [size]="16" />
+          }
+          {{ stat.note }}
+        </dd>
+      }
+    </div>
+  }
+</dl>
