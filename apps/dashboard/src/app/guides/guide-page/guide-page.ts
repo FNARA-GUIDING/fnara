@@ -85,8 +85,10 @@ export class GuidePage {
     const website = this.current.workspace()?.website;
     if (!website) return null;
     const rule = this.editor.draft().targeting.pages.find(({ op }) => op === 'path_is' || op === 'path_starts_with');
-    // A draft can hold half an address.
-    return rule && /^\/(?![/\\])/.test(rule.value) ? new URL(rule.value, website).href : website;
+    // A draft can hold anything, such as half an address or one that leads to another site.
+    if (!rule?.value.startsWith('/') || !URL.canParse(rule.value, website)) return website;
+    const page = new URL(rule.value, website);
+    return page.origin === new URL(website).origin ? page.href : website;
   });
   protected readonly menu = computed(() => {
     const guide = this.guide();
@@ -105,9 +107,8 @@ export class GuidePage {
     });
   }
 
-  protected async publish(): Promise<void> {
-    if (!(await this.editor.flush())) return void this.toasts.show('Your changes are not saved yet. Try again in a moment.');
-    this.actions.dialog.set({ kind: 'publish', guide: this.guide()! });
+  protected publish(): void {
+    void this.actions.publish(() => this.guide()!);
   }
 
   /** Only when the browser could not keep a copy: otherwise nothing is lost by leaving. */

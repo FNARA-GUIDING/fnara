@@ -17,7 +17,7 @@ const fail = (code: ApiFailure['code'], message = 'No.') => new ApiFailure({ cod
 class Server {
   guide = { id: 'g', name: 'Survey', type: 'survey', stage: 'draft', draft: draft('Thanks'), revision: 1, savedBy: 'Sam' } as unknown as Guide;
   offline = false;
-  /** The next save arrives, but its answer does not. */
+  /** The next save or rename arrives, but its answer does not. */
   loseAnswer = false;
 
   private check(): void {
@@ -26,17 +26,25 @@ class Server {
   private answer = () => structuredClone(this.guide);
 
   get = async () => (this.check(), this.answer());
-  patch = async (_: string, { name }: { name: string }) => (this.check(), (this.guide = { ...this.guide, name }), this.answer());
+  patch = async (_: string, { name }: { name: string }) => {
+    this.check();
+    this.guide = { ...this.guide, name };
+    this.lose();
+    return this.answer();
+  };
   put = async (_: string, { revision, draft }: { revision: number; draft: Guide['draft'] }) => {
     this.check();
     if (revision !== this.guide.revision) throw fail('conflict', `${this.guide.savedBy} saved this guide after you opened it. Reload to get the latest version.`);
     this.teammate(draft, 'Me');
-    if (this.loseAnswer) {
-      this.loseAnswer = false;
-      throw fail('unreachable');
-    }
+    this.lose();
     return this.answer();
   };
+
+  private lose(): void {
+    if (!this.loseAnswer) return;
+    this.loseAnswer = false;
+    throw fail('unreachable');
+  }
 
   teammate(draft: Guide['draft'], savedBy = 'Kim'): void {
     this.guide = { ...this.guide, draft, savedBy, revision: this.guide.revision + 1 } as Guide;
@@ -183,5 +191,95 @@ describe('GuideEditor', () => {
     type(editor, 'Quick');
     await editor.close();
     expect(title(server.guide.draft)).toBe('Quick');
+  });
+
+  it('saves a name that was typed during a conflict once their version is loaded', async () => {
+    const editor = await open();
+    server.teammate(draft('Theirs'));
+    type(editor, 'Mine');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    editor.rename('Typed name');
+    await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+    await editor.takeTheirs();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.guide.name).toBe('Typed name');
+    expect(title(server.guide.draft)).toBe('Theirs');
+    expect(editor.state()).toBe('saved');
+  });
+
+  it('takes the name of the teammate with their version, and Undo brings its own back', async () => {
+    const editor = await open();
+    server.teammate(draft('Theirs'));
+    server.guide.name = 'Their name';
+    type(editor, 'Mine');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    editor.rename('My name');
+    await editor.takeTheirs();
+    expect(editor.name()).toBe('Their name');
+    expect(editor.state()).toBe('saved');
+    TestBed.inject(Toasts).undo();
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(server.guide.name).toBe('My name');
+    expect(title(server.guide.draft)).toBe('Mine');
+  });
+
+  it('knows its own earlier save when typing went on after the answer got lost', async () => {
+    const editor = await open();
+    server.loseAnswer = true;
+    type(editor, 'Once');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    server.offline = true;
+    type(editor, 'Once more');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    server.offline = false;
+    await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+    expect(editor.conflict()).toBe('');
+    expect(title(server.guide.draft)).toBe('Once more');
+    expect(editor.state()).toBe('saved');
+  });
+
+  it('knows its own earlier save also after a reload', async () => {
+    const editor = await open();
+    server.loseAnswer = true;
+    type(editor, 'Once');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    server.offline = true;
+    type(editor, 'Once more');
+    server.offline = false;
+    const again = await open();
+    expect(again.conflict()).toBe('');
+    expect(title(server.guide.draft)).toBe('Once more');
+  });
+
+  for (const reload of [false, true]) {
+    it(`lets a later name of a teammate win over one typed offline, says so, and can undo${reload ? ', after a reload' : ''}`, async () => {
+      let editor = await open();
+      server.offline = true;
+      editor.rename('Typed offline');
+      await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+      server.offline = false;
+      server.guide.name = 'Their name';
+      if (reload) editor = await open();
+      else await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+      expect(server.guide.name).toBe('Their name');
+      expect(editor.name()).toBe('Their name');
+      expect(editor.state()).toBe('saved');
+      expect(TestBed.inject(Toasts).current()?.text).toContain('A teammate renamed this guide to “Their name”');
+      TestBed.inject(Toasts).undo();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(server.guide.name).toBe('Typed offline');
+    });
+  }
+
+  it('does not take its own name for a teammate when only the answer got lost', async () => {
+    const editor = await open();
+    server.loseAnswer = true;
+    editor.rename('First');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    editor.rename('Survey');
+    await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+    expect(server.guide.name).toBe('Survey');
+    expect(editor.state()).toBe('saved');
+    expect(TestBed.inject(Toasts).current()).toBeNull();
   });
 });

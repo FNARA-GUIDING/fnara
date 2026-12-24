@@ -32,17 +32,23 @@ export class GuideActions {
   readonly dialog = signal<ActionDialog | null>(null);
   host!: ActionsHost;
 
+  /** Opens the publish dialog, once the server has everything that was typed. */
+  async publish(guide: () => GuideSummary): Promise<void> {
+    if (!(await this.host.saveFirst())) return this.notSaved();
+    this.dialog.set({ kind: 'publish', guide: guide() });
+  }
+
   /** `inList` adds what the page of a guide already has. */
   menu(guide: GuideSummary, { inList = false } = {}): MenuEntry[][] {
     const { stage } = guide;
     const open = (page: string) => () => void this.router.navigateByUrl(this.current.url(page));
-    const show = (kind: ActionDialog['kind']) => () => this.dialog.set({ kind, guide });
+    const show = (kind: 'rename' | 'move') => () => this.dialog.set({ kind, guide });
     const publishable = stage === 'draft' || guide.hasUnpublishedChanges;
     const entry = (label: string, icon: MenuEntry['icon'], run: () => void): MenuEntry => ({ label, icon, run });
     return [
       inList ? [entry('Edit', 'edit', open(`guides/${guide.id}`)), entry('See results', 'chart', open(`guides/${guide.id}/results`))] : [],
       [
-        ...(inList && stage !== 'archived' && publishable ? [entry(stage === 'draft' ? 'Publish' : 'Publish changes', 'flag', show('publish'))] : []),
+        ...(inList && stage !== 'archived' && publishable ? [entry(stage === 'draft' ? 'Publish' : 'Publish changes', 'flag', () => void this.publish(() => guide))] : []),
         ...(stage === 'published' ? [entry('Pause', 'pause', () => void this.pause(guide))] : []),
         ...(stage === 'paused' ? [entry('Resume', 'play', () => void this.resume(guide))] : []),
         ...(inList ? [entry('Rename', 'edit', show('rename'))] : []),

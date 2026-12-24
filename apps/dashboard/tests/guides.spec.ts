@@ -194,6 +194,42 @@ test('a change to the draft is saved by itself, and a teammate who saved first i
   await expect(state).toHaveText(/^Saved/);
 });
 
+test('publishing from History waits until the person has chosen a version', async ({ page }) => {
+  const backend = await start(page, `guides/${welcome}/history`);
+  const published = () => backend.calls.filter((call) => call.endsWith('/publish'));
+  await expect(page.getByRole('button', { name: 'Review and publish' })).toBeVisible();
+  Object.assign(backend.guides[0]!, { revision: 9, draft: { ...backend.guides[0]!.draft, content: { questions: [], thankYou: 'Theirs' } } });
+  await page.evaluate(() => {
+    const { ng } = window as unknown as { ng: { getComponent(el: Element): { editor: { change(change: (draft: object) => object): void } } } };
+    ng.getComponent(document.querySelector('app-guide-page')!).editor.change((draft) => ({ ...draft, content: { questions: [], thankYou: 'Mine' } }));
+  });
+  await expect(page.getByRole('alert')).toContainText('Kim saved this guide after you opened it.');
+  await page.getByRole('button', { name: 'Review and publish' }).press('Enter');
+  await expect(toast(page)).toContainText('Your changes are not saved yet.');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(published()).toEqual([]);
+
+  await page.getByRole('button', { name: 'Keep my changes' }).click();
+  await expect(page.locator('app-guide-page [role=status]')).toHaveText(/^Saved/);
+  await page.getByRole('button', { name: 'Review and publish' }).click();
+  await expect(page.getByRole('dialog', { name: 'Publish changes' })).toBeVisible();
+});
+
+test('Open on your site never leads to another site', async ({ page }) => {
+  const backend = await new Backend().signIn(page);
+  backend.guides = guides();
+  const link = page.getByRole('link', { name: 'Open on your site' });
+  for (const [value, href] of [
+    ['/settings', `${tidemark.website}/settings`],
+    ['/\t/evil.example', tidemark.website],
+    ['//evil.example', tidemark.website],
+  ] as const) {
+    Object.assign(backend.guides[0]!.draft, { targeting: { ...(backend.guides[0]!.draft['targeting'] as object), pages: [{ op: 'path_is', value, join: 'and' }] } });
+    await page.goto(at(tidemark, `guides/${welcome}`));
+    await expect(link).toHaveAttribute('href', href);
+  }
+});
+
 test('the history says who published what, and restores into the draft', async ({ page }) => {
   const backend = await start(page, `guides/${nps}/history`);
   const versions = page.locator('app-guide-history li:has(b)');

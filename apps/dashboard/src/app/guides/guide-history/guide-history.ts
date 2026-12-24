@@ -46,7 +46,7 @@ export class GuideHistory {
   });
 
   protected publish(): void {
-    this.actions.dialog.set({ kind: 'publish', guide: this.guide() });
+    void this.actions.publish(() => this.guide());
   }
 
   protected async restore(version: number): Promise<void> {
