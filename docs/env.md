@@ -10,7 +10,7 @@
 | `API_SECRETS_KEY` | api | 32 random bytes in base64 (`openssl rand -base64 32`). Encrypts the signing secrets of projects; without it, no project can have one. Keep it: with another key, existing signing secrets cannot be read and must be replaced |
 | `API_PROXY_HOPS` | api | Default 0. How many proxies (load balancer, CDN) stand between the caller and the API. The rate limit per address needs it: too low and everyone seems to share one address, too high and callers can make one up |
 | `NODE_ENV` | api | `production` (set in the Docker image) prints logs as JSON |
-| `SUPABASE_SERVICE_ROLE_KEY` | none yet | Server only. Never ship to a browser. It opens Auth and Storage, but none of the tables in `public` |
+| `SUPABASE_SERVICE_ROLE_KEY` | api | Opens Storage, for pictures. Unset: the API starts with a warning and answers 503 to uploads. Server only, never ship to a browser. It also opens Auth, but none of the tables in `public` |
 | `SUPABASE_ANON_KEY` | clients | Public key |
 | `DATABASE_URL` | tooling and tests | The administrator (`postgres`). The API never reads it. Dev: port 54322 |
 

@@ -87,7 +87,7 @@ Each app also gets its own `.env.example` or env notes.
 | Access | `accounts`, `projects`, `memberships`, `invitations`, `project_languages`, `allowed_origins`, `turned_away_origins`, `project_keys`, `builder_sessions` |
 | Content | `content_items`, `content_versions`, `content_translations`, `flows`, `folders`, `flow_elements`, `assets` |
 | Knowledge base and updates | `collections`, `articles`, `article_feedback`, `updates_pages`, `product_updates`, `update_labels`, `product_update_labels`, `update_reactions` |
-| Delivery | `releases` |
+| Delivery | `releases`, `deleted_projects` (whose files are still to be removed) |
 | People | `end_users`, `flow_progress`, `attribute_definitions`, `event_definitions`, `survey_responses`, `survey_answers` |
 | Events | `events`, one partition per month |
 
@@ -96,12 +96,12 @@ Each app also gets its own `.env.example` or env notes.
   `fnara_api` reads and writes rows, skips row-level security, and reaches events only through the parent table.
   A migration that adds a table grants `fnara_api` its rights; `pnpm test:db` fails when it forgets.
 - **One project per row.** Every foreign key between a project's tables carries `project_id`, so the database refuses a row
-  that points at another project. Deleting a project removes everything under it, except its files in storage: their paths start with the project id.
+  that points at another project. Deleting a project removes everything under it, except its files in storage: `deleted_projects` keeps the id, and the API removes them later.
 - **Drafts and versions.** A guide, article or update is a `content_items` row plus a row with the same id in `flows`, `articles`
   or `product_updates`. The draft and the versions are JSON. Versions never change, and hold their translations.
 - **Events.** A daily `pg_cron` job makes the partitions three months ahead. It gives way to writers when the tables are busy. Events that fit none wait in `events_default`.
   Nothing deletes events: how long to keep them is not decided.
-- **Files.** Buckets `assets` and `releases`: public to read, written only by the API.
+- **Files.** Buckets `assets` and `releases`: public to read, written only by the API. `uploads` is private: a picture waits there until it is checked.
 
 `seed.sql` adds the dev account, one demo project and one live flow of each type.
 
@@ -126,6 +126,11 @@ Each app also gets its own `.env.example` or env notes.
   A route adds `@Public()` and gets its project from `@SdkProjectId()`. Keys and websites are kept in memory for 30 seconds, so a removal
   reaches every instance within a minute. Limits are counted in memory too: each instance of the API has its own.
 - **Keys.** A new project needs `ProjectKeys.create(tx, projectId, 'public')`. `signingSecrets(projectId)` gives every secret to check a signature with.
+- **Pictures** (`apps/api/src/assets`). The browser uploads to the private `uploads` bucket with a signed address. `POST .../assets/:assetId/check`
+  reads the real type, refuses what is not a picture or an SVG that can run scripts, and writes a new file without hidden data, plus smaller copies, to `assets`.
+  Only then does anyone get an address. It holds the asset's id: triggers find the id in drafts and versions.
+  Every hour the API removes pictures that no draft or cover used for a week, uploads that were never checked, and the files of deleted projects.
+  A picture that was ever published stays, because release files keep its address.
 
 Guides (`apps/api/src/guides`):
 

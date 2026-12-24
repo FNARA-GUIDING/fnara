@@ -230,3 +230,11 @@ describe('without a database', () => {
     await lonely.app.close();
   });
 });
+
+describe('without the key to storage', () => {
+  it('starts, warns, and says that pictures are unavailable', async () => {
+    expect(logs.text()).toContain('SUPABASE_SERVICE_ROLE_KEY is not set');
+    await expectError(await call(`/v1/projects/${MINE}/assets`, send('{"type":"image/png","size":10}')), 503, 'unavailable');
+    await expectError(await call(`/v1/projects/${MINE}/assets`, send('{"type":"image/png","size":0}')), 400, 'invalid_input');
+  });
+});
