@@ -132,6 +132,14 @@ Each app also gets its own `.env.example` or env notes.
   Every hour the API removes pictures that no draft or cover used for a week, uploads that were never checked, and the files of deleted projects.
   A picture that was ever published stays, because release files keep its address.
 
+Guides (`apps/api/src/guides`):
+
+- **Drafts** may be unfinished. `checkGuideDraft` refuses only a wrong shape and characters that Postgres cannot store. Publishing must use
+  `finishedGuideSchemas`, and check that every `flowId` is a guide of the project: a draft may name one that was deleted.
+- **Saving** names the revision it started from. An older one gets 409 with the name of the person who saved last.
+- **The live version** moves only when someone publishes. Pause, archive and restore leave it where it is.
+- **Deleting** is refused while the draft or live version of another item holds the guide's id in a `flowId`.
+
 `pnpm test` runs without Docker. `*.int-spec.ts` runs against the local stack with `pnpm test:api`.
 
 ## Local Supabase

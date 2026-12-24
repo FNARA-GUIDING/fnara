@@ -6,5 +6,6 @@ export * from './targeting.js';
 export * from './flows.js';
 export * from './release.js';
 export * from './events.js';
+export * from './guides.js';
 export * from './assets.js';
 export * from './keys.js';
