@@ -80,7 +80,8 @@ if (menu) {
 
 window.Fnara.identify('demo-person', {
   email: 'person@example.com',
-  company: 'Example Ltd',
+  // The example survey looks for `example` in here.
+  company: 'The example company',
   plan: 'trial',
   trial_days_left: 5,
   signed_up_at: '2026-06-01',

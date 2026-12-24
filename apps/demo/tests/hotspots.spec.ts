@@ -207,27 +207,26 @@ test('twenty hotspots do not slow down scrolling', async ({ page }) => {
   const ids = Array.from({ length: 20 }, (_, i) => `h${i}`);
   // A page of a normal size around them.
   const rows = Array.from({ length: 1500 }, (_, i) => `<p>Row ${i} <button ${i >= 5 && i < 25 ? `id="h${i - 5}"` : ''}>Open</button></p>`).join('');
-  /** How long the scripts and styles of the page take in a frame while it scrolls, in the middle and at worst. */
-  const measure = () =>
-    page.evaluate(async () => {
-      const times: number[] = [];
-      for (let i = 0; i < 90; i++) {
-        await new Promise<void>((resolve) =>
-          requestAnimationFrame((at) => {
-            scrollBy(0, i < 45 ? 40 : -40);
-            // After the other callbacks of this frame, and its layout and paint.
-            const { port1, port2 } = new MessageChannel();
-            port1.onmessage = () => {
-              times.push(performance.now() - at);
-              resolve();
-            };
-            port2.postMessage(null);
-          }),
-        );
+  const browser = await page.context().newCDPSession(page);
+  await browser.send('Performance.enable');
+  /** How often the browser works out styles and layout in a frame while the page scrolls. The same on a slow machine, unlike the time. */
+  const measure = async () => {
+    const counts = async () => {
+      const { metrics } = await browser.send('Performance.getMetrics');
+      const of = (name: string) => metrics.find((metric) => metric.name === name)!.value;
+      return { layouts: of('LayoutCount'), styles: of('RecalcStyleCount') };
+    };
+    const frames = 90;
+    const before = await counts();
+    await page.evaluate(async (count) => {
+      for (let i = 0; i < count; i++) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        scrollBy(0, i < count / 2 ? 40 : -40);
       }
-      times.sort((a, b) => a - b);
-      return { middle: times[45]!, most: times[85]! };
-    });
+    }, frames);
+    const after = await counts();
+    return { layouts: (after.layouts - before.layouts) / frames, styles: (after.styles - before.styles) / frames };
+  };
   await open(page, [], rows, { targeting: { trigger: { type: 'manual' } } });
   const without = await measure();
   await forgetRelease(page);
@@ -237,9 +236,9 @@ test('twenty hotspots do not slow down scrolling', async ({ page }) => {
   await expect(beacon(page, 'h0')).toBeVisible();
   const withThem = await measure();
   test.info().annotations.push({ type: 'frame', description: JSON.stringify({ without, withThem }) });
-  // What a frame has at 60 a second. A longer one is lag that people see. Not compared with the page alone: on a slow
-  // test machine that difference grows, although nobody would notice.
-  expect(withThem.middle).toBeLessThan(16.7);
+  // Placing them reads all positions first and then writes. One after the other would be a layout for each hotspot.
+  expect(withThem.layouts - without.layouts).toBeLessThan(3);
+  expect(withThem.styles - without.styles).toBeLessThan(3);
 });
 
 test.describe('on a phone', () => {

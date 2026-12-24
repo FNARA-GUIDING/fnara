@@ -77,7 +77,7 @@ export function mountLayer(root: ShadowRoot, layer: HTMLElement): void {
 }
 
 /**
- * Guides that want the person for themselves: a tour and a message in the center. They have the class `solo`.
+ * Guides that want the person for themselves: a tour, a message in the center and a survey. They have the class `solo`.
  * One that comes by itself does not start over another. A new page load or an event gives it another chance.
  */
 export const isTaken = (): boolean => !!document.getElementById(OVERLAY_ROOT_ID)?.shadowRoot?.querySelector('.solo');
