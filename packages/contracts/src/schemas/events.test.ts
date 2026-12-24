@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SdkEvent } from '../index.js';
-import { MAX_EVENTS_PER_BATCH, eventBatchEnvelopeSchema, eventBatchSchema, sdkEventSchema, sdkEventTypeSchema } from './index.js';
+import { MAX_EVENTS_PER_BATCH, eventBatchEnvelopeSchema, eventBatchSchema, identifyRequestSchema, sdkEventSchema, sdkEventTypeSchema } from './index.js';
 
 const base = { id: '3f1c2a52-7f0e-4c57-9d39-0a4a4c0f7a11', release: 12, at: 1_766_000_000_000 };
 const flow = { ...base, flowId: 'welcome-tour' };
@@ -30,6 +30,7 @@ describe('events', () => {
   it.each([
     ['unknown type', { ...flow, type: 'nope' }],
     ['id that is not a UUID', { ...flow, id: '1', type: 'guide_shown' }],
+    ['release number the database cannot hold', { ...flow, release: 2 ** 31, type: 'guide_shown' }],
     ['missing release', { ...flow, release: undefined, type: 'guide_shown' }],
     ['missing time', { ...flow, at: undefined, type: 'guide_shown' }],
     ['missing step', { ...flow, type: 'step_viewed' }],
@@ -66,5 +67,20 @@ describe('events', () => {
     const batch = { ...envelope, events: [events[0]] };
     expect(eventBatchEnvelopeSchema.safeParse({ ...batch, projectKey: ' ' }).success).toBe(false);
     expect(eventBatchEnvelopeSchema.safeParse({ ...batch, person: { type: 'known', id: ' ' } }).success).toBe(false);
+  });
+});
+
+describe('identify', () => {
+  const request = { projectKey: 'pk_demo', person: { type: 'known', id: 'u1' } };
+  const valid = (extra: object) => identifyRequestSchema.safeParse({ ...request, ...extra }).success;
+
+  it('takes a known person, with or without traits and an anonymous id', () => {
+    expect([valid({}), valid({ anonymousId: 'a1', traits: { plan: 'pro', seats: 3, trial: null } })]).toEqual([true, true]);
+    expect(valid({ person: { type: 'anonymous', id: 'a1' } })).toBe(false);
+  });
+
+  it('caps the traits', () => {
+    const traits = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`t${i}`, i]));
+    expect([valid({ traits: traits(100) }), valid({ traits: traits(101) }), valid({ traits: { a: 'x'.repeat(1001) } })]).toEqual([true, false, false]);
   });
 });

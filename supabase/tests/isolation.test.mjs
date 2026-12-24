@@ -13,7 +13,7 @@ test('every table belongs to a project', () => {
   const without = rows(`
     select name from (${TABLES}) t
     where not exists (select from pg_attribute where attrelid = t.oid and attname = 'project_id' and attnotnull) order by name`);
-  assert.deepEqual(without.map((t) => t.name), ['accounts', 'projects']);
+  assert.deepEqual(without.map((t) => t.name), ['accounts', 'deleted_projects', 'projects']);
 });
 
 test('every foreign key to a project-owned table carries the project id', () => {
@@ -26,7 +26,7 @@ test('every foreign key to a project-owned table carries the project id', () => 
 
 test('every table reaches its project through a foreign key', () => {
   const owned = new Set(foreignKeys.filter((k) => k.columns.includes('project_id')).map((k) => k.child));
-  const tables = rows(TABLES).map((t) => t.name).filter((name) => name !== 'accounts' && name !== 'projects');
+  const tables = rows(TABLES).map((t) => t.name).filter((name) => !['accounts', 'projects', 'deleted_projects'].includes(name));
   assert.deepEqual(tables.filter((name) => !owned.has(name)), []);
 });
 
@@ -54,9 +54,12 @@ function pointAtOtherProject({ name, child, parent, columns, targets }) {
   const moved = columns.map((column, i) => [column, targets[i]]).filter(([c]) => c !== own && !(child === 'content_items' && c === 'id'));
   const overrides = moved.map(([column, target]) => `'${column}', theirs -> '${target}'`).join(', ');
   const sameKind = columns.includes('kind') ? `and kind = (select kind from ${child} limit 1)` : '';
+  // A table that points at itself keeps its rows, or the target would be gone and any foreign key would refuse.
+  const toItself = child === parent;
   const attempt =
-    child === 'projects' || child === 'content_items'
-      ? `update ${child} set ${moved.map(([c, t]) => `${c} = (theirs ->> '${t}')::uuid`).join(', ')} where ${own} = '${A}';`
+    child === 'projects' || child === 'content_items' || toItself
+      ? `update ${child} set ${moved.map(([c, t]) => `${c} = (theirs ->> '${t}')::uuid`).join(', ')}
+         where ${own} = '${A}' ${toItself ? moved.map(([c]) => `and ${c} is not null`).join(' ') : ''};`
       : `select to_jsonb(t) into strict ours from ${child} t
            where project_id = '${A}' and ${moved.map(([c]) => `${c} is not null`).join(' and ')} limit 1;
          delete from ${child} where project_id in ('${A}', '${B}');
@@ -80,6 +83,7 @@ test('no row can point at another project', () => {
     `${TWO_PROJECTS} create temporary table results (name text, refused_by text);
      update content_items set stage = 'draft', live_version_id = null where live_version_id is not null and project_id in ('${A}', '${B}');
      alter table content_versions disable trigger user;
+     insert into end_users (project_id, anonymous_id, merged_into) select project_id, 'browser', id from end_users where project_id in ('${A}', '${B}');
      ${composite.map(pointAtOtherProject).join('\n')}`,
   );
   assert.equal(results.length, composite.length);

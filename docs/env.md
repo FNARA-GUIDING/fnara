@@ -7,8 +7,10 @@
 | `API_DATABASE_URL` | api | Required. Signs in as `fnara_api`, see [below](#the-apis-database-role). The API refuses to start as an administrator (`postgres`, `supabase_admin`) |
 | `SUPABASE_URL` | api | Required. Dev: `http://127.0.0.1:54321`. Access tokens must come from `<SUPABASE_URL>/auth/v1` |
 | `SUPABASE_JWT_SECRET` | api | Set it only when Supabase Auth signs tokens with a shared secret (HS256), like the local stack. Unset: the API reads the public keys of `SUPABASE_URL` |
+| `API_SECRETS_KEY` | api | 32 random bytes in base64 (`openssl rand -base64 32`). Encrypts the signing secrets of projects; without it, no project can have one. Keep it: with another key, existing signing secrets cannot be read and must be replaced |
+| `API_PROXY_HOPS` | api | Default 0. How many proxies (load balancer, CDN) stand between the caller and the API. The rate limit per address needs it: too low and everyone seems to share one address, too high and callers can make one up |
 | `NODE_ENV` | api | `production` (set in the Docker image) prints logs as JSON |
-| `SUPABASE_SERVICE_ROLE_KEY` | none yet | Server only. Never ship to a browser. It opens Auth and Storage, but none of the tables in `public` |
+| `SUPABASE_SERVICE_ROLE_KEY` | api | Opens Storage, for pictures. Unset: the API starts with a warning and answers 503 to uploads. Server only, never ship to a browser. It also opens Auth, but none of the tables in `public` |
 | `SUPABASE_ANON_KEY` | clients | Public key |
 | `DATABASE_URL` | tooling and tests | The administrator (`postgres`). The API never reads it. Dev: port 54322 |
 
@@ -38,6 +40,18 @@ A migration creates the role without a password, so it cannot sign in until some
 Set `SUPABASE_JWT_SECRET` in a hosted project only if its JWT keys page still shows the legacy secret as the one in use.
 A self-hosted Supabase Auth must set `GOTRUE_JWT_ISSUER` to `<SUPABASE_URL>/auth/v1`, or every token is refused.
 The log says why a sign-in was refused: a wrong issuer is `ERR_JWT_CLAIM_VALIDATION_FAILED iss`.
+
+## How long events are kept
+
+A nightly database job deletes old months. How many it keeps, next to the running one, is `event_months_kept` in the table `settings`.
+It starts at 13. Each database has its own, so staging and production can differ. To change it, run as `postgres`:
+
+```sql
+update public.settings set event_months_kept = 24;    -- keep 24 months
+update public.settings set event_months_kept = null;  -- keep everything
+```
+
+The next night uses the new number. A smaller number deletes events for good. The API has no access to this table.
 
 ## Dashboard
 

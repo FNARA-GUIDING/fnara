@@ -33,6 +33,14 @@ const envSchema = z.object({
   API_PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   /** Comma-separated origins of the dashboard. */
   API_CORS_ORIGINS: originsSchema.prefault('http://localhost:4200'),
+  /** Proxies between the caller and the API. With a wrong number, everyone seems to have one address, or can pretend to have any. */
+  API_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
+  /** Encrypts signing secrets. Without it, a project cannot have one. */
+  API_SECRETS_KEY: z
+    .string()
+    .regex(/^[A-Za-z0-9+/]{43}=$/, 'Use 32 random bytes in base64, for example from: openssl rand -base64 32')
+    .transform((key) => Buffer.from(key, 'base64'))
+    .optional(),
   /** Not `DATABASE_URL`, which is the administrator's and used by tooling. */
   API_DATABASE_URL: z.string().superRefine((address, ctx) => {
     const problem = databaseProblem(address);
@@ -41,6 +49,8 @@ const envSchema = z.object({
   SUPABASE_URL: z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),
   /** Set only when Supabase Auth signs tokens with a shared secret (HS256). Unset: its public keys are used. */
   SUPABASE_JWT_SECRET: z.string().min(32).optional(),
+  /** Opens storage. Unset: the API starts, and refuses pictures. */
+  SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

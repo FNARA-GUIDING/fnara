@@ -2,7 +2,8 @@ import type { ElementTarget } from './element.js';
 
 export interface PageRule {
   /**
-   * `path_*` test the path, `url_*` the full address. `url_matches` takes a regular expression.
+   * `path_*` test the path, `url_*` the full address. `url_matches` takes a regular expression, without repeats inside a repeated group
+   * and with `*` or `+` at most twice. It sees the first 500 characters of the address.
    * `has_param` takes `name` or `name=value`.
    */
   op: 'path_is' | 'path_starts_with' | 'url_contains' | 'url_not_contains' | 'url_matches' | 'has_param';
@@ -11,10 +12,12 @@ export interface PageRule {
   join: 'and' | 'or';
 }
 
+/** A missing trait passes only `is_not` and `is_not_set`. */
 export type PersonRule =
+  /** Compared as text: `3` is `"3"`. Capitals count, here and in `contains`. */
   | { trait: string; op: 'is' | 'is_not'; value: string | number | boolean }
   | { trait: string; op: 'contains'; value: string }
-  /** A number, or an ISO date or date-time. */
+  /** A number, or an ISO date or date-time. A trait of another type does not pass. */
   | { trait: string; op: 'greater_than' | 'less_than'; value: number | string }
   | { trait: string; op: 'is_set' | 'is_not_set' };
 
