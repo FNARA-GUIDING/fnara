@@ -66,6 +66,7 @@ grant execute on function public.days_of to fnara_api;
 create function public.count_daily_people() returns trigger
 language plpgsql set search_path = '' as $$
 begin
+  -- Always in the order of the days, so that two writers do not wait for each other.
   if tg_op = 'INSERT' then
     insert into public.daily_people as t (project_id, day, reached, completed)
     select n.project_id, d.day, sum(d.was_reached), sum(d.was_completed)
@@ -79,13 +80,11 @@ begin
     group by 1, 2 order by 1, 2
     on conflict (project_id, day) do update set reached = t.reached + excluded.reached, completed = t.completed + excluded.completed;
   else
-    -- A project that is being deleted takes its rows with it.
-    update public.daily_people t set reached = t.reached - x.reached, completed = t.completed - x.completed
-    from (
-      select o.project_id, d.day, sum(d.was_reached) as reached, sum(d.was_completed) as completed
-      from old_rows o join public.projects p on p.id = o.project_id, public.days_of(o.reached, o.completed) d group by 1, 2
-    ) x
-    where t.project_id = x.project_id and t.day = x.day;
+    -- A project that is being deleted takes its rows with it. The row of a day is always there, so this only subtracts.
+    insert into public.daily_people as t (project_id, day, reached, completed)
+    select o.project_id, d.day, -sum(d.was_reached), -sum(d.was_completed)
+    from old_rows o join public.projects p on p.id = o.project_id, public.days_of(o.reached, o.completed) d group by 1, 2 order by 1, 2
+    on conflict (project_id, day) do update set reached = t.reached + excluded.reached, completed = t.completed + excluded.completed;
   end if;
   return null;
 end $$;

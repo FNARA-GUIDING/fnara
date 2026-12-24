@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Fills a database with 10 million events of one project, then measures the overview. Never use the shared local stack:
-// start a Postgres of its own, apply `supabase/migrations`, and start the API with it.
+// start one of its own, for example the services `db`, `auth` and `storage` of docker/docker-compose.dev.yml under another
+// project name and other ports, run `migrate`, and start the API with that database.
 //
 //   DATABASE_URL=postgres://postgres:... node apps/api/overview-load-test.mjs fill [events = 10000000] [people = 100000] [days = 395]
 //   ... wait until the API has summed them, ten minutes after it started or later ...
-//   DATABASE_URL=... API_URL=http://127.0.0.1:3000 TOKEN=<access token of a member> node apps/api/overview-load-test.mjs measure
+//   DATABASE_URL=... API_URL=http://127.0.0.1:3000 TOKEN=<access token of the dev account> node apps/api/overview-load-test.mjs measure
 import { Client } from 'pg';
 
 const PROJECT = '00000000-0000-4000-8000-000000000038';
@@ -21,6 +22,8 @@ const step = async (what, sql) => {
 
 if (command === 'fill') {
   await db.query(`insert into projects (id, name) values ('${PROJECT}', 'Load test')`);
+  // The dev account of supabase/seed.sql.
+  await db.query(`insert into memberships (project_id, account_id, role) values ('${PROJECT}', '00000000-0000-0000-0000-0000000000d1', 'owner')`);
   await step(
     '20 live tours of 5 steps',
     `create temporary table tours as select n, md5('tour ' || n)::uuid as id, md5('version ' || n)::uuid as version from generate_series(0, 19) n;
