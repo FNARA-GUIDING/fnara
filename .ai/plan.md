@@ -38,6 +38,7 @@ fnara/
 │  └─ studio/               fnara-studio.js stub
 ├─ packages/
 │  ├─ contracts/            types; /schemas holds Zod
+│  ├─ targeting/            who sees which guide, and when
 │  ├─ ui-primitives/        Shadow DOM and token helpers
 │  └─ tsconfig/             base, strict app, strict SDK
 ├─ docker/
@@ -65,7 +66,10 @@ Each app also gets its own `.env.example` or env notes.
   the schemas and types in step.
 - `@fnara/contracts/fixtures/release.json` (and `pointer.json`): a full example release for work without the API.
   In `sdk` and `studio`, only test files may import it.
-- `sdk` and `studio` may import only `@fnara/contracts` and `@fnara/ui-primitives`.
+- `@fnara/targeting`: pure functions that decide who sees which guide, and why not. The SDK runs them in the browser, the API
+  for the person check. `@fnara/targeting/cases` holds inputs with their answers: the tests of the package, the SDK and the API run them all.
+- `sdk` and `studio` may import only `@fnara/contracts` and `@fnara/ui-primitives`. `sdk` may also import `@fnara/targeting`,
+  which itself imports only `@fnara/contracts`.
   They may not import `@fnara/contracts/schemas`, any app, or any third-party runtime package.
 - `ui-primitives` is used only by `sdk` and `studio`.
 - Enforced by ESLint and by `scripts/check-boundaries.mjs` in CI.
@@ -83,7 +87,7 @@ Each app also gets its own `.env.example` or env notes.
 | Access | `accounts`, `projects`, `memberships`, `invitations`, `project_languages`, `allowed_origins`, `turned_away_origins`, `project_keys`, `builder_sessions` |
 | Content | `content_items`, `content_versions`, `content_translations`, `flows`, `folders`, `flow_elements`, `assets` |
 | Knowledge base and updates | `collections`, `articles`, `article_feedback`, `updates_pages`, `product_updates`, `update_labels`, `product_update_labels`, `update_reactions` |
-| Delivery | `releases` |
+| Delivery | `releases`, `deleted_projects` (whose files are still to be removed) |
 | People | `end_users`, `flow_progress`, `attribute_definitions`, `event_definitions`, `survey_responses`, `survey_answers` |
 | Events | `events`, one partition per month |
 
@@ -92,12 +96,14 @@ Each app also gets its own `.env.example` or env notes.
   `fnara_api` reads and writes rows, skips row-level security, and reaches events only through the parent table.
   A migration that adds a table grants `fnara_api` its rights; `pnpm test:db` fails when it forgets.
 - **One project per row.** Every foreign key between a project's tables carries `project_id`, so the database refuses a row
-  that points at another project. Deleting a project removes everything under it, except its files in storage: their paths start with the project id.
+  that points at another project. Deleting a project removes everything under it, except its files in storage: `deleted_projects` keeps the id, and the API removes them later.
 - **Drafts and versions.** A guide, article or update is a `content_items` row plus a row with the same id in `flows`, `articles`
   or `product_updates`. The draft and the versions are JSON. Versions never change, and hold their translations.
 - **Events.** A daily `pg_cron` job makes the partitions three months ahead. It gives way to writers when the tables are busy. Events that fit none wait in `events_default`.
-  Nothing deletes events: how long to keep them is not decided.
-- **Files.** Buckets `assets` and `releases`: public to read, written only by the API.
+  A second daily job drops the partitions older than `settings.event_months_kept`, 13 months unless changed (docs/env.md).
+- **People who sign in.** `identify` moves what the anonymous person did to the known one. The anonymous row stays with `merged_into`,
+  so late events follow. Every list or count of people needs `merged_into is null`.
+- **Files.** Buckets `assets` and `releases`: public to read, written only by the API. `uploads` is private: a picture waits there until it is checked.
 
 `seed.sql` adds the dev account, one demo project and one live flow of each type.
 
@@ -122,6 +128,24 @@ Each app also gets its own `.env.example` or env notes.
   A route adds `@Public()` and gets its project from `@SdkProjectId()`. Keys and websites are kept in memory for 30 seconds, so a removal
   reaches every instance within a minute. Limits are counted in memory too: each instance of the API has its own.
 - **Keys.** A new project needs `ProjectKeys.create(tx, projectId, 'public')`. `signingSecrets(projectId)` gives every secret to check a signature with.
+- **Pictures** (`apps/api/src/assets`). The browser uploads to the private `uploads` bucket with a signed address. `POST .../assets/:assetId/check`
+  reads the real type, refuses what is not a picture or an SVG that can run scripts, and writes a new file without hidden data, plus smaller copies, to `assets`.
+  Only then does anyone get an address. It holds the asset's id: triggers find the id in drafts and versions.
+  Every hour the API removes pictures that no draft or cover used for a week, uploads that were never checked, and the files of deleted projects.
+  A picture that was ever published stays, because release files keep its address.
+- **Events.** `POST /sdk/events` checks a batch, puts it in memory and answers 202. `EventWriter` writes in groups every 200 ms, tries again while
+  the database is away, and empties itself before a stop. A process that is killed loses what it had not written, at most a moment's worth when the
+  database is healthy. When 50,000 events wait, the answer is 503 and the SDK sends again later. The event id makes that safe: only an event that was not
+  stored before changes progress and answers. An event about an unknown guide is stored without the guide.
+- **Load test.** `node apps/api/load-test.mjs` sends 500 events a second and counts what arrived. Its first lines say how to run it.
+
+Guides (`apps/api/src/guides`):
+
+- **Drafts** may be unfinished. `checkGuideDraft` refuses only a wrong shape and characters that Postgres cannot store. Publishing must use
+  `finishedGuideSchemas`, and check that every `flowId` is a guide of the project: a draft may name one that was deleted.
+- **Saving** names the revision it started from. An older one gets 409 with the name of the person who saved last.
+- **The live version** moves only when someone publishes. Pause, archive and restore leave it where it is.
+- **Deleting** is refused while the draft or live version of another item holds the guide's id in a `flowId`.
 
 `pnpm test` runs without Docker. `*.int-spec.ts` runs against the local stack with `pnpm test:api`.
 

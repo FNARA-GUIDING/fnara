@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { eventNameSchema, idSchema, text } from './common.js';
+import { traitsSchema } from './person.js';
 
 export const MAX_EVENTS_PER_BATCH = 50;
 
 // Unknown fields are dropped, not refused: an SDK newer than the API must not lose its events.
-const event = { id: z.uuid(), release: z.number().int().positive(), at: z.number().int().nonnegative() };
+const event = { id: z.uuid(), release: z.int32().positive(), at: z.number().int().nonnegative() };
 const flowEvent = { ...event, flowId: idSchema };
 
 export const surveyAnswerSchema = z.union([
@@ -55,14 +56,19 @@ export const sdkEventSchema = z.discriminatedUnion('type', [
 
 export const sdkEventTypeSchema = z.enum(sdkEventSchema.options.map((o) => o.shape.type.value));
 
-export const eventPersonSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('anonymous'), id: idSchema }),
-  z.object({
-    type: z.literal('known'),
-    id: text(200),
-    hash: z.string().regex(/^[0-9a-f]{64}$/i, 'Use the HMAC-SHA256 as hex').optional(),
-  }),
-]);
+const knownPersonSchema = z.object({
+  type: z.literal('known'),
+  id: text(200),
+  hash: z.string().regex(/^[0-9a-f]{64}$/i, 'Use the HMAC-SHA256 as hex').optional(),
+});
+export const eventPersonSchema = z.discriminatedUnion('type', [z.object({ type: z.literal('anonymous'), id: idSchema }), knownPersonSchema]);
+
+export const identifyRequestSchema = z.object({
+  projectKey: text(100),
+  person: knownPersonSchema,
+  anonymousId: idSchema.optional(),
+  traits: traitsSchema.optional(),
+});
 
 const eventsOf = <T extends z.ZodType>(event: T) => z.array(event).min(1).max(MAX_EVENTS_PER_BATCH);
 

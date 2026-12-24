@@ -111,17 +111,17 @@ end $$;
 select pg_temp.fill('${A}'), pg_temp.fill('${B}');
 `;
 
-/** Every table, without the monthly partitions. */
+/** Every table, without the monthly partitions and `settings`, which is for all projects together. */
 export const TABLES = `
   select c.relname as name, c.oid from pg_class c
-  where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition`;
+  where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition and c.relname <> 'settings'`;
 
 /** Counts the rows of each project in every table, into a temporary table \`counts\`. */
 export const COUNT_ROWS = (into) => `
 create temporary table ${into} (name text, project_id uuid, count bigint);
 do $$ declare t record; p uuid; begin
   for t in select name, exists (select from pg_attribute where attrelid = q.oid and attname = 'project_id') as owned
-    from (${TABLES}) q where name <> 'accounts'
+    from (${TABLES}) q where name not in ('accounts', 'deleted_projects')
   loop
     foreach p in array array['${A}', '${B}']::uuid[] loop
       execute format('insert into ${into} select %L, $1, count(*) from public.%I where %I = $1',

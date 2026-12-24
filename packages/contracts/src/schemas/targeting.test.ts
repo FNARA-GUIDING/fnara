@@ -37,6 +37,38 @@ describe('targeting', () => {
     expect(ok(pageRuleSchema, { op, value, join: 'and' })).toBe(false);
   });
 
+  it.each(['(a+)+$', '((a+))+$', '(?:(?:a*)b)*', '(a|a)*$', '(a?){30}', '(?<n>\\w+){9}', '([)]+)+', '(\\(+)+'])('refuses the pattern %s, which can freeze a page', (value) => {
+    expect(ok(pageRuleSchema, { op: 'url_matches', value, join: 'and' })).toBe(false);
+  });
+
+  it.each([
+    '.*-.*-.*-.*/edit', '.*.*x9', '.*.*.*x9', '(.*)(.*)x', '(?:.+)(?:.*)x', '.+?.*x', 'a+b+c+', '\\w{2,}-\\w{2,}-\\w{2,}',
+    '.?'.repeat(30) + 'x', '(a|a)'.repeat(20) + 'x', '.{0,500}-.{0,500}x',
+  ])('refuses the pattern %s, which has too many ways to match', (value) => {
+    expect(ok(pageRuleSchema, { op: 'url_matches', value, join: 'and' })).toBe(false);
+  });
+
+  it.each([
+    '^https?://(www\\.)?app\\.(com|nl)/.*/tasks/.*/edit', '/(en|fr|de|nl|es|it|pt|pl|sv|da|no|fi)/.*', '^(?!.*draft).*/edit$',
+    '/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/?$', '/\\d{2,4}/.*?/\\w+$', '\\*\\+\\?[*+?]+', '/a/.*|/b/.*',
+  ])('accepts the pattern %s, which stays quick', (value) => {
+    expect(ok(pageRuleSchema, { op: 'url_matches', value, join: 'and' })).toBe(true);
+  });
+
+  it.each(['/projects/\\d+$', '^https://(www\\.)?app\\.', '/(en|fr)/.*', '(ab)+', '(\\d+)?$', '(?!.*draft)', '([+*]){2}', '(\\+)+'])('accepts the pattern %s', (value) => {
+    expect(ok(pageRuleSchema, { op: 'url_matches', value, join: 'and' })).toBe(true);
+  });
+
+  it.each([
+    ['groups', '('.repeat(40_000) + ')'.repeat(40_000)],
+    ['open brackets', '['.repeat(60_000)],
+  ])('refuses a very long pattern of %s without checking it further', (_, value) => {
+    const start = Date.now();
+    const { error } = pageRuleSchema.safeParse({ op: 'url_matches', value, join: 'and' });
+    expect(Date.now() - start).toBeLessThan(200);
+    expect(error?.issues).toMatchObject([{ code: 'too_big', path: ['value'] }]);
+  });
+
   it('accepts a parameter with or without a value', () => {
     for (const value of ['tab', 'tab=1', 'tab=']) expect(ok(pageRuleSchema, { op: 'has_param', value, join: 'and' })).toBe(true);
   });

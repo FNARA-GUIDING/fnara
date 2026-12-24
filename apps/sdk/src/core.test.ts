@@ -1,6 +1,6 @@
 import type { ElementTarget } from '@fnara/contracts';
 import pointer from '@fnara/contracts/fixtures/pointer.json';
-import release from '@fnara/contracts/fixtures/release.json';
+import fixture from '@fnara/contracts/fixtures/release.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCore, type Core } from './core.js';
 import { findElement, waitForElement } from './finder.js';
@@ -11,6 +11,10 @@ import { fakeFetch } from './testing/fake-fetch.js';
 const POINTER = 'https://cdn.example.com/demo.json';
 const API = 'https://api.example.com';
 const TOUR = 'welcome-tour';
+
+/** Without delays. `rules.test.ts` has the tests about them. */
+const release = structuredClone(fixture);
+for (const flow of release.flows) flow.targeting.delaySeconds = 0;
 
 const { pushState, replaceState } = history;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -72,7 +76,7 @@ describe('core', () => {
     await settle();
     const url = 'https://app.example.com/home';
     const traits = { plan: 'pro' };
-    expect(chooseFlows.mock.calls.map(([, situation]) => situation)).toEqual([
+    expect(chooseFlows.mock.calls.map(([, { cause, url, traits }]) => ({ cause, url, traits }))).toEqual([
       { cause: { type: 'page_load' }, url, traits: {} },
       { cause: { type: 'identify' }, url, traits },
       { cause: { type: 'event', name: 'project_created' }, url, traits },
@@ -186,7 +190,9 @@ describe('core', () => {
     await settle();
     expect(player).not.toHaveBeenCalled();
     const situations = chooseFlows.mock.calls.map(([, situation]) => situation);
-    expect(situations).toContainEqual({ cause: { type: 'page_load' }, url: 'https://app.example.com/home', traits: {} });
+    expect(situations).toContainEqual(
+      expect.objectContaining({ cause: { type: 'page_load' }, url: 'https://app.example.com/home', traits: {} }),
+    );
     expect(situations.map(({ cause }) => cause.type)).not.toContain('event');
   });
 
