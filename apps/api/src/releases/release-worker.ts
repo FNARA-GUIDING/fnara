@@ -1,5 +1,6 @@
 import { type BeforeApplicationShutdown, Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { ZodError } from 'zod';
+import { ArticleFiles } from '../articles/article-files.js';
 import { Database } from '../database.js';
 import { ApiError } from '../http/api-error.js';
 import { Storage } from '../storage.js';
@@ -16,7 +17,7 @@ export const DEFAULT_RELEASE_POLL_MS = 2_000;
 /** After 5, 15, 45 and 135 seconds, then every 5 minutes: about 18 minutes in all. */
 const MAX_ATTEMPTS = 8;
 const RETRY_SECONDS = 'least(5 * power(3, attempts - 1), 300)';
-/** Longer than a build can take. After that, the instance that did it is gone. */
+/** Longer than a build can take without a sign of life (`stillBuilding`). After that, the instance that did it is gone. */
 const LOST_AFTER = `interval '2 minutes'`;
 
 interface Build {
@@ -43,6 +44,7 @@ export class ReleaseWorker implements OnApplicationBootstrap, BeforeApplicationS
     private readonly db: Database,
     private readonly storage: Storage,
     private readonly files: ReleaseFiles,
+    private readonly articles: ArticleFiles,
     @Inject(RELEASE_POLL_MS) private readonly pollMs: number,
   ) {}
 
@@ -107,7 +109,9 @@ export class ReleaseWorker implements OnApplicationBootstrap, BeforeApplicationS
         await tx.query('set transaction isolation level repeatable read, read only');
         return loadLiveContent(tx, projectId);
       });
-      const key = await this.files.upload(projectId, attempts, buildRelease(content, number));
+      const release = buildRelease(content, number, { picture: (path) => this.files.pictureUrl(path), article: (path) => this.files.url(projectId, path) });
+      await this.articles.write(projectId, content, () => this.stillBuilding(build));
+      const key = await this.files.upload(projectId, attempts, release);
       if (!(await this.goLive(build, key))) await this.files.remove(key);
     } catch (error) {
       this.logger.error(error, { projectId, release: number, attempt: attempts });
@@ -115,6 +119,11 @@ export class ReleaseWorker implements OnApplicationBootstrap, BeforeApplicationS
       if (error instanceof ZodError) await this.failed(build, content ? inWords(content) : UNKNOWN, false);
       else await this.failed(build, error instanceof ApiError ? 'The file could not be saved.' : UNKNOWN, true);
     }
+  }
+
+  /** Or another instance takes the build for lost. */
+  private async stillBuilding({ id, attempts }: Build): Promise<void> {
+    await this.db.query(`update releases set started_at = now() where id = $1 and state = 'building' and attempts = $2`, [id, attempts]);
   }
 
   /** False when someone went back to an earlier release in the meantime, the build was taken for lost, or the project is gone. */

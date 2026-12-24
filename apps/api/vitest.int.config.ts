@@ -6,6 +6,8 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.int-spec.ts'],
+    // One stack for all files: a release worker takes the builds of every project, also of another file.
+    fileParallelism: false,
     env: { NEST_LOG_LEVEL: 'warn' },
   },
 });

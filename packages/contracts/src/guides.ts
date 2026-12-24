@@ -2,7 +2,7 @@
 import type { Flow, FlowType } from './flows.js';
 import type { Targeting } from './targeting.js';
 
-/** Only `published` guides are shown to people. A `paused` guide keeps its live version for when it is resumed. */
+/** Of guides, articles and updates. Only `published` ones are shown to people. A `paused` one keeps its live version for when it is resumed. */
 export type GuideStage = 'draft' | 'published' | 'paused' | 'archived';
 
 /**
@@ -82,7 +82,7 @@ export interface UpdateGuide {
 /** Refused with 409 when `revision` is not the latest, so nobody overwrites a teammate. */
 export interface SaveGuideDraft {
   revision: number;
-  /** Checked against the type of the guide. */
+  /** Checked against the type of the guide, or as an `ArticleDraft` or `UpdateDraft`. */
   draft: Record<string, unknown>;
 }
 

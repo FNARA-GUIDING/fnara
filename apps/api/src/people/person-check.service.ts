@@ -76,7 +76,7 @@ export class PersonCheckService {
   /** A guide that websites do not have is checked too, as if it went live like it is now. */
   private async withGuide(projectId: string, release: Release | undefined, { id, name, type, body }: GuideRow): Promise<Release> {
     const guide = { id, name, type, body, version: 1, translations: {} };
-    const alone = assemble({ ...(await loadSettings(this.db, projectId)), guides: [guide] }, 1);
+    const alone = assemble({ ...(await loadSettings(this.db, projectId)), guides: [guide], updates: [], articles: [], collections: [] }, 1);
     return release ? { ...release, flows: [...release.flows, ...alone.flows] } : alone;
   }
 

@@ -15,6 +15,7 @@ import { Database } from '../database.js';
 import { EventWriter } from '../events/event-writer.js';
 import { lockSubjects } from '../events/people.js';
 import { ApiError } from '../http/api-error.js';
+import { keepProject } from '../releases/release-requests.js';
 import { CSV_START, csvLine } from './csv.js';
 import { matchPeople, TABS } from './people-filter.js';
 
@@ -108,6 +109,7 @@ export class PeopleService {
     // Or what waits would make them again.
     await this.writer.flushSoon();
     await this.db.transactionWithRetry(async (tx) => {
+      await keepProject(tx, projectId);
       // In the order of `saveEvents`: anonymous people, the known one, guides, the rest.
       await tx.query('select id from end_users where project_id = $1 and merged_into = $2 order by anonymous_id for update', [projectId, id]);
       const [person] = await tx.query('select id from end_users where project_id = $1 and id = $2 and merged_into is null for update', [projectId, id]);

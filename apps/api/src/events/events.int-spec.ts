@@ -3,7 +3,7 @@ import type { FlowProgress, IdentifyAnswer, SdkEvent } from '@fnara/contracts';
 import { Client } from 'pg';
 import { Database } from '../database.js';
 import { loadEnv } from '../env.js';
-import { onlyLocal, signUp } from '../testing/local-stack.js';
+import { blockedBy, onlyLocal, processId, signUp } from '../testing/local-stack.js';
 import { captureLogs, startApp, withToken } from '../testing/test-app.js';
 import { EventWriter } from './event-writer.js';
 import { saveTraitNames } from './names.js';
@@ -303,14 +303,6 @@ describe('identify', () => {
 
 describe('deleting a guide while people who saw it sign in', () => {
   const deleteGuide = async (id: string) => (await call(`/v1/projects/${project}/guides/${id}`, { method: 'DELETE', ...withToken(editor.token) })).status;
-  /** Waits until another connection waits for this one, and gives its process id. */
-  const blockedBy = (pid: number) =>
-    vi.waitFor(async () => {
-      const { rows } = await admin.query<{ pid: number }>('select distinct pid from pg_locks where not granted and $1 = any(pg_blocking_pids(pid))', [pid]);
-      expect(rows).toHaveLength(1);
-      return rows[0]!.pid;
-    }, 4_000);
-  const adminPid = async () => (await admin.query<{ pid: number }>('select pg_backend_pid() as pid')).rows[0]!.pid;
   afterEach(() => admin.query('rollback'));
 
   it('answers both when the sign-in comes in the middle of the delete, without a deadlock', async () => {
@@ -325,9 +317,9 @@ describe('deleting a guide while people who saw it sign in', () => {
       await admin.query('begin');
       await admin.query(`select 1 from flow_progress f join end_users u on u.id = f.end_user_id where f.flow_id = $1 and u.external_id = 'ann' for update of f`, [guide]);
       const deleted = deleteGuide(guide);
-      const signedIn = blockedBy(await adminPid()).then(async (deletePid) => {
+      const signedIn = blockedBy(admin, await processId(admin)).then(async (deletePid) => {
         const progress = identify({ type: 'known', id: 'bob' }, { anonymousId: laptop.id });
-        await blockedBy(deletePid);
+        await blockedBy(admin, deletePid);
         await admin.query('commit');
         return progress;
       });
