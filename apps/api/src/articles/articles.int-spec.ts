@@ -125,6 +125,19 @@ describe('an article', () => {
     expect((await w.live()).articles.items).toMatchObject([{ title: 'First' }]);
   });
 
+  it('cannot be discarded when nothing waits, for example after a teammate published it or a second time', async () => {
+    const article = await create('First');
+    await w.publish(article.id);
+    const changed = await save(article, { title: 'Second' });
+    await w.publish(article.id);
+    const refused = { status: 409, body: { message: 'This article has no changes to discard. They may have been published already.' } };
+    expect(await w.send('POST', `/articles/${article.id}/discard`, { revision: changed.revision })).toMatchObject(refused);
+    expect(await get(article.id)).toMatchObject({ title: 'Second', revision: changed.revision });
+    const again = await save(changed, { title: 'Third' });
+    const after = await w.ok<Article>('POST', `/articles/${article.id}/discard`, { revision: again.revision });
+    expect(await w.send('POST', `/articles/${article.id}/discard`, { revision: after.revision })).toMatchObject(refused);
+  });
+
   it('cannot be discarded before it was published, or when it is archived', async () => {
     const article = await create();
     const discard = () => w.send<ApiErrorBody>('POST', `/articles/${article.id}/discard`, { revision: article.revision });

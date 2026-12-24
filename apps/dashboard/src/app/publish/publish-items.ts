@@ -1,14 +1,16 @@
 import type { ArticleSummary, GuideListItem, UpdateSummary } from '@fnara/contracts';
 import type { Api } from '../core/api/api';
+import { SAVE_TIMEOUT_MS } from '../guides/guide-editor';
 import type { CurrentWorkspace } from '../core/workspaces/current-workspace';
 import type { ContentKind, PublishItem } from './publish.types';
 
 /** Every guide, article and update of the workspace. */
 export async function loadItems(api: Api, current: CurrentWorkspace, signal?: AbortSignal): Promise<PublishItem[]> {
+  const options = { signal, timeout: SAVE_TIMEOUT_MS };
   const [guides, articles, updates] = await Promise.all([
-    api.get<GuideListItem[]>(current.apiPath('/guides'), { signal }),
-    api.get<ArticleSummary[]>(current.apiPath('/articles'), { signal }),
-    api.get<UpdateSummary[]>(current.apiPath('/updates'), { signal }),
+    api.get<GuideListItem[]>(current.apiPath('/guides'), options),
+    api.get<ArticleSummary[]>(current.apiPath('/articles'), options),
+    api.get<UpdateSummary[]>(current.apiPath('/updates'), options),
   ]);
   const item = (kind: ContentKind, { id, stage, hasUnpublishedChanges, savedAt, savedBy }: ArticleSummary | GuideListItem | UpdateSummary, name: string) => ({
     id,

@@ -5,6 +5,7 @@ import { Api } from '../core/api/api';
 import { failureMessage } from '../core/api/api-failure';
 import { CurrentWorkspace } from '../core/workspaces/current-workspace';
 import { ago } from '../guides/ago';
+import { SAVE_TIMEOUT_MS } from '../guides/guide-editor';
 import { dateTime } from '../people/time';
 import { Badge } from '../ui/badge/badge';
 import { Callout } from '../ui/callout/callout';
@@ -50,11 +51,13 @@ export class WebsiteReleases {
     this.retrying.set(true);
     this.retryProblem.set('');
     try {
-      await this.api.post(this.current.apiPath('/releases'));
+      await this.api.post(this.current.apiPath('/releases'), undefined, { timeout: SAVE_TIMEOUT_MS });
       await this.watch.refresh();
       this.top()?.nativeElement.focus();
     } catch (error) {
       this.retryProblem.set(failureMessage(error));
+      // It may have been asked for all the same.
+      void this.watch.refresh();
     } finally {
       this.retrying.set(false);
     }

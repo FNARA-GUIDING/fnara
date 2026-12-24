@@ -3,6 +3,7 @@ import type { ReleaseInfo, Releases } from '@fnara/contracts';
 import { Api } from '../core/api/api';
 import { failureMessage } from '../core/api/api-failure';
 import { CurrentWorkspace } from '../core/workspaces/current-workspace';
+import { SAVE_TIMEOUT_MS } from '../guides/guide-editor';
 import { pollDelay } from './release-poll';
 
 /** The releases of the workspace. While one is being prepared it asks again, less often as time goes, and then stops. */
@@ -58,25 +59,29 @@ export class ReleaseWatch {
     this.clear();
     this.paused = false;
     const mine = ++this.asked;
+    let failed = false;
     try {
-      const releases = await this.api.get<Releases>(this.path);
+      const releases = await this.api.get<Releases>(this.path, { timeout: SAVE_TIMEOUT_MS });
       if (mine !== this.asked || this.gone) return;
       this.releases.set(releases);
       this.problem.set('');
     } catch (error) {
       if (mine !== this.asked || this.gone) return;
       this.problem.set(failureMessage(error));
+      failed = true;
     }
-    this.schedule(this.releases()?.releases[0]);
+    this.schedule(this.releases()?.releases[0], failed);
   }
 
-  private schedule(newest: ReleaseInfo | undefined): void {
+  /** `failed`: the last question got no list, so what is known can be old. It asks again. */
+  private schedule(newest: ReleaseInfo | undefined, failed: boolean): void {
     if (newest?.number !== this.waitingFor) {
       this.waitingFor = newest?.number;
       this.waited = 0;
     }
-    if (!newest || (newest.state !== 'queued' && newest.state !== 'building')) return;
-    const delay = pollDelay(newest, this.waited);
+    const pending = newest?.state === 'queued' || newest?.state === 'building' ? newest : undefined;
+    if (!pending && !failed) return;
+    const delay = pollDelay(pending ?? { state: 'building', error: null }, this.waited);
     if (delay === undefined) return this.stopped.set(true);
     // Only the time in which it really asks counts, so a tab that was away for long does not give up without asking.
     if (document.hidden) return this.pause();

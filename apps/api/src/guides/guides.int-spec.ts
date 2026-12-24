@@ -326,6 +326,7 @@ describe('versions', () => {
     expect(discarded).toMatchObject({ draft: first.draft, revision: 3, savedBy: 'Kim', hasUnpublishedChanges: false });
     expect((await waiting()).count).toBe(before - 1);
     expect(await ok('GET', `/guides/${first.id}/changes`)).toEqual({ changes: [] });
+    expect(await refusal('POST', `/guides/${first.id}/discard`, { revision: 3 })).toMatchObject({ status: 409, body: { message: 'This guide has no changes to discard. They may have been published already.' } });
     // The next save waits again.
     expect(await save(discarded, 'Third')).toMatchObject({ hasUnpublishedChanges: true });
   });

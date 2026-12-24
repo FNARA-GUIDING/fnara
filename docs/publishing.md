@@ -27,7 +27,7 @@ The file holds only live versions, the theme, the frequency limits and the langu
 
 A link to a paused, archived or unpublished guide is left out of the file. Its button goes, or only closes where people would otherwise be stuck. Its checklist item goes too. All of it comes back when the guide is live again.
 
-`POST /v1/projects/:projectId/{guides|articles|updates}/:id/discard` with `{ "revision": n }` puts the live version back into the draft, and the item no longer waits to be published. Translations of the draft are kept. It answers 409 when someone saved after that revision, or when nothing is live.
+`POST /v1/projects/:projectId/{guides|articles|updates}/:id/discard` with `{ "revision": n }` puts the live version back into the draft, and the item no longer waits to be published. Translations of the draft are kept. It answers 409 when someone saved after that revision, when nothing is live, or when nothing waits to be published.
 
 ## Articles and updates
 

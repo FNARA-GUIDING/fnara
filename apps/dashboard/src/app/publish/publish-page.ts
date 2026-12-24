@@ -7,7 +7,7 @@ import { ApiFailure, failureMessage } from '../core/api/api-failure';
 import { AuthService } from '../core/auth/auth.service';
 import { CurrentWorkspace } from '../core/workspaces/current-workspace';
 import { ago } from '../guides/ago';
-import { hasUnsaved } from '../guides/guide-editor';
+import { hasUnsaved, SAVE_TIMEOUT_MS } from '../guides/guide-editor';
 import { GUIDE_TYPES } from '../guides/guide-types';
 import { Callout } from '../ui/callout/callout';
 import { Confirm } from '../ui/confirm/confirm';
@@ -24,6 +24,9 @@ import { ReleaseWatch } from './release-watch';
 import { reloader } from './reloader';
 import { settle } from './settle';
 import { WebsiteReleases } from './website-releases';
+
+const LIMIT = { timeout: SAVE_TIMEOUT_MS };
+const UNSAVED = 'This guide has changes that were not saved. Open it and check them.';
 
 /** What waits to be published, and what is on the website. */
 @Component({
@@ -75,8 +78,13 @@ export class PublishPage {
   /** What the person ticked or unticked. Without that, changes to live items are picked and drafts are not. */
   private readonly choices = signal<ReadonlyMap<string, boolean>>(new Map());
   private readonly pickedRows = computed(() => this.rows().filter((row) => this.isPicked(row)));
+  /** Goes up when the browser is found to hold a copy that it did not have before: storage tells nobody. */
+  private readonly copies = signal(0);
   /** Changes that only this browser has would be left out: the guide page saves them, or asks what to do. */
-  private readonly unsaved = computed(() => new Set(this.rows().filter(({ kind, id }) => kind === 'guide' && hasUnsaved(this.account, id)).map(({ id }) => id)));
+  private readonly unsaved = computed(() => {
+    this.copies();
+    return new Set(this.rows().filter((row) => this.hasCopy(row)).map(({ id }) => id));
+  });
 
   private readonly check = resource({
     params: () => {
@@ -86,7 +94,7 @@ export class PublishPage {
     loader: ({ params, abortSignal }) =>
       settle(params, async (itemIds) => {
         abortSignal.throwIfAborted();
-        return (await this.api.post<PublishResult>(this.current.apiPath('/publish/check'), { itemIds })).items;
+        return (await this.api.post<PublishResult>(this.current.apiPath('/publish/check'), { itemIds }, LIMIT)).items;
       }),
   });
   /** The last answer stays while the next one is on its way. */
@@ -101,7 +109,8 @@ export class PublishPage {
   });
   private readonly ready = computed(() => {
     const ready = new Set(this.checking() || this.checkProblem() ? [] : this.checked()?.ready);
-    return this.pickedRows().filter(({ id }) => ready.has(id));
+    // The last answer can be from before a copy appeared.
+    return this.pickedRows().filter(({ id }) => ready.has(id) && !this.unsaved().has(id));
   });
   protected readonly readyCount = computed(() => this.ready().length);
   protected readonly pickedCount = computed(() => this.pickedRows().length);
@@ -136,7 +145,7 @@ export class PublishPage {
   /** What stands in the way of publishing this row. Only picked rows are checked. */
   protected problemsOf(row: PublishRow): PublishProblem[] {
     if (!this.isPicked(row)) return [];
-    if (this.unsaved().has(row.id)) return [{ path: '', message: 'This guide has changes that were not saved. Open it and check them.' }];
+    if (this.unsaved().has(row.id)) return [{ path: '', message: UNSAVED }];
     return this.checked()?.problems.get(row.id)?.problems ?? [];
   }
 
@@ -152,23 +161,32 @@ export class PublishPage {
   }
 
   protected async publish(): Promise<void> {
-    const rows = this.ready();
+    let rows = this.ready();
     if (this.busy() || rows.length === 0) return;
-    this.busy.set('publish');
     this.notice.set('');
+    const kept = rows.filter((row) => this.hasCopy(row));
+    if (kept.length > 0) {
+      this.copies.update((count) => count + 1);
+      rows = rows.filter((row) => !kept.includes(row));
+      this.tell(`${kept.map(({ name }) => `“${name}”`).join(', ')}: ${UNSAVED}`);
+      if (rows.length === 0) return;
+    }
+    this.busy.set('publish');
+    let sent = false;
     try {
       // Somebody may have saved, paused or deleted one of them since the list was loaded.
       const now = new Map((await loadItems(this.api, this.current)).map((item) => [item.id, item]));
       const moved = rows.filter(({ id, savedAt, stage }) => now.get(id)?.savedAt !== savedAt || now.get(id)?.stage !== stage);
       if (moved.length > 0) {
         const names = moved.map(({ name }) => `“${name}”`).join(', ');
-        this.notice.set(`Nothing was published. ${names} changed since this list was loaded. Check the list, then publish again.`);
+        this.tell(`Nothing was published. ${names} changed since this list was loaded. Check the list, then publish again.`);
         this.list.reload();
         return;
       }
-      const { items } = await this.api.post<PublishResult>(this.current.apiPath('/publish'), { itemIds: rows.map(({ id }) => id) });
+      sent = true;
+      const { items } = await this.api.post<PublishResult>(this.current.apiPath('/publish'), { itemIds: rows.map(({ id }) => id) }, LIMIT);
       if (items.length > 0) {
-        this.notice.set('Nothing was published. Something changed in the meantime. Check the problems, then publish again.');
+        this.tell('Nothing was published. Something changed in the meantime. Check the problems, then publish again.');
         this.list.reload();
         return;
       }
@@ -179,7 +197,13 @@ export class PublishPage {
       this.count.reload();
       void this.releases.refresh();
     } catch (error) {
-      this.failed(error);
+      if (sent && unanswered(error)) {
+        // The server may have done it.
+        this.tell('We got no answer, so we do not know whether it was published. Check the list and the releases before you try again.');
+        this.list.reload();
+        this.count.reload();
+        void this.releases.refresh();
+      } else this.failed(error);
     } finally {
       this.busy.set(null);
       this.focusTop();
@@ -188,14 +212,18 @@ export class PublishPage {
 
   protected async discard(row: PublishRow): Promise<void> {
     if (this.busy()) return;
-    if (this.unsaved().has(row.id)) return void this.toasts.show('Open this guide first: it has changes that were not saved.');
+    if (this.hasCopy(row)) {
+      this.copies.update((count) => count + 1);
+      return void this.toasts.show('Open this guide first: it has changes that were not saved.');
+    }
     this.busy.set('discard');
     this.notice.set('');
     // Of this row, whatever the list shows by the time the answers are there.
     const { id, name, savedAt } = row;
     const path = itemPath(this.current, row);
+    let sent = false;
     try {
-      const item = await this.api.get<Pick<Guide, 'revision' | 'savedAt' | 'savedBy'>>(path);
+      const item = await this.api.get<Pick<Guide, 'revision' | 'savedAt' | 'savedBy'>>(path, LIMIT);
       // Its question would show on the next page.
       if (this.left) return;
       if (item.savedAt !== savedAt) {
@@ -205,23 +233,38 @@ export class PublishPage {
       }
       const yes = await this.confirm.ask({
         title: `Discard changes to “${name}”?`,
-        text: 'Your draft goes back to what is live now. The unpublished changes are lost, and this cannot be undone. Translations stay as they are.',
+        text: 'The draft goes back to what is live now. The unpublished changes are lost, and this cannot be undone. Translations stay as they are.',
         action: 'Discard changes',
         danger: true,
       });
       if (!yes) return;
-      await this.api.post(`${path}/discard`, { revision: item.revision });
+      sent = true;
+      await this.api.post(`${path}/discard`, { revision: item.revision }, LIMIT);
       this.toasts.show('Changes discarded');
       this.forget([id]);
       this.list.reload();
       this.count.reload();
       this.focusTop();
     } catch (error) {
-      this.failed(error);
+      if (sent && unanswered(error)) {
+        this.tell(`We got no answer, so we do not know whether the changes to “${name}” were discarded. Check the list.`);
+        this.list.reload();
+        this.count.reload();
+      } else this.failed(error);
       this.focusTop();
     } finally {
       this.busy.set(null);
     }
+  }
+
+  private hasCopy({ kind, id }: PublishRow): boolean {
+    return kind === 'guide' && hasUnsaved(this.account, id);
+  }
+
+  /** In the page, or in a toast for a person who has left it. */
+  private tell(message: string): void {
+    if (this.left) this.toasts.show(message);
+    else this.notice.set(message);
   }
 
   /** For items that are not as the person saw them any more. */
@@ -230,7 +273,7 @@ export class PublishPage {
   }
 
   private failed(error: unknown): void {
-    this.notice.set(failureMessage(error));
+    this.tell(failureMessage(error));
     // Saved by somebody else, or deleted: the list is out of date.
     if (error instanceof ApiFailure && (error.code === 'conflict' || error.code === 'not_found')) this.list.reload();
   }
@@ -243,9 +286,12 @@ export class PublishPage {
   private async changesOf(item: PublishItem, signal: AbortSignal): Promise<string[] | null> {
     if (!isChanged(item)) return ['Goes live for the first time'];
     try {
-      return (await this.api.get<GuideChanges>(`${itemPath(this.current, item)}/changes`, { signal })).changes;
+      return (await this.api.get<GuideChanges>(`${itemPath(this.current, item)}/changes`, { signal, ...LIMIT })).changes;
     } catch {
       return null;
     }
   }
 }
+
+/** No answer: a timeout, or a lost connection. */
+const unanswered = (error: unknown) => error instanceof ApiFailure && error.code === 'unreachable';

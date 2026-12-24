@@ -62,7 +62,22 @@
                       }
                     }
                     @if (row.stage === 'published') {
-                      <p-button class="mt-3 block" size="small" severity="secondary" [text]="true" label="Discard changes" [ariaLabel]="'Discard changes to ' + row.name" (onClick)="discard(row)" />
+                      <!-- `aria-disabled`, so that the button that has the focus keeps it. -->
+                      <div class="mt-3">
+                        <button
+                          pButton
+                          type="button"
+                          size="small"
+                          severity="secondary"
+                          [text]="true"
+                          class="aria-disabled:cursor-default aria-disabled:opacity-60"
+                          [attr.aria-disabled]="busy() ? true : null"
+                          [attr.aria-label]="'Discard changes to ' + row.name"
+                          (click)="discard(row)"
+                        >
+                          Discard changes
+                        </button>
+                      </div>
                     }
                   </div>
                 </div>
@@ -104,13 +119,17 @@
             {{ readyCount() }} of {{ pickedCount() }} can be published.
           }
         </p>
-        <p-button
+        <button
+          pButton
+          type="button"
           severity="warn"
-          [label]="readyCount() === 0 ? 'Publish' : readyCount() === 1 ? 'Publish 1 item' : 'Publish ' + readyCount() + ' items'"
-          [loading]="busy() === 'publish'"
-          [disabled]="readyCount() === 0"
-          (onClick)="publish()"
-        />
+          class="aria-disabled:cursor-default aria-disabled:opacity-60"
+          [disabled]="!busy() && readyCount() === 0"
+          [attr.aria-disabled]="busy() ? true : null"
+          (click)="publish()"
+        >
+          {{ busy() === 'publish' ? 'Publishing…' : readyCount() === 0 ? 'Publish' : readyCount() === 1 ? 'Publish 1 item' : 'Publish ' + readyCount() + ' items' }}
+        </button>
       </div>
     }
   </section>

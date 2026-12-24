@@ -93,14 +93,18 @@ export function changedFields<Draft extends object>(live: Draft | null, draft: D
   return (Object.keys(words) as (keyof Draft)[]).filter((field) => !isDeepStrictEqual(live[field], draft[field])).map((field) => `Changed the ${words[field]}`);
 }
 
-/** The number of the version that "Discard changes" puts back into the draft. On an item that is locked. */
+/**
+ * The number of the version that "Discard changes" puts back into the draft. On an item that is locked. Refuses when
+ * nothing waits, for example because a teammate published the same changes in the meantime.
+ */
 export async function liveNumber(tx: Queryable, projectId: string, kind: ContentKind, id: string): Promise<number> {
-  const [live] = await tx.query<{ number: number }>(
-    `select v.number from content_items i join content_versions v on v.id = i.live_version_id
+  const [live] = await tx.query<{ number: number; waits: boolean }>(
+    `select v.number, i.draft_revision > ${PUBLISHED_REVISION('v')} as waits from content_items i join content_versions v on v.id = i.live_version_id
      where i.project_id = $1 and i.id = $2 and i.stage <> 'archived'`,
     [projectId, id],
   );
   if (!live) throw new ApiError('conflict', `This ${kind} has no live version to go back to.`);
+  if (!live.waits) throw new ApiError('conflict', `This ${kind} has no changes to discard. They may have been published already.`);
   return live.number;
 }
 

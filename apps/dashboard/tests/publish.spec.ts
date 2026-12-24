@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { Backend, at, guide, staging, tidemark } from './backend';
+import { Backend, at, guide, staging, tidemark, user } from './backend';
 
 const id = (n: number) => `00000000-0000-0000-0000-0000000000a${n}`;
 const HOUR = 3_600_000;
@@ -43,6 +43,12 @@ class PublishBackend extends Backend {
   slow: Promise<void> | undefined;
   /** The list of guides waits for this, after it was made. */
   listed: Promise<void> | undefined;
+  /** A publish or discard is done, and its answer never comes. */
+  silent = false;
+  /** So many questions about the releases are never answered. */
+  hangs = 0;
+  /** The answer to a discard when the change is published by now. */
+  refused = '';
   /** The lists and the releases cannot be reached. */
   broken = false;
   readonly published: string[][] = [];
@@ -76,7 +82,7 @@ class PublishBackend extends Backend {
     const [part, first, action] = path;
     const method = request.method();
     if (this.broken) return route.abort();
-    if (this.down || (part === 'guides' && action !== 'discard' && !(method === 'GET' && first && !action))) return route.fallback();
+    if (this.down || (part === 'guides' && action !== 'discard' && !(method === 'GET' && !action))) return route.fallback();
     this.calls.push(`${method} ${path.join('/')}`);
 
     if (part === 'releases') {
@@ -84,6 +90,7 @@ class PublishBackend extends Backend {
         this.releases = [release(this.releases[0]!.number + 1, 'queued', { requestedBy: 'Lina Haddad' }), ...this.releases];
         return route.fulfill({ status: 201, json: this.releases[0] });
       }
+      if (this.hangs && this.hangs--) return;
       return route.fulfill({ json: { pointerUrl: 'https://files.example/pointer.json', releases: this.releases } });
     }
     if (part === 'publish') {
@@ -96,6 +103,7 @@ class PublishBackend extends Backend {
       for (const item of this.items()) if (ids.includes(item.id)) Object.assign(item, { stage: 'published', hasUnpublishedChanges: false });
       this.releases = [release(3, 'queued'), ...this.releases];
       this.count();
+      if (this.silent) return;
       return route.fulfill({ json: { items: [], release: this.releases[0] } });
     }
     const list = part === 'articles' ? this.articles : part === 'updates' ? this.updates : this.guides;
@@ -111,6 +119,8 @@ class PublishBackend extends Backend {
       this.discarded.push([path.join('/'), request.postDataJSON()]);
       Object.assign(item, { hasUnpublishedChanges: false });
       this.count();
+      if (this.refused) return route.fulfill({ status: 409, json: { code: 'conflict', message: this.refused, fields: [] } });
+      if (this.silent) return;
     } else {
       await this.slow;
     }
@@ -130,7 +140,7 @@ const open = async (page: Page, change?: (backend: PublishBackend) => void, work
 const main = (page: Page) => page.getByRole('main');
 const box = (page: Page, name: string) => main(page).getByRole('checkbox', { name, exact: true });
 const row = (page: Page, name: string) => main(page).getByRole('listitem').filter({ has: page.getByRole('checkbox', { name, exact: true }) });
-const publish = (page: Page) => main(page).getByRole('button', { name: /^Publish( \d+ items?)?$/ });
+const publish = (page: Page) => main(page).getByRole('button', { name: /^(Publishing…|Publish( \d+ items?)?)$/ });
 const dialog = (page: Page) => page.locator('dialog[open]');
 const toast = (page: Page) => page.locator('app-toast');
 const published = (backend: PublishBackend) => backend.published.map((ids) => [...ids].sort());
@@ -296,6 +306,111 @@ test('long names without spaces wrap in the messages and the question', async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
+/** The browser keeps changes of a guide that the server does not have. */
+const keepCopy = (page: Page, guideId: string) => page.evaluate((key) => localStorage.setItem(key, '{"revision":1}'), `fnara.unsaved.${user.id}.${guideId}`);
+const UNSAVED = 'This guide has changes that were not saved.';
+/** Calls give up after a second instead of fifteen. */
+const impatient = (page: Page) =>
+  page.addInitScript(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = () => timeout(1000);
+  });
+
+test('a guide whose copy showed up with a reload is not offered on the strength of an older check', async ({ page }) => {
+  await open(page);
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  await box(page, 'Set up your calendar').uncheck();
+  await expect(publish(page)).toHaveText('Publish 1 item');
+  await keepCopy(page, id(1));
+  // Discarding loads the list again.
+  await main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' }).click();
+  await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(row(page, 'Welcome to Tidemark')).toContainText(UNSAVED);
+  await expect(publish(page)).toBeDisabled();
+});
+
+test('a copy that appeared after the list was loaded keeps its guide from being published or discarded', async ({ page }) => {
+  const backend = await open(page);
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  await keepCopy(page, id(1));
+  await main(page).getByRole('button', { name: 'Discard changes to Welcome to Tidemark' }).click();
+  await expect(toast(page)).toContainText('Open this guide first');
+  await expect(dialog(page)).toHaveCount(0);
+  expect(backend.discarded).toEqual([]);
+  await expect(publish(page)).toHaveText('Publish 1 item');
+});
+
+test('publishing leaves out a guide whose copy appeared after the check', async ({ page }) => {
+  const backend = await open(page);
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  await keepCopy(page, id(1));
+  await publish(page).click();
+  await expect(toast(page)).toContainText('1 item published');
+  expect(published(backend)).toEqual([[id(3)]]);
+  await expect(main(page).getByRole('alert')).toContainText(`“Welcome to Tidemark”: ${UNSAVED}`);
+  await expect(row(page, 'Welcome to Tidemark')).toContainText(UNSAVED);
+});
+
+test('a publish without an answer does not claim that nothing was published, and the list loads again', async ({ page }) => {
+  await impatient(page);
+  const backend = await open(page, (it) => void (it.silent = true));
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  const discard = main(page).getByRole('button', { name: 'Discard changes to Welcome to Tidemark' });
+  await publish(page).press('Enter');
+  await expect(publish(page)).toHaveText('Publishing…');
+  await expect(publish(page)).toHaveAttribute('aria-disabled', 'true');
+  await expect(publish(page)).toBeFocused();
+  await expect(discard).toHaveAttribute('aria-disabled', 'true');
+  await expect(main(page).getByRole('alert')).toContainText('we do not know whether it was published');
+  await expect(main(page).getByRole('alert')).not.toContainText('Nothing was published');
+  await expect(box(page, 'Welcome to Tidemark')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'All changes are live' })).toBeVisible();
+  expect(backend.published).toHaveLength(1);
+});
+
+test('a discard without an answer says so, and the list loads again', async ({ page }) => {
+  await impatient(page);
+  await open(page, (it) => void (it.silent = true));
+  await main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' }).click();
+  await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(main(page).getByRole('alert')).toContainText('we do not know whether the changes to “Set up your calendar” were discarded');
+  await expect(box(page, 'Set up your calendar')).toHaveCount(0);
+});
+
+test('keeps asking about releases after a question that was never answered', async ({ page }) => {
+  await impatient(page);
+  const backend = await open(page);
+  const releases = main(page).getByRole('list', { name: 'Latest releases' }).getByRole('listitem');
+  await expect(releases).toHaveCount(2);
+  backend.hangs = 1;
+  await publish(page).click();
+  await expect(releases.first()).toContainText('Release 3');
+});
+
+test('a person who left hears that nothing was published', async ({ page }) => {
+  let go!: () => void;
+  const backend = await open(page);
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  backend.articles[0]!.savedAt = before(0);
+  backend.listed = new Promise((resolve) => (go = resolve));
+  await publish(page).click();
+  await page.getByRole('link', { name: 'Overview' }).click();
+  await expect(page).toHaveURL(at(tidemark, 'overview'));
+  go();
+  await expect(toast(page)).toContainText('Nothing was published. “Set up your calendar” changed');
+  expect(backend.published).toEqual([]);
+});
+
+test('says why a change that a teammate published cannot be discarded, and loads the list again', async ({ page }) => {
+  const message = 'This article has no changes to discard. They may have been published already.';
+  await open(page, (it) => void (it.refused = message));
+  await main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' }).click();
+  await expect(dialog(page)).toContainText('The draft goes back to what is live now.');
+  await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(main(page).getByRole('alert')).toContainText(message);
+  await expect(box(page, 'Set up your calendar')).toHaveCount(0);
+});
+
 test('leaving the page answers the question with no, also before it was asked', async ({ page }) => {
   let go!: () => void;
   const backend = await open(page);
@@ -357,7 +472,8 @@ test('says what went wrong, and loads again', async ({ page }) => {
   const backend = await open(page, (it) => void (it.broken = true));
   await expect(main(page).getByRole('button', { name: 'Try again' })).toHaveCount(2);
   backend.broken = false;
-  for (const button of await main(page).getByRole('button', { name: 'Try again' }).all()) await button.click();
+  // The releases ask again by themselves, so only the list needs the button.
+  await main(page).getByRole('button', { name: 'Try again' }).first().click();
   await expect(box(page, 'Welcome to Tidemark')).toBeVisible();
   await expect(main(page).getByRole('list', { name: 'Latest releases' })).toBeVisible();
 });

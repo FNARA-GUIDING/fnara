@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Api } from '../core/api/api';
+import { ApiFailure } from '../core/api/api-failure';
 import { CurrentWorkspace } from '../core/workspaces/current-workspace';
 import { ReleaseWatch } from './release-watch';
 
@@ -38,6 +39,16 @@ describe('ReleaseWatch', () => {
     expect(watch.stopped()).toBe(false);
     await vi.advanceTimersByTimeAsync(2000);
     expect(get).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives every question a time limit, and asks again when the first one got no answer', async () => {
+    get.mockRejectedValueOnce(new ApiFailure({ code: 'unreachable', message: 'No.', fields: [] }));
+    const watch = TestBed.inject(ReleaseWatch);
+    await watch.refresh();
+    expect(get).toHaveBeenCalledWith('/releases', { timeout: 15_000 });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(watch.problem()).toBe('');
   });
 
   it('gives up after it has asked for long enough', async () => {

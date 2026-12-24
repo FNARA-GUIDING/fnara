@@ -78,6 +78,18 @@ describe('an update', () => {
     expect(await w.ok<GuideVersion[]>('GET', `/updates/${update.id}/versions`)).toMatchObject([{ number: 1 }]);
   });
 
+  it('cannot be discarded once a teammate published the change', async () => {
+    const update = await create();
+    await w.publish(update.id);
+    const changed = await save(update, { title: 'Changed' });
+    await w.publish(update.id);
+    expect(await w.send('POST', `/updates/${update.id}/discard`, { revision: changed.revision })).toMatchObject({
+      status: 409,
+      body: { message: 'This update has no changes to discard. They may have been published already.' },
+    });
+    expect((await get(update.id)).revision).toBe(changed.revision);
+  });
+
   /** As when a version is restored: the version holds the date it went out with. */
   it('without a date has the date that people see in its draft after a discard', async () => {
     const update = await create();
