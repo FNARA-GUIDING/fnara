@@ -2,7 +2,8 @@ import type { Flow, Release } from '@fnara/contracts';
 import type { Cause, Situation } from '@fnara/targeting';
 import { OVERLAY_ROOT_ID, ensureShadowRoot } from '@fnara/ui-primitives';
 import { createApi } from './api.js';
-import { createEventQueue } from './events.js';
+import { watchChecklists } from './checklist-items.js';
+import { createEventQueue, type FlowEventInput } from './events.js';
 import { loadScript } from './files.js';
 import { findElement, waitForElement } from './finder.js';
 import { guard } from './guard.js';
@@ -50,7 +51,7 @@ interface Slot {
 }
 
 /** These belong to the page and not to the person's attention: every tab has them. */
-const isPartOfPage = (flow: Flow) => flow.type === 'hotspot' || (flow.type === 'announcement' && flow.content.format === 'banner');
+const isPartOfPage = (flow: Flow) => flow.type === 'hotspot' || flow.type === 'checklist' || (flow.type === 'announcement' && flow.content.format === 'banner');
 
 export type Core = ReturnType<typeof createCore>;
 
@@ -62,7 +63,7 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
   const api = options.apiUrl ? createApi(options.apiUrl, options.projectKey) : undefined;
   // Without somewhere to send them, events are not stored either.
   const events = createEventQueue(api && createOutbox(options.projectKey), () => sender?.plan());
-  const identity = api && createIdentity({ projectKey: options.projectKey, api, person, progress, events, changed: () => sender?.plan() });
+  const identity = api && createIdentity({ projectKey: options.projectKey, api, person, progress, events, changed: identified });
   const sender: ReturnType<typeof createSender> | undefined =
     api && createSender({ api, events, holds: (who) => !!identity?.holds(who), sent: progress.sent });
   /** Flows on the page. No `playing` yet: it waits for its delay, or its player is still loading. */
@@ -73,8 +74,22 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
   /** Flows that already started on this page because their element appeared. */
   const appeared = new Set<string>();
   let lookForElements = () => {};
+  let checklists: ReturnType<typeof watchChecklists> | undefined;
 
   const ready = load();
+
+  /** An `identify` is over: the server may have told about guides and items finished elsewhere. */
+  function identified(): void {
+    sender?.plan();
+    checklists?.refresh();
+  }
+
+  function report(flowId: string, event: FlowEventInput): void {
+    events.add({ ...event, flowId }, person.current());
+    progress.record(flowId, event.type, Date.now());
+    // A checklist that shows for the first time tells what was done before, and one may wait for this guide.
+    if (event.type === 'guide_shown' || event.type === 'guide_completed') checklists?.refresh();
+  }
 
   async function load(): Promise<Release | undefined> {
     const release = await loadRelease(options.projectKey, options.pointerUrl);
@@ -89,6 +104,13 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
   }
 
   function watch(release: Release): void {
+    checklists = watchChecklists(release, {
+      progress,
+      find: parts.findElement,
+      report,
+      changed: (id) => guard(() => active.get(id)?.playing?.onItems?.())(),
+    });
+    checklists.refresh();
     lookForElements = watchTriggers({
       flows: release.flows,
       find: parts.findElement,
@@ -132,6 +154,7 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
   const play = guard(async (release: Release, flow: Flow, cause?: Cause | { type: 'resume' }) => {
     const { id } = flow;
     const before = active.get(id);
+    if (before && !cause) guard(() => before.playing?.onAsked?.())();
     if (before && (cause || !before.stillFits)) return;
     const mine = session;
     const resumes = cause?.type === 'resume';
@@ -153,9 +176,8 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       find: parts.findElement,
       waitFor: parts.waitForElement,
       emit: ifMine((event) => {
-        events.add({ ...event, flowId: id }, person.current());
         if (event.type === 'guide_shown') slot.shown = true;
-        progress.record(id, event.type, Date.now());
+        report(id, event);
       }),
       startFlow: ifMine(start),
       asked: !cause,
@@ -163,6 +185,8 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       saveSteps: ifMine((steps, isOpen) => (steps.length ? placeInTour.save(id, steps, isOpen) : placeInTour.clear())),
       opened: opened.of(id),
       saveOpened: ifMine((ids) => opened.save(id, ids)),
+      doneItems: () => Object.keys(progress.items(id)),
+      itemClicked: ifMine((itemId) => checklists?.clicked(id, itemId)),
       ended: forget,
     };
     try {
@@ -213,6 +237,7 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     // An event belongs to the person who did it. A page load counts for whoever is there now:
     // a page that calls `reset` right after `init` still gets its guides.
     if (!release || (cause.type === 'event' && asked !== session)) return;
+    if (cause.type === 'event') checklists?.event(cause.name);
     progress.visit(Date.now());
     // First, so that it keeps its place on the page.
     if (cause.type === 'page_load') resume(release);

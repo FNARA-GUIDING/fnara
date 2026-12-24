@@ -35,6 +35,8 @@ function play(content: AnnouncementContent, more: Partial<PlayerContext> = {}, t
     saveSteps: vi.fn(),
     opened: [],
     saveOpened: vi.fn(),
+    doneItems: () => [],
+    itemClicked: vi.fn(),
     ended,
     ...more,
   });

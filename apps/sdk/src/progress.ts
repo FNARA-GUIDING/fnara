@@ -2,7 +2,7 @@ import type { FlowProgress, SdkEvent, Traits } from '@fnara/contracts';
 import type { FlowHistory } from '@fnara/targeting';
 import type { QueuedEvent } from './events.js';
 import { fingerprint } from './fingerprint.js';
-import { isFurther, mergeFlows, type Entry } from './progress-merge.js';
+import { isFurther, mergeFlows, type Entry, type Items } from './progress-merge.js';
 import { storage } from './storage.js';
 
 /** After this long without a page change or an action, the next one begins a new visit. */
@@ -18,6 +18,7 @@ interface Progress {
   visitAt: number;
   seenAt: number;
   flows: Record<string, Entry>;
+  items?: Items;
   /** When the server last gave the progress of the owner. */
   syncedAt?: number;
   /** `printOf` the sets of traits it has, with a space between them. */
@@ -120,6 +121,12 @@ export function createProgressStore(projectKey: string) {
       };
       write(progress);
     },
+    /** Finished items of a checklist, and whether each was reported. */
+    items: (flowId: string): Record<string, boolean> => read().items?.[flowId] ?? {},
+    tick(flowId: string, itemId: string, told: boolean): void {
+      const progress = read();
+      write({ ...progress, items: { ...progress.items, [flowId]: { ...progress.items?.[flowId], [itemId]: told } } });
+    },
     /** Keeps what the person did before they signed in, unless it was someone else. Returns true when it was. */
     identify(personId: string): boolean {
       const owner = fingerprint(personId);
@@ -149,12 +156,12 @@ export function createProgressStore(projectKey: string) {
       const now = Date.now();
       const progress = activeAt(now);
       if (progress.owner !== fingerprint(personId)) return;
-      const flows = mergeFlows(progress.flows, server, unsent, askedAt);
+      const { flows, items } = mergeFlows(progress.flows, server, unsent, askedAt, progress.items);
       for (const entry of Object.values(flows)) {
         if (entry.unconfirmed && entry.sentAt !== undefined) entry.asked = (entry.asked ?? 0) + 1;
       }
       const prints = withPrint(progress.traits, traits);
-      write({ ...progress, flows, syncedAt: now, ...(prints && { traits: prints }) });
+      write({ ...progress, flows, items, syncedAt: now, ...(prints && { traits: prints }) });
     },
     /** Events left the browser. `accepted`: the server said that it took them all. */
     sent(entries: QueuedEvent[], accepted: boolean): void {
