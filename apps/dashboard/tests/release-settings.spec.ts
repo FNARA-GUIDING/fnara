@@ -115,6 +115,70 @@ test('languages are added, turned, made the main one and removed', async ({ page
   expect(api.sent).toEqual([{ languages: { main: en, others: [fr, ar] } }, { languages: { main: fr, others: [en, ar] } }, { languages: { main: fr, others: [en] } }]);
 });
 
+test('a language that a teammate added in the meantime stays', async ({ page }) => {
+  const api = await open(page, 'languages');
+  const [en, fr, de] = ['en', 'fr', 'de'].map((code) => ({ code, direction: 'ltr' }));
+  api.settings = { ...start, languages: { main: en, others: [fr, de] } };
+  const field = page.getByLabel('Add a language');
+  await field.fill('es');
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Remove Spanish')).toBeVisible();
+  await expect(button(page, 'Remove German')).toBeVisible();
+  api.settings = { ...api.settings, languages: { main: en, others: [fr, de, { code: 'es', direction: 'ltr' }, { code: 'it', direction: 'ltr' }] } };
+  await field.fill('it');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Italian is already in the list.')).toBeVisible();
+  await expect(button(page, 'Remove Italian')).toBeVisible();
+  await button(page, 'Remove French').click();
+  await dialog(page).getByRole('button', { name: 'Remove French' }).click();
+  await expect(button(page, 'Remove French')).toHaveCount(0);
+  await expect(button(page, 'Remove Italian')).toBeVisible();
+  expect(api.sent.map((change) => (change as typeof start).languages.others.map(({ code }) => code))).toEqual([['fr', 'de', 'es'], ['de', 'es', 'it']]);
+});
+
+test('a main language that a teammate changed in the meantime is not changed back', async ({ page }) => {
+  const api = await open(page, 'languages');
+  await button(page, 'Make main: French').click();
+  api.settings = { ...start, languages: { main: { code: 'de', direction: 'ltr' }, others: [start.languages.main, ...start.languages.others] } };
+  await dialog(page).getByRole('button', { name: 'Make French the main language' }).click();
+  await expect(page.getByRole('alert')).toContainText('A teammate changed the languages in the meantime.');
+  await expect(button(page, 'Make main: English')).toBeVisible();
+  expect(api.sent).toEqual([]);
+});
+
+test('a language code is saved the usual way, however it was typed', async ({ page }) => {
+  const api = await open(page, 'languages');
+  await page.getByLabel('Add a language').fill('PT-br');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => api.sent).toEqual([{ languages: { ...start.languages, others: [...start.languages.others, { code: 'pt-BR', direction: 'ltr' }] } }]);
+});
+
+for (const [tab, label, first, second, save] of [
+  ['appearance', 'Color', '#1f7a4d', '#aa3300', 'Save look'],
+  ['limits', 'Guides per person in 24 hours', '3', '5', 'Save limits'],
+] as const) {
+  test(`what is typed in ${tab} while it saves stays`, async ({ page }) => {
+    const api = await open(page, tab);
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/release-settings', async (route) => {
+      if (route.request().method() === 'PATCH') await waiting;
+      return route.fallback();
+    });
+    const field = page.getByLabel(label, { exact: true });
+    await field.fill(first);
+    await page.keyboard.press('Enter');
+    await field.fill(second);
+    answer();
+    await expect(page.getByRole('status')).toContainText('saved');
+    await expect(field).toHaveValue(second);
+    await expect(button(page, save)).toBeEnabled();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => api.sent.length).toBe(2);
+    expect(JSON.stringify(api.sent[1])).toContain(second);
+  });
+}
+
 for (const width of [390, 1280]) {
   for (const tab of ['appearance', 'languages', 'limits']) {
     test(`settings/${tab} fits and has no accessibility problems at ${width} px`, async ({ page }) => {

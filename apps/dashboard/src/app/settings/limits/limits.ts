@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, linkedSignal, signal } from '@angular/core';
+import type { ReleaseSettings } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { Callout } from '../../ui/callout/callout';
@@ -22,7 +23,11 @@ export const MAX_HOURS = 8760;
 })
 export class LimitSettings {
   protected readonly store = inject(ReleaseSettingsStore);
-  protected readonly frequency = computed(() => (this.store.settings.hasValue() ? this.store.settings.value()?.frequency : undefined));
+  /** What the fields start with. A later answer does not replace what was typed since. */
+  protected readonly frequency = linkedSignal<ReleaseSettings['frequency'] | undefined, ReleaseSettings['frequency'] | undefined>({
+    source: () => (this.store.settings.hasValue() ? this.store.settings.value()?.frequency : undefined),
+    computation: (saved, before) => before?.value ?? saved,
+  });
   protected readonly max = { perDay: MAX_PER_DAY, hours: MAX_HOURS };
   protected readonly wrong = signal<{ perDay: boolean; hours: boolean }>({ perDay: false, hours: false });
 

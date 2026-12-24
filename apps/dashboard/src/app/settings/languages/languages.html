@@ -13,7 +13,7 @@
             <p class="font-medium">{{ nameOf(language.code) }}</p>
             <p class="font-mono text-small text-ink-muted">{{ language.code }}</p>
           </div>
-          <select #direction class="select !w-auto" [attr.aria-label]="'Direction of ' + nameOf(language.code)" [disabled]="store.saving()" (change)="turn(languages, language.code, direction)">
+          <select #direction class="select !w-auto" [attr.aria-label]="'Direction of ' + nameOf(language.code)" [disabled]="store.saving()" (change)="turn(language, direction)">
             <option value="ltr" [selected]="language.direction === 'ltr'">Left to right</option>
             <option value="rtl" [selected]="language.direction === 'rtl'">Right to left</option>
           </select>
@@ -26,14 +26,14 @@
               label="Make main"
               [ariaLabel]="'Make main: ' + nameOf(language.code)"
               [disabled]="store.saving()"
-              (onClick)="makeMain(languages, language)"
+              (onClick)="makeMain(language, languages.main)"
             />
-            <p-button size="small" severity="secondary" label="Remove" [ariaLabel]="'Remove ' + nameOf(language.code)" [disabled]="store.saving()" (onClick)="remove(languages, language)" />
+            <p-button size="small" severity="secondary" label="Remove" [ariaLabel]="'Remove ' + nameOf(language.code)" [disabled]="store.saving()" (onClick)="remove(language, languages.main)" />
           }
         </li>
       }
     </ul>
-    <form class="p-5" novalidate (submit)="$event.preventDefault(); add(languages)">
+    <form class="p-5" novalidate (submit)="$event.preventDefault(); add()">
       <div class="field">
         <label for="language-code">Add a language</label>
         <div class="flex flex-wrap gap-2">

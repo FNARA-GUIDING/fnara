@@ -5,6 +5,15 @@ const RIGHT_TO_LEFT = new Set(['ar', 'arc', 'ckb', 'dv', 'fa', 'he', 'nqo', 'ps'
 
 export const directionOf = (code: string): Language['direction'] => (RIGHT_TO_LEFT.has(code.toLowerCase().split('-')[0]!) ? 'rtl' : 'ltr');
 
+/** `pt-BR` for `PT-br`. */
+export function usualCode(code: string): string {
+  try {
+    return Intl.getCanonicalLocales(code)[0] ?? code;
+  } catch {
+    return code;
+  }
+}
+
 const NAMES = new Intl.DisplayNames('en', { type: 'language', fallback: 'none' });
 
 /** `French` for `fr`. The code itself when the browser does not know it. */

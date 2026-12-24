@@ -22,8 +22,11 @@ export class AppearanceSettings {
   protected readonly store = inject(ReleaseSettingsStore);
   protected readonly fonts = ['system-ui, sans-serif', 'Inter, sans-serif', 'Arial, sans-serif', 'Verdana, sans-serif', 'Georgia, serif'];
 
-  /** What is typed, which can be wrong for a moment. */
-  protected readonly typed = linkedSignal<Theme | undefined>(() => (this.store.settings.hasValue() ? this.store.settings.value()?.theme : undefined));
+  /** What is typed, which can be wrong for a moment. It starts with what is saved. A later answer does not replace what was typed since. */
+  protected readonly typed = linkedSignal<Theme | undefined, Theme | undefined>({
+    source: () => (this.store.settings.hasValue() ? this.store.settings.value()?.theme : undefined),
+    computation: (saved, before) => before?.value ?? saved,
+  });
   /** The last value of each that is right, so that the example does not jump back while somebody types. */
   protected readonly shown = linkedSignal<Theme | undefined, Theme | undefined>({
     source: this.typed,
