@@ -4,11 +4,10 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { AuthService } from '../../core/auth/auth.service';
+import { MIN_PASSWORD_LENGTH } from '../../core/auth/password';
 import { safeReturnUrl } from '../../core/auth/return-url';
 import { Callout } from '../../ui/callout/callout';
 import { AuthPage } from '../auth-page/auth-page';
-
-export const MIN_PASSWORD_LENGTH = 8;
 
 @Component({
   selector: 'app-signup',

@@ -1,0 +1,14 @@
+<app-page-header heading="Settings" text="Everything about this workspace. Changes here count at once: there is nothing to publish." />
+<nav class="mb-6 flex gap-6 overflow-x-auto border-b border-line" aria-label="Settings sections">
+  @for (tab of tabs; track tab.path) {
+    <a
+      class="border-b-[3px] border-transparent py-2 font-medium whitespace-nowrap text-ink-muted no-underline -outline-offset-2 hover:text-ink aria-[current=page]:border-primary aria-[current=page]:text-ink"
+      [routerLink]="current.url(tab.path)"
+      routerLinkActive
+      [routerLinkActiveOptions]="{ exact: true }"
+      ariaCurrentWhenActive="page"
+      >{{ tab.label }}</a
+    >
+  }
+</nav>
+<div class="grid max-w-[820px] gap-6"><router-outlet class="hidden" /></div>

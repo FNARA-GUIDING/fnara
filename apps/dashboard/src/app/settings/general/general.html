@@ -1,0 +1,50 @@
+<app-panel heading="General" flush>
+  <form novalidate (submit)="$event.preventDefault(); rename(name.value)">
+    <div class="grid gap-4 p-5">
+      @if (problem(); as problem) {
+        <app-callout tone="danger">{{ problem }}</app-callout>
+      }
+      <div class="field">
+        <label for="settings-name">Name</label>
+        <input
+          #name
+          pInputText
+          id="settings-name"
+          maxlength="100"
+          autocomplete="off"
+          aria-describedby="settings-name-hint"
+          [value]="startName"
+          [attr.aria-invalid]="wrongName() || null"
+        />
+        <p [class]="wrongName() ? 'field-error' : 'hint'" id="settings-name-hint">
+          {{ wrongName() ? 'Give the workspace a name.' : 'What your team calls this site or app. Visitors do not see it.' }}
+        </p>
+      </div>
+      <div>
+        <p class="field-label">Web address</p>
+        <p class="wrap-anywhere">{{ websiteName(current.workspace()?.website ?? null) }}</p>
+        <p class="hint">The first of your <a [routerLink]="current.url('settings/websites')">allowed websites</a>. Change it there.</p>
+      </div>
+    </div>
+    <footer class="flex justify-end border-t border-line px-5 py-4">
+      <p-button type="submit" label="Save name" [loading]="saving()" />
+    </footer>
+  </form>
+</app-panel>
+
+@if (current.isOwner()) {
+  <app-panel heading="Danger zone">
+    <div class="grid gap-4">
+      @if (deleteProblem(); as problem) {
+        <app-callout tone="danger">{{ problem }}</app-callout>
+      }
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="min-w-0 flex-[1_1_280px]">
+          <p class="font-medium">Delete this workspace</p>
+          <p class="text-ink-muted">Everything in it is deleted for the whole team. This cannot be undone.</p>
+        </div>
+        <p-button type="button" severity="danger" label="Delete workspace" [loading]="deleting()" (onClick)="remove()" />
+      </div>
+    </div>
+  </app-panel>
+}

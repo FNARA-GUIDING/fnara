@@ -30,3 +30,10 @@ export const originSchema = z.string().max(2000).transform((given, ctx) => {
 });
 
 export const websiteSchema = z.object({ origin: originSchema });
+
+/** `https://*.example.com` covers every subdomain, at any depth, but not `https://example.com`. */
+export function covers(allowed: string, origin: string): boolean {
+  const [start, end] = allowed.split('*') as [string, string?];
+  if (end === undefined) return allowed === origin;
+  return origin.length > allowed.length - 1 && origin.startsWith(start) && origin.endsWith(end);
+}

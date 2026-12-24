@@ -26,6 +26,30 @@ export const routes: Routes = [
     loadComponent: () => import('./auth/signup/signup').then((m) => m.Signup),
   },
   {
+    // Also for people who are signed in: changing the password asks for the current one.
+    path: 'forgot-password',
+    title: 'Forgot your password · Fnara',
+    loadComponent: () => import('./auth/forgot-password/forgot-password').then((m) => m.ForgotPassword),
+  },
+  {
+    // The link in the email signs in on the way here.
+    path: 'reset-password',
+    title: 'Choose a new password · Fnara',
+    loadComponent: () => import('./auth/reset-password/reset-password').then((m) => m.ResetPassword),
+  },
+  {
+    // Without a guard, which would copy the secret after "#" into the address of the sign-in page.
+    path: 'invitation',
+    title: 'Invitation · Fnara',
+    loadComponent: () => import('./workspaces/invitation/invitation').then((m) => m.InvitationPage),
+  },
+  {
+    path: 'account',
+    title: 'Your account · Fnara',
+    canActivate: [authGuard],
+    loadComponent: () => import('./account/account').then((m) => m.AccountPage),
+  },
+  {
     path: 'welcome',
     title: 'Create your first workspace · Fnara',
     canActivate: [authGuard],
