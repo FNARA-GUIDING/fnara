@@ -365,6 +365,8 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
     });
 
     test('an Arabic page gets the Arabic tour, from right to left', async ({ page }) => {
+      // axe would measure the contrast of a card that is still fading in.
+      await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.goto('/ar');
       await page.getByRole('button', { name: 'ابدأ الجولة' }).click();
       await expect(card(page, 'مرحبا بك في User Guider')).toBeVisible();
