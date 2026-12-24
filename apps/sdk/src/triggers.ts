@@ -2,7 +2,7 @@ import type { ElementTarget, Flow } from '@fnara/contracts';
 import type { FindElement } from './finder.js';
 import { guard } from './guard.js';
 
-/** A page can change many times a second. Look for elements at most this often. */
+/** A page can change many times a second. Look for elements at most this often, and less often when a look takes long. */
 const LOOK_EVERY_MS = 200;
 
 interface Triggers {
@@ -30,7 +30,12 @@ export function watchTriggers({ flows, find, isReady, start }: Triggers): () => 
     if (hit.length) start(hit, type);
   }
   const has = (type: string) => flows.some((flow) => flow.targeting.trigger.type === type);
-  const look = guard(() => run('element', isVisible));
+  let lastLookMs = 0;
+  const look = guard(() => {
+    const from = performance.now();
+    run('element', isVisible);
+    lastLookMs = performance.now() - from;
+  });
 
   if (has('click')) {
     // In the capture phase: the page may stop the event, or remove the element.
@@ -43,7 +48,7 @@ export function watchTriggers({ flows, find, isReady, start }: Triggers): () => 
     timer ??= setTimeout(() => {
       timer = undefined;
       look();
-    }, LOOK_EVERY_MS);
+    }, Math.max(LOOK_EVERY_MS, 5 * lastLookMs));
   }).observe(document.documentElement, { childList: true, subtree: true, attributeFilter: ['class', 'style', 'hidden', 'open'] });
   return look;
 }

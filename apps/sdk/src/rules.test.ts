@@ -450,6 +450,23 @@ describe('triggers', () => {
     expect(shown).toEqual(['a']);
   });
 
+  it('looks less often on a page where a look takes long', async () => {
+    let clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    find.mockImplementation((t) => {
+      clock += 100;
+      return findElement(t);
+    });
+    flows = [guide('a', { trigger: { type: 'element', element: target('#late') } })];
+    await load();
+    document.body.innerHTML = '<p id="late"></p>';
+    await wait(499);
+    expect(shown).toEqual([]);
+    await wait(1);
+    expect(shown).toEqual(['a']);
+    find.mockImplementation(findElement);
+  });
+
   it('starts for an element that two selectors describe, but not when it is there twice', async () => {
     const element: ElementTarget = { selectors: [{ kind: 'testid', value: 'gone' }, { kind: 'role', value: 'button', name: 'Save' }], grade: 'stable' };
     flows = [guide('a', { trigger: { type: 'element', element } })];
