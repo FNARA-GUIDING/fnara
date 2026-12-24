@@ -1,5 +1,7 @@
 import type { Block, Flow, FlowType, GuideDraft } from '@fnara/contracts';
 import { STARTERS } from '../guides/starters.js';
+import type { LiveArticle } from '../articles/article-files.js';
+import type { LiveUpdate } from '../updates/live-updates.js';
 import { buildRelease, type LiveContent, type LiveGuide } from './release-builder.js';
 
 const guide = <T extends FlowType>(id: string, type: T, change: (body: GuideDraft<T>) => void = () => undefined, more: Partial<LiveGuide> = {}): LiveGuide => {
@@ -13,6 +15,9 @@ const content = (guides: LiveGuide[], more: Partial<LiveContent> = {}): LiveCont
   hoursBetween: null,
   languages: [{ code: 'en', direction: 'ltr', isMain: true }],
   guides,
+  updates: [],
+  articles: [],
+  collections: [],
   ...more,
 });
 const start = (flowId: string, id = 'go'): Block => ({ type: 'button', id, label: 'Go', style: 'primary', action: { type: 'start_flow', flowId } });
@@ -96,4 +101,26 @@ it('keeps only translations of texts that are in the file', () => {
   const tour = guide('one', 'tour', (body) => body.content.steps[0]!.blocks.push(start('gone')), { translations: { fr: texts, de: { [`${at}.title.text`]: 'Hallo' } } });
   const languages: LiveContent['languages'] = [{ code: 'en', direction: 'ltr', isMain: true }, { code: 'fr', direction: 'ltr', isMain: false }];
   expect(buildRelease(content([tour], { languages }), 1).languages.translations).toEqual([{ code: 'fr', direction: 'ltr', texts: { [`${at}.title.text`]: 'Bienvenue' } }]);
+});
+
+describe('updates and articles', () => {
+  const update = (blocks: Block[], translations = {}): LiveUpdate => ({
+    id: 'news', name: 'Internal', title: 'News', summary: ' ', labels: [], publishAt: '2099-01-01T00:00:00.000Z', cover: { key: 'p/a/picture.png', alt: 'Cover' }, blocks, translations,
+  });
+  const languages: LiveContent['languages'] = [{ code: 'en', direction: 'ltr', isMain: true }, { code: 'fr', direction: 'ltr', isMain: false }];
+  const addresses = { picture: (key: string) => `https://files.example/${key}`, article: (path: string) => `https://files.example/${path}` };
+
+  it('are in the file with their addresses and translations, also when the date is in the future', () => {
+    const article: LiveArticle = { id: 'help', name: 'Internal', versionId: 'v', version: 2, title: 'Help', summary: '', collectionId: null, translations: { fr: { 'articles.items.help.title': 'Aide' } } };
+    const release = buildRelease(content([], { languages, updates: [update([text], { fr: { 'updates.news.title': 'Nouvelles' } })], articles: [article] }), 1, addresses);
+    expect(release.updates).toEqual([{ id: 'news', title: 'News', labels: [], publishAt: '2099-01-01T00:00:00.000Z', cover: { url: 'https://files.example/p/a/picture.png', alt: 'Cover' }, blocks: [text] }]);
+    expect(release.articles.items[0]!.files['fr']).toMatch(/^https:\/\/files\.example\/articles\//);
+    expect(release.languages.translations[0]!.texts).toEqual({ 'updates.news.title': 'Nouvelles', 'articles.items.help.title': 'Aide' });
+    expect(JSON.stringify(release)).not.toContain('Internal');
+  });
+
+  it('lose a button to a guide that is not live', () => {
+    const { updates } = buildRelease(content([guide('tour', 'tour')], { updates: [update([text, start('gone'), start('tour', 'stays')])] }), 1);
+    expect(updates[0]!.blocks.map(({ id }) => id)).toEqual(['text', 'stays']);
+  });
 });

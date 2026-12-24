@@ -1,6 +1,7 @@
 import type { FlowType, GuideStage, ItemProblems, PublishProblem } from '@fnara/contracts';
-import { finishedGuideSchemas, releaseSchema } from '@fnara/contracts/schemas';
+import { articleFileSchema, finishedArticleSchema, finishedGuideSchemas, finishedUpdateSchema, releaseSchema } from '@fnara/contracts/schemas';
 import type { z } from 'zod';
+import { articleFile, type ArticleVersion } from '../articles/article-files.js';
 import { assemble, type LiveContent } from './release-builder.js';
 
 export interface LinkTarget {
@@ -19,8 +20,11 @@ const EMPTY_LISTS: Record<string, string> = {
   selectors: 'Pick the element on the page.',
 };
 
+/** The rest of an update is in columns, where it is always right. */
+const FINISHED = { ...finishedGuideSchemas, article: finishedArticleSchema, update: finishedUpdateSchema.pick({ title: true, summary: true, blocks: true }) };
+
 /** What is wrong with one draft. `targets` holds every guide of the project, with the stage it has after publishing. */
-export function draftProblems(type: FlowType, draft: unknown, targets: Map<string, LinkTarget>): PublishProblem[] {
+export function draftProblems(type: FlowType | 'article' | 'update', draft: unknown, targets: Map<string, LinkTarget>): PublishProblem[] {
   const problems: PublishProblem[] = [];
   const missing: string[] = [];
   walk(draft, [], (value, path) => {
@@ -33,7 +37,7 @@ export function draftProblems(type: FlowType, draft: unknown, targets: Map<strin
       if (message) problems.push({ path: [...path, 'flowId'].join('.'), message });
     }
   });
-  const { error } = finishedGuideSchemas[type].safeParse(draft);
+  const { error } = FINISHED[type].safeParse(draft);
   for (const issue of error?.issues ?? []) {
     const path = issue.path.join('.');
     if (!missing.some((element) => path.startsWith(`${element}.`))) problems.push({ path, message: wording(issue) });
@@ -60,11 +64,16 @@ function wording(issue: z.core.$ZodIssue): string {
   return list ?? issue.message;
 }
 
-/** What is wrong between the guides that are live together. `changed`: the ones to blame when it is not about one guide. */
+/** What is wrong between everything that is live together. `changed`: the ones to blame when it is not about one guide. */
 export function contentProblems(content: LiveContent, changed: string[]): ItemProblems[] {
-  const { guides } = content;
+  const { guides, updates, articles } = content;
+  const all = [
+    ...guides.map((guide) => ({ ...guide, texts: `flows.${guide.id}.` })),
+    ...updates.map((update) => ({ ...update, texts: `updates.${update.id}.` })),
+    ...articles.map((article) => ({ ...article, texts: `articles.items.${article.id}.` })),
+  ];
   const items = new Map<string, ItemProblems>();
-  const add = ({ id, name }: LiveContent['guides'][number], path: PropertyKey[], message: string) => {
+  const add = ({ id, name }: { id: string; name: string }, path: PropertyKey[], message: string) => {
     if (!items.has(id)) items.set(id, { itemId: id, name, problems: [] });
     items.get(id)!.problems.push({ path: path.join('.'), message });
   };
@@ -84,11 +93,22 @@ export function contentProblems(content: LiveContent, changed: string[]): ItemPr
     if (path.at(-1) === 'flowId' && !live.has(valueAt(release, path) as string)) continue;
     const [top, index] = path;
     if (top === 'flows' && typeof index === 'number') add(guides[index]!, path.slice(2), wording(issue));
+    else if (top === 'updates' && typeof index === 'number') add(updates[index]!, path.slice(2), wording(issue));
+    else if (top === 'articles' && index === 'items' && typeof path[2] === 'number') add(articles[path[2]]!, path.slice(3), wording(issue));
     // `languages.translations.0.texts.flows.<id>.content...`
-    else if (top === 'languages') guides.filter(({ id }) => String(path[4]).startsWith(`flows.${id}.`)).forEach((guide) => add(guide, [], `A translation is wrong: ${wording(issue)}`));
-    else if (centers.length < 2) guides.filter(({ id }) => changed.includes(id)).forEach((guide) => add(guide, [], wording(issue)));
+    else if (top === 'languages') all.filter(({ texts }) => String(path[4]).startsWith(texts)).forEach((item) => add(item, [], `A translation is wrong: ${wording(issue)}`));
+    else if (centers.length < 2) all.filter(({ id }) => changed.includes(id)).forEach((item) => add(item, [], wording(issue)));
   }
   return [...items.values()];
+}
+
+/** What is wrong with the files that this version of an article gives, one for each language. */
+export function articleProblems({ itemId, body, translations }: ArticleVersion): PublishProblem[] {
+  const inFile = (texts?: Record<string, string>) => articleFileSchema.safeParse(articleFile(itemId, body, texts)).error?.issues ?? [];
+  return [
+    ...inFile().map((issue) => ({ path: issue.path.join('.'), message: wording(issue) })),
+    ...Object.values(translations).flatMap(inFile).map((issue) => ({ path: issue.path.join('.'), message: `A translation is wrong: ${wording(issue)}` })),
+  ];
 }
 
 const valueAt = (value: unknown, path: PropertyKey[]) => path.reduce((inside, key) => (inside as Record<PropertyKey, unknown> | undefined)?.[key], value);

@@ -54,7 +54,7 @@ export class CoreModule {
         Storage,
         TurnedAway,
       ],
-      exports: [ENV, Database, EmailLimits, KnownKeys, Mailer, ProjectKeys, Storage],
+      exports: [ENV, Database, EmailLimits, KnownKeys, Mailer, ProjectKeys, RateLimits, Storage],
     };
   }
 }

@@ -81,3 +81,13 @@ export const eventBatchEnvelopeSchema = z.object({
 
 /** The whole batch, every event valid. */
 export const eventBatchSchema = eventBatchEnvelopeSchema.extend({ events: eventsOf(sdkEventSchema) });
+
+export const articleFeedbackRequestSchema = z.object({ projectKey: text(100), person: eventPersonSchema, articleId: z.guid(), helpful: z.boolean() });
+
+export const updateReactionSchema = z.enum(['love', 'neutral', 'sad']);
+export const updateReactionRequestSchema = z.object({
+  projectKey: text(100),
+  person: eventPersonSchema,
+  updateId: z.guid(),
+  reaction: updateReactionSchema.nullable(),
+});

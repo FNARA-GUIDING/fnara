@@ -1,6 +1,6 @@
-import type { FlowType, GuideDraft } from '@fnara/contracts';
+import type { ArticleBlock, FlowType, GuideDraft } from '@fnara/contracts';
 import { STARTERS } from '../guides/starters.js';
-import { contentProblems, draftProblems, type LinkTarget } from './publish-checks.js';
+import { articleProblems, contentProblems, draftProblems, type LinkTarget } from './publish-checks.js';
 import type { LiveContent, LiveGuide } from './release-builder.js';
 
 function problems<T extends FlowType>(type: T, change: (draft: GuideDraft<T>) => void = () => undefined, targets: Record<string, LinkTarget> = {}) {
@@ -54,7 +54,7 @@ describe('guides together', () => {
   };
   const waitsFor = (flowId: string) => (body: GuideDraft<'checklist'>) => void (body.content.items[0]!.doneWhen = { type: 'flow_completed', flowId });
   const together = (guides: LiveGuide[], changed: string[]) =>
-    contentProblems({ theme: { accentColor: '#000000', fontFamily: 'Inter', radius: 0 }, maxPerDay: null, hoursBetween: null, languages: [], guides } satisfies LiveContent, changed);
+    contentProblems({ theme: { accentColor: '#000000', fontFamily: 'Inter', radius: 0 }, maxPerDay: null, hoursBetween: null, languages: [], guides, updates: [], articles: [], collections: [] } satisfies LiveContent, changed);
 
   it('are fine, also with a link to a paused one', () => {
     expect(together([guide('a', 'tour'), guide('b', 'checklist', waitsFor('paused'))], ['a'])).toEqual([]);
@@ -74,5 +74,23 @@ describe('guides together', () => {
     expect(together([endless, guide('list', 'checklist', waitsFor('tour'))], ['tour'])).toEqual([
       { itemId: 'list', name: 'LIST', problems: [{ path: 'content.items.0.doneWhen.flowId', message: expect.stringContaining('never be completed') as string }] },
     ]);
+  });
+});
+
+describe('an article or an update', () => {
+  const html = (value: string) => ({ type: 'html', id: 'text', html: value });
+  it('says what is missing', () => {
+    expect(draftProblems('article', { title: ' ', summary: '', blocks: [] }, new Map())).toEqual([
+      { path: 'title', message: 'Must not be empty' },
+      { path: 'blocks', message: 'This is empty. Add a text, a picture or a button.' },
+    ]);
+    expect(draftProblems('article', { title: 'A', summary: '', blocks: [html('<p><br /></p>')] }, new Map())).toEqual([{ path: 'blocks.0.html', message: 'Must not be empty' }]);
+    expect(draftProblems('update', { title: 'A', summary: '', blocks: [{ type: 'video', id: 'v', url: 'https://vimeo.com/1' }] }, new Map())).toEqual([{ path: 'blocks.0.url', message: 'Use the address of a YouTube video' }]);
+  });
+
+  it('names a wrong translation, which would stop the build', () => {
+    const version = { id: 'v', itemId: 'a', body: { title: 'A', summary: '', blocks: [html('<p>a</p>') as ArticleBlock] }, translations: {} };
+    expect(articleProblems(version)).toEqual([]);
+    expect(articleProblems({ ...version, translations: { fr: { 'articles.items.a.title': 'x'.repeat(201) } } })).toMatchObject([{ path: 'title', message: expect.stringMatching(/^A translation is wrong/) as string }]);
   });
 });
