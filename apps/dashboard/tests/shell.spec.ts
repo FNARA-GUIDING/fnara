@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { Backend, at, staging, tidemark } from './backend';
+import { Backend, at, guides, staging, tidemark } from './backend';
 
 const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
 const search = (page: Page) => page.getByRole('combobox', { name: 'Search or jump to' });
@@ -97,6 +97,30 @@ test('somebody who is removed from the workspace while it is open is told', asyn
   await page.getByRole('link', { name: 'Your workspaces' }).click();
   await expect(page.getByRole('link', { name: 'Tidemark staging' })).toBeVisible();
 });
+
+for (const [way, url] of [['Your workspaces', /\/workspaces$/], ['Use another account', /\/signin\?returnUrl=/]] as const) {
+  const press = (page: Page) => page.getByRole(way === 'Your workspaces' ? 'link' : 'button', { name: way }).click();
+
+  test(`a link to a guide without access leads on by “${way}”`, async ({ page }) => {
+    await new Backend().signIn(page);
+    await page.goto(at(staging, `guides/${guides()[0]!.id}`));
+    await expect(heading(page, 'You have no access to this workspace')).toBeVisible();
+    await press(page);
+    await expect(page).toHaveURL(url);
+  });
+
+  test(`somebody removed while a guide is open leaves by “${way}”`, async ({ page }) => {
+    const backend = await new Backend().signIn(page);
+    backend.guides = guides();
+    await page.goto(at(tidemark, `guides/${backend.guides[0]!.id}`));
+    await expect(page.getByLabel('Guide name')).toBeVisible();
+    backend.workspaces = [staging];
+    await page.getByRole('link', { name: 'History' }).click();
+    await expect(heading(page, 'You have no access to this workspace')).toBeVisible();
+    await press(page);
+    await expect(page).toHaveURL(url);
+  });
+}
 
 test('people with several workspaces get a list, and switch by keyboard', async ({ page }) => {
   const backend = await new Backend().signIn(page);

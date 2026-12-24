@@ -5,9 +5,9 @@ import type {
   Guide,
   GuideChanges,
   GuideFilters,
+  GuideHistoryEntry,
+  GuideListItem,
   GuideStage,
-  GuideSummary,
-  GuideVersion,
   SaveGuideDraft,
   UpdateGuide,
 } from '@fnara/contracts';
@@ -22,7 +22,7 @@ import { lockProject, requestRelease } from '../releases/release-requests.js';
 import { describeChanges } from './changes.js';
 import { STARTERS } from './starters.js';
 
-const SUMMARY = `i.id, i.name, f.type, f.folder_id as "folderId", ${SAVED}`;
+const SUMMARY = `i.id, i.name, f.type, f.folder_id as "folderId", v.body -> 'targeting' ->> 'startsAt' as "startsAt", ${SAVED}`;
 const GUIDES = `
   content_items i
   join flows f on f.project_id = i.project_id and f.id = i.id
@@ -37,10 +37,16 @@ const GUIDES = `
 export class GuidesService {
   constructor(private readonly db: Database) {}
 
-  /** Last saved first. */
-  list(projectId: string, { search, type, stage, folder }: GuideFilters): Promise<GuideSummary[]> {
-    return this.db.query<GuideSummary>(
-      `select ${SUMMARY} from ${GUIDES}
+  /** Last saved first. A person has one row of progress for each guide they saw. */
+  list(projectId: string, { search, type, stage, folder }: GuideFilters): Promise<GuideListItem[]> {
+    return this.db.query<GuideListItem>(
+      `select ${SUMMARY}, coalesce(p.seen, 0) as seen, coalesce(p.completed, 0) as completed,
+         i.stage = 'published' and coalesce(jsonb_path_exists(v.body, '$.**.grade ? (@ == "fragile")'), false) as "hardToFind"
+       from ${GUIDES}
+       left join (
+         select flow_id, count(*)::int as seen, (count(*) filter (where state = 'completed'))::int as completed
+         from flow_progress where project_id = $1 group by flow_id
+       ) p on p.flow_id = i.id
        where i.project_id = $1 and i.kind = 'guide'
          and ($2::text is null or position(lower($2) in lower(i.name)) > 0)
          and ($3::flow_type is null or f.type = $3)
@@ -145,8 +151,17 @@ export class GuidesService {
   }
 
   /** Newest first. */
-  versions(projectId: string, id: string): Promise<GuideVersion[]> {
-    return listVersions(this.db, projectId, 'guide', id);
+  async versions(projectId: string, id: string): Promise<GuideHistoryEntry[]> {
+    const versions = await listVersions(this.db, projectId, 'guide', id);
+    const bodies = await this.db.query<{ number: number; type: FlowType; body: object }>(
+      `select v.number, f.type, v.body from content_versions v join flows f on f.project_id = v.project_id and f.id = v.item_id
+       where v.project_id = $1 and v.item_id = $2 order by v.number`,
+      [projectId, id],
+    );
+    const changes = new Map(
+      bodies.map(({ number, type, body }, i) => [number, i === 0 ? ['Published for the first time'] : describeChanges(type, bodies[i - 1]!.body, body)]),
+    );
+    return versions.map((version) => ({ ...version, changes: changes.get(version.number) ?? [] }));
   }
 
   private async add(
