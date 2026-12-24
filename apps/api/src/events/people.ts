@@ -3,6 +3,7 @@ import type { FlowProgress, Traits } from '@fnara/contracts';
 import { MAX_TRAITS } from '@fnara/contracts/schemas';
 import { Database, type Queryable } from '../database.js';
 import { ApiError } from '../http/api-error.js';
+import { holdSummaries, moveSummaries } from '../results/summaries.js';
 import { cleanText } from './clean-text.js';
 import { saveTraitNames } from './names.js';
 import { moveProgress, readProgress } from './progress.js';
@@ -25,7 +26,7 @@ export class People {
       const person = await this.lock(tx, 'external_id', projectId, externalId);
       await tx.query('update end_users set traits = $2 where id = $1 and traits <> $2', [person.id, JSON.stringify(merged(person.traits, traits))]);
       // Once and for good: with the anonymous id of someone else, nobody can take over what they did after they signed in.
-      if (anonymous && !anonymous.merged_into) await merge(tx, anonymous.id, person.id);
+      if (anonymous && !anonymous.merged_into) await merge(tx, projectId, anonymous.id, person.id);
       return readProgress(tx, person.id);
     });
     // Apart, because many people share these rows.
@@ -53,8 +54,9 @@ export function merged(current: Traits, given: Traits): Traits {
 }
 
 /** The anonymous row stays and points at the known person, so that events which arrive later are theirs too. */
-async function merge(tx: Queryable, from: string, to: string): Promise<void> {
+async function merge(tx: Queryable, projectId: string, from: string, to: string): Promise<void> {
   await lockSubjects(tx, from);
+  await holdSummaries(tx, projectId);
   await tx.query(
     `update end_users p set first_seen_at = least(p.first_seen_at, a.first_seen_at) from end_users a where p.id = $2 and a.id = $1`,
     [from, to],
@@ -63,6 +65,7 @@ async function merge(tx: Queryable, from: string, to: string): Promise<void> {
   await tx.query('update events e set end_user_id = $2 from end_users p where p.id = $1 and e.project_id = p.project_id and e.end_user_id = p.id', [from, to]);
   await moveProgress(tx, from, to);
   await moveSurveys(tx, from, to);
+  await moveSummaries(tx, from, to);
   // One opinion for each person. The known one's own stays.
   for (const [table, subject] of [['article_feedback', 'article_id'], ['update_reactions', 'update_id']]) {
     await tx.query(
@@ -79,7 +82,7 @@ async function merge(tx: Queryable, from: string, to: string): Promise<void> {
  */
 async function lockSubjects(tx: Queryable, person: string): Promise<void> {
   for (const [table, column, rows] of [
-    ['flows', 'flow_id', ['events', 'flow_progress', 'survey_responses']],
+    ['flows', 'flow_id', ['events', 'flow_progress', 'survey_responses', 'guide_person_days']],
     ['articles', 'article_id', ['events', 'article_feedback']],
     ['product_updates', 'update_id', ['update_reactions']],
   ] as const) {

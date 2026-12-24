@@ -19,6 +19,7 @@ The Release workflow folds Unreleased into a dated version entry.
 - API: publish one or many guides together, after a check that names what to fix. Publish, pause, resume, unpublish and changes to theme, limits or languages reach websites in under a minute, as a static file. A failed build leaves the previous release in place, and you can go back to an earlier one. The file is public: never put secrets in audience rules (docs/publishing.md).
 - API: `POST /sdk/events` receives events in batches and `POST /sdk/identify` stores traits, joins what a person did before signing in, and returns their progress. With a signing secret, known people must be signed.
 - Database: old events are deleted every night. The setting `event_months_kept` says how many months to keep, 13 unless changed (docs/env.md).
+- API: results. An overview with active people, people reached and completions against the period before, people per day, and guides that need a look; results for each guide by step, item, hotspot, question or link; survey replies in pages and as a CSV file. They count people, not events, over 7, 30 or 90 days in UTC.
 - Demo site: a small website to try the SDK on, with an Arabic page and a page with a strict content security policy. `pnpm dev` starts it on http://localhost:4300, and `pnpm test:browser` tests the built SDK on it.
 
 ### Changed
