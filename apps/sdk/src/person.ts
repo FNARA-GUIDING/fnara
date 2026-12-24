@@ -12,6 +12,8 @@ export interface PersonStore {
   traits(): Traits;
   /** The anonymous person this one was before `identify`, so the server can merge the two. */
   mergeFrom(): string | undefined;
+  /** The server moved what this anonymous person did: it is not asked to again. */
+  merged(anonymousId: string): void;
   /** Returns true when a different known person took over. */
   identify(id: string, traits?: Record<string, unknown>, options?: IdentifyOptions): boolean;
   reset(): void;
@@ -36,6 +38,9 @@ export function createPersonStore(projectKey: string): PersonStore {
     },
     traits: () => traits,
     mergeFrom: () => (known ? anonymousId : undefined),
+    merged(id) {
+      if (anonymousId === id) anonymousId = undefined;
+    },
     identify(rawId, rawTraits, options) {
       const id = String(rawId ?? '');
       if (!id.trim() || id.length > 200) return false;
@@ -47,7 +52,7 @@ export function createPersonStore(projectKey: string): PersonStore {
       // A later call that only adds traits keeps the hash.
       const hash = options?.hash ?? (changed ? undefined : known?.hash);
       known = { type: 'known', id, ...(hash ? { hash } : {}) };
-      traits = { ...traits, ...cleanTraits(rawTraits) };
+      traits = withinLimits({ ...traits, ...cleanTraits(rawTraits) });
       storage.remove(key);
       return changed;
     },
@@ -58,6 +63,24 @@ export function createPersonStore(projectKey: string): PersonStore {
       storage.remove(key);
     },
   };
+}
+
+/** The limits of the contract: one trait over them would have the whole request refused. */
+const MAX_TRAITS = 100;
+const MAX_NAME = 100;
+const MAX_TEXT = 1000;
+/** The API reads at most 100 KB, and the person and the ids need room too. */
+const MAX_BYTES = 60_000;
+
+/** Cuts long texts, and leaves out what has a bad name or is too much. */
+function withinLimits(input: Traits): Traits {
+  let bytes = 0;
+  const kept = Object.entries(input)
+    .filter(([name]) => name.length <= MAX_NAME && /\S/.test(name) && name !== '__proto__')
+    .slice(0, MAX_TRAITS)
+    .map(([name, value]): [string, TraitValue] => [name, typeof value === 'string' ? value.slice(0, MAX_TEXT) : value])
+    .filter((entry) => (bytes += new TextEncoder().encode(JSON.stringify(entry)).length) < MAX_BYTES);
+  return Object.fromEntries(kept);
 }
 
 /** Keeps the values the contract allows. */

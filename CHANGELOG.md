@@ -33,9 +33,11 @@ The Release workflow folds Unreleased into a dated version entry.
 - Dashboard: workspace settings. Rename or delete the workspace, choose the allowed websites and see which were turned away, manage members and invitations, and replace the public key or signing secret. Removing or replacing something says what stops working.
 - Dashboard: settings for the look of guides, with an example and a warning for colors that are hard to see, for languages, and for how often guides may start by themselves.
 - Dashboard: users. A list with search, tabs, filters by attribute and CSV export, and a page for each person with attributes, guides, survey answers and activity. "Check a guide" says for every rule whether this person passes, and with which value. Reset a guide for one person, or delete a person.
+- SDK: reports what people did to `apiUrl`, in batches and when the page is left, keeps unsent events over a reload, and tries again when the API is away. `identify` brings the progress of the person from the server, so guides finished in another browser stay away and a reset guide comes again on the person's next visit, after 30 minutes without activity. A guide open in one tab does not open in another (not on plain HTTP pages). Sites that use the script tag must add `apiUrl` to `Fnara.init` (it is in the new snippet), or nothing is sent. A strict content security policy has to allow the API in `connect-src`.
 - Dashboard: overview and results. The overview says what needs a look, with a button that opens the place to fix it, four figures, the people reached per day, and the steps to set up until they are done. Each guide has its results: the steps of a tour, the items of a checklist, the answers of a survey with a CSV export, or what people clicked. Over 7, 30 or 90 days, and every chart can be shown as a table.
 
 ### Changed
+- SDK: the tour player is now its own file, `fnara-tour.js`, loaded from the same folder. A bundled SDK (`fnara.mjs`) without the `filesUrl` option can no longer show tours.
 - Dashboard: new violet look with its own fonts. Sign up asks for a name, and for the password once.
 - Database: `flows` and `flow_versions` are now content items with versions, and `events` replaces `telemetry_events`. The service-role key no longer opens the tables.
 

@@ -68,7 +68,9 @@ describe('core', () => {
     history.pushState(null, '', '/projects');
     await settle();
     expect(player).toHaveBeenCalledExactlyOnceWith(release.flows.find((f) => f.id === TOUR), expect.anything());
-    expect(requests).toEqual([POINTER, pointer.url]);
+    // `identify` goes to the API (#22). What to show still comes from the release alone.
+    expect(requests.filter((url) => !url.startsWith(API))).toEqual([POINTER, pointer.url]);
+    expect(requests.filter((url) => url.startsWith(API))).toEqual([`${API}/sdk/identify`]);
   });
 
   it('chooses again on every page change, identify and event', async () => {

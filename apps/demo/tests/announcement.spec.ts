@@ -247,3 +247,28 @@ for (const path of ['/projects', '/ar', '/strict']) {
     });
   }
 }
+
+test('a message shows in one tab at a time, a banner in every tab', async ({ page, context }) => {
+  for (const [content, times] of [[modal(), 0], [banner(), 1]] as const) {
+    await page.unrouteAll();
+    await page.evaluate(() => localStorage.clear()).catch(() => undefined);
+    await open(page, content);
+    const shown = (tab: Page) => (content.format === 'modal' ? dialog(tab) : bar(tab));
+    await expect(shown(page)).toBeVisible();
+    const other = await context.newPage();
+    await open(other, content);
+    await other.waitForTimeout(500);
+    await expect(shown(other)).toHaveCount(times);
+    await other.close();
+  }
+});
+
+test('a message comes back at once on the next page of a single-page app', async ({ page }) => {
+  await open(page, modal());
+  await expect(dialog(page)).toBeVisible();
+  for (const path of ['/calendar', '/settings/team', '/projects']) {
+    await page.evaluate((to) => history.pushState(null, '', to), path);
+    await page.waitForTimeout(300);
+    await expect(dialog(page)).toHaveCount(1);
+  }
+});

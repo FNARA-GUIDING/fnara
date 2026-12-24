@@ -69,7 +69,7 @@ Local addresses: dashboard http://localhost:4200, API http://localhost:3000, dem
 
 The demo site (`apps/demo`) uses the example release from `packages/contracts/fixtures`, not the database. After a change in `apps/sdk`,
 run `pnpm turbo run build --filter=@fnara/sdk` and reload the page. `DEMO_PORT` moves the site to another port.
-Its `/strict` page shows what a site with a content security policy has to allow: the nonce on the snippet, the CDN in `connect-src`,
+Its `/strict` page shows what a site with a content security policy has to allow: the nonce on the snippet, the CDN and the API in `connect-src`,
 the address of the guide pictures in `img-src`, and `https://www.youtube-nocookie.com` in `frame-src` when a guide has a video.
 
 The local demo keys are in `docker/dev/dev.env`. They work only against the local stack. `npx supabase start` is an alternative to `pnpm dev:db` (same ports, run only one).
