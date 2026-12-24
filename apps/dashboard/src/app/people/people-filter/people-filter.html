@@ -1,0 +1,83 @@
+<app-dialog heading="Filter by attribute" (closed)="closed.emit()">
+  @if (known(); as known) {
+    <form novalidate (submit)="$event.preventDefault(); apply()">
+      <div class="grid max-h-[60vh] gap-4 overflow-y-auto p-5">
+        @if (!known.length) {
+          <p class="text-ink-muted">Your site has not sent any attributes yet. They come with <code>identify</code>, such as a plan or a role.</p>
+        }
+        @if (rows().length > 1) {
+          <div class="field">
+            <label for="filter-match">Show users who match</label>
+            <select class="select" id="filter-match" (change)="match.set($any($event.target).value)">
+              <option value="all" [selected]="match() === 'all'">All of the rules</option>
+              <option value="any" [selected]="match() === 'any'">Any of the rules</option>
+            </select>
+          </div>
+        }
+        @for (row of rows(); track $index) {
+          @let type = typeOf(row.trait);
+          @let isWrong = wrong().includes($index);
+          <fieldset class="grid gap-2 rounded-md border border-line p-3" [attr.aria-label]="'Rule ' + ($index + 1)">
+            <div class="flex items-center gap-2">
+              <select class="select flex-1" aria-label="Attribute" (change)="choose($index, $any($event.target).value)">
+                @for (attribute of known; track attribute.name) {
+                  <option [value]="attribute.name" [selected]="attribute.name === row.trait">{{ attribute.name }}</option>
+                }
+              </select>
+              <button pButton type="button" size="small" severity="secondary" [text]="true" [attr.aria-label]="'Remove rule ' + ($index + 1)" (click)="remove($index)">
+                <app-icon name="trash" [size]="16" />
+              </button>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <select class="select" aria-label="Comparison" (change)="change($index, { op: $any($event.target).value })">
+                @for (op of ops[type]; track op[0]) {
+                  <option [value]="op[0]" [selected]="op[0] === row.op">{{ op[1] }}</option>
+                }
+              </select>
+              @if (needsValue(row.op)) {
+                @if (type === 'boolean') {
+                  <select class="select" aria-label="Value" [id]="'filter-value-' + $index" (change)="change($index, { value: $any($event.target).value })">
+                    <option value="true" [selected]="row.value === 'true'">yes</option>
+                    <option value="false" [selected]="row.value === 'false'">no</option>
+                  </select>
+                } @else {
+                  <input
+                    pInputText
+                    aria-label="Value"
+                    autocomplete="off"
+                    maxlength="500"
+                    step="any"
+                    [type]="type"
+                    [id]="'filter-value-' + $index"
+                    [value]="row.value"
+                    [attr.aria-invalid]="isWrong ? true : null"
+                    [attr.aria-describedby]="isWrong ? 'filter-wrong-' + $index : type === 'date' ? 'filter-day-' + $index : null"
+                    (input)="change($index, { value: $any($event.target).value })"
+                  />
+                }
+              }
+            </div>
+            @if (isWrong) {
+              <p class="field-error" [id]="'filter-wrong-' + $index">{{ type === 'number' ? 'Write a number.' : type === 'date' ? 'Choose a day.' : 'Write a value.' }}</p>
+            } @else if (type === 'date' && needsValue(row.op)) {
+              <p class="hint" [id]="'filter-day-' + $index">Counted from the start of that day, in UTC.</p>
+            } @else if (type === 'text' && needsValue(row.op)) {
+              <p class="hint">Capitals count.</p>
+            }
+          </fieldset>
+        }
+        @if (known.length && rows().length < maxRows) {
+          <div>
+            <p-button type="button" size="small" severity="secondary" (onClick)="add()"><app-icon name="plus" [size]="16" />Add rule</p-button>
+          </div>
+        }
+      </div>
+      <footer class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">
+        <p-button type="button" severity="secondary" label="Cancel" (onClick)="cancel()" />
+        <p-button type="submit" label="Show users" />
+      </footer>
+    </form>
+  } @else {
+    <div class="p-5"><app-load-state [of]="attributes()" /></div>
+  }
+</app-dialog>

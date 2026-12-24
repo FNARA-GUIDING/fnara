@@ -21,6 +21,7 @@ import { PeopleController } from './people/people.controller.js';
 import { PeopleService } from './people/people.service.js';
 import { PersonCheckService } from './people/person-check.service.js';
 import { ReleasesModule } from './releases/releases.module.js';
+import { ResultsModule } from './results/results.module.js';
 import { isSdkPath } from './sdk/sdk-access.js';
 import { UpdatesModule } from './updates/updates.module.js';
 import { WebsitesController } from './websites/websites.controller.js';
@@ -35,7 +36,7 @@ const readSdkBody = express.json({ type: ['application/json', 'text/plain'], rev
 })
 export class AppModule {
   static with(env: Env): DynamicModule {
-    const features = [WorkspacesModule, AssetsModule, GuidesModule, ArticlesModule, UpdatesModule, ReleasesModule];
+    const features = [WorkspacesModule, AssetsModule, GuidesModule, ArticlesModule, UpdatesModule, ReleasesModule, ResultsModule];
     return { module: AppModule, imports: [CoreModule.with(env), ...features] };
   }
 }

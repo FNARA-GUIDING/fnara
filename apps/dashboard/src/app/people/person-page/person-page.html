@@ -1,0 +1,117 @@
+<a class="mb-3 inline-flex min-h-6 items-center gap-1 text-small font-medium" [routerLink]="current.url('users')"><app-icon class="rotate-180" name="chevronRight" [size]="16" />Users</a>
+
+@if (profile.hasValue()) {
+  @let person = profile.value();
+  <app-page-header [heading]="name()">
+    <p-button label="Check a guide" (onClick)="checking.set({})" />
+    <p-button severity="secondary" label="Delete user" [loading]="busy() === 'delete'" [disabled]="busy() !== null" (onClick)="delete()" />
+  </app-page-header>
+  @if (problem(); as problem) {
+    <app-callout class="mb-4" tone="danger">{{ problem }}</app-callout>
+  }
+
+  <div class="grid items-start gap-5 min-[1001px]:grid-cols-[minmax(0,1fr)_340px]">
+    <div class="grid min-w-0 gap-5">
+      <app-panel heading="Guides" flush>
+        <ul>
+          @for (guide of person.guides; track guide.id) {
+            <li appListRow [icon]="types[guide.type].icon" [heading]="guide.name" [text]="progressText(guide)" [link]="current.url('guides/' + guide.id)">
+              <app-status-badge [status]="guide.stage" />
+              <div class="flex gap-2">
+                <p-button size="small" severity="secondary" label="Check" [ariaLabel]="'Check ' + guide.name" (onClick)="checking.set({ guideId: guide.id })" />
+                @if (guide.progress) {
+                  <p-button size="small" severity="secondary" [text]="true" label="Reset" [ariaLabel]="'Reset ' + guide.name" [loading]="busy() === guide.id" [disabled]="busy() !== null" (onClick)="reset(guide)" />
+                }
+              </div>
+            </li>
+          } @empty {
+            <li class="px-5 py-8 text-center text-ink-muted">Nothing is live yet, so there was no guide to see.</li>
+          }
+        </ul>
+      </app-panel>
+
+      @if (person.surveys.length) {
+        <app-panel heading="Survey answers" flush>
+          <ul>
+            @for (survey of person.surveys; track survey.id) {
+              <li class="border-t border-line px-5 py-4 first:border-t-0">
+                <h3 class="font-medium">{{ survey.guideName }}</h3>
+                <p class="text-small text-ink-muted">{{ survey.completedAt ? 'Finished ' + dateTime(survey.completedAt) : 'Not finished, started ' + dateTime(survey.startedAt) }}</p>
+                <dl class="mt-3 grid gap-3">
+                  @for (answer of survey.answers; track answer.questionId) {
+                    <div>
+                      <dt class="text-small text-ink-muted">{{ answer.question?.title || 'A question that was deleted' }}</dt>
+                      <dd class="whitespace-pre-line">{{ answerText(answer) }}</dd>
+                    </div>
+                  }
+                </dl>
+              </li>
+            }
+          </ul>
+        </app-panel>
+      }
+
+      <app-panel heading="Recent activity" flush>
+        <ol>
+          @for (event of person.activity; track event.id) {
+            <li class="flex flex-wrap items-baseline justify-between gap-x-4 border-t border-line px-5 py-3 first:border-t-0">
+              <span class="min-w-0 flex-[1_1_220px]">{{ activityText(event) }}</span>
+              <time class="text-small whitespace-nowrap text-ink-muted" [attr.datetime]="event.at">{{ dateTime(event.at) }}</time>
+            </li>
+          } @empty {
+            <li class="px-5 py-8 text-center text-ink-muted">Nothing yet.</li>
+          }
+        </ol>
+      </app-panel>
+    </div>
+
+    <div class="grid min-w-0 gap-5">
+      <app-panel heading="Details">
+        <dl class="grid gap-3 [&_dt]:text-small [&_dt]:text-ink-muted">
+          <div>
+            <dt>{{ person.type === 'known' ? 'User id' : 'Browser id' }}</dt>
+            <dd>{{ person.externalId }}</dd>
+          </div>
+          <div>
+            <dt>Signed in</dt>
+            <dd>{{ person.type === 'known' ? 'Yes' : 'Not yet' }}</dd>
+          </div>
+          <div>
+            <dt>Last seen</dt>
+            <dd><time [attr.datetime]="person.lastSeenAt">{{ dateTime(person.lastSeenAt) }}</time></dd>
+          </div>
+          <div>
+            <dt>First seen</dt>
+            <dd><time [attr.datetime]="person.firstSeenAt">{{ dateTime(person.firstSeenAt) }}</time></dd>
+          </div>
+        </dl>
+      </app-panel>
+      <app-panel heading="Attributes">
+        @if (attributes().length) {
+          <dl class="grid gap-3 [&_dt]:text-small [&_dt]:text-ink-muted">
+            @for (attribute of attributes(); track attribute[0]) {
+              <div>
+                <dt>{{ attribute[0] }}</dt>
+                <dd>{{ valueText(attribute[1]) }}</dd>
+              </div>
+            }
+          </dl>
+        } @else {
+          <p class="text-ink-muted">Your site sent no attributes for this user.</p>
+        }
+      </app-panel>
+    </div>
+  </div>
+
+  @if (checking(); as start) {
+    <app-person-check [personId]="person.id" [name]="name()" [start]="start.guideId" (closed)="checking.set(null)" />
+  }
+} @else if (missing()) {
+  <app-panel>
+    <app-empty-state icon="user" heading="This user does not exist" text="They may have been deleted, or they signed in and are now in the list under their own name.">
+      <a pButton severity="secondary" [routerLink]="current.url('users')">See all users</a>
+    </app-empty-state>
+  </app-panel>
+} @else {
+  <app-load-state [of]="profile" />
+}

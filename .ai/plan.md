@@ -102,6 +102,7 @@ Each app also gets its own `.env.example` or env notes.
 | Delivery | `releases`, `deleted_projects` (whose files are still to be removed) |
 | People | `end_users`, `flow_progress`, `attribute_definitions`, `event_definitions`, `survey_responses`, `survey_answers` |
 | Events | `events`, one partition per month |
+| Results | `person_days`, `guide_person_days`, `daily_people`, `summaries` |
 
 - **Closed to browsers.** Row-level security without policies, and no rights for `anon`, `authenticated` or `service_role`,
   on tables that later migrations create too. The dashboard and the SDK go through the API, which has a database role of its own:
@@ -115,6 +116,8 @@ Each app also gets its own `.env.example` or env notes.
   A second daily job drops the partitions older than `settings.event_months_kept`, 13 months unless changed (docs/env.md).
 - **People who sign in.** `identify` moves what the anonymous person did to the known one. The anonymous row stays with `merged_into`,
   so late events follow. Every list or count of people needs `merged_into is null`.
+- **Results.** `person_days` and `guide_person_days` have one row for each person (and thing in a guide) with the days as a `datemultirange`, so counting
+  people is counting rows. Triggers keep the totals per day in `daily_people`. `summaries.summed_until` says how far a project was summed.
 - **Files.** Buckets `assets` and `releases`: public to read, written only by the API. `uploads` is private: a picture waits there until it is checked.
 
 `seed.sql` adds the dev account, one demo project and one live flow of each type.
@@ -154,6 +157,20 @@ Each app also gets its own `.env.example` or env notes.
   the database is away, and empties itself before a stop. A process that is killed loses what it had not written, at most a moment's worth when the
   database is healthy. When 50,000 events wait, the answer is 503 and the SDK sends again later. The event id makes that safe: only an event that was not
   stored before changes progress and answers. An event about an unknown guide is stored without the guide.
+- **Results** (`apps/api/src/results`). Every ten minutes `Summarizer` adds the events up to the last full hour to the summaries, a limited number for each lock.
+  Answers add what happened since, read from `events`. What changes the past changes the summaries in the same transaction: an event that arrives late, and `identify`.
+  Both lock the project's row in `summaries` with `for share`; code that moves or adds events must do the same. `ResultsService` reads everything in one snapshot.
+- **Load test of the overview.** `apps/api/overview-load-test.mjs` makes 10 million events in a database of its own and measures.
+  Measured locally on 4 shared cores, with 100,000 people, over 7, 30 and 90 days. The target is 300 ms for the overview; results of one guide have none.
+
+  | Overview | Median | 95th percentile | Slowest |
+  |---|---|---|---|
+  | Load 3 to 4 | 89 to 97 ms | 110 to 130 ms | 207 ms |
+  | With 1,180 events that are not summed yet, load falling from 27 to 13 | 99 to 145 ms | 118 to 228 ms | 308 ms |
+  | 16 other busy processes, load 17 to 28 | 151 to 161 ms | 210 to 314 ms | 494 ms |
+  | Right after the first sum of all 10 million events, during vacuum | 140 to 195 ms | 203 to 1,228 ms | 3,661 ms |
+
+  Results of one guide: a median of 266 to 361 ms, and up to 862 ms with the busy processes.
 - **Load test.** `node apps/api/load-test.mjs` sends 500 events a second and counts what arrived. Its first lines say how to run it.
 
 Guides (`apps/api/src/guides`):
@@ -196,8 +213,11 @@ Publishing (`apps/api/src/releases`, for users of the API: `docs/publishing.md`)
   Outside a workspace: `/welcome` (first run) and `/workspaces`. Another workspace starts all its pages anew (`WorkspaceReuse`).
 - **`CurrentWorkspace`** is there for every page of a workspace: `apiPath('/guides')` for the API, `url('guides')` for links,
   and `waiting.reload()` after a change that has to be published.
+- **Guides** (`app/guides`). A tab of a guide page injects `GuideEditor`: it reads `draft()` and gives every change to `change()`, which saves it,
+  keeps a copy in the browser until the server has it, and asks before it would overwrite a teammate. The routes of the tabs are in `guide-page/guide-page.routes.ts`.
 - **Calls to the API** go through `Api`. It adds the sign-in, turns every problem into an `ApiFailure`, and sends people whose sign-in ended to the sign-in page and back.
   Load with `resource()` and pass the `abortSignal`. Until there is a value, `<app-load-state [of]="…">` shows that it loads, or what went wrong with "Try again".
+- **Users.** What somebody searches for there is often a name or an email, so the filters of the list are in `PeopleView` and never in the address.
 - **Browser tests** (`apps/dashboard/tests`) check the pages at 390 and 1280 px, by keyboard, and with axe for contrast. `pnpm test:browser` runs them,
   on port 4200 or `DASHBOARD_PORT`. They need Chromium once: `pnpm --filter @fnara/dashboard exec playwright install chromium`.
 

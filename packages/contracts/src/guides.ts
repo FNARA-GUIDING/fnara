@@ -28,6 +28,16 @@ export interface GuideSummary {
   savedAt: string;
   /** Name of the person who saved the draft last. Null when their account is gone. */
   savedBy: string | null;
+  /** When the live version starts to show, when it has such a date. */
+  startsAt: string | null;
+}
+
+/** One row of the list of guides. Numbers are people, since the guide was made. */
+export interface GuideListItem extends GuideSummary {
+  seen: number;
+  completed: number;
+  /** The guide is live and points at an element that a small change of the website can lose. */
+  hardToFind: boolean;
 }
 
 export type Guide = {
@@ -46,6 +56,12 @@ export interface GuideVersion {
   isLive: boolean;
   publishedAt: string;
   publishedBy: string | null;
+}
+
+/** One line of the history of a guide. */
+export interface GuideHistoryEntry extends GuideVersion {
+  /** What it changed compared with the version before, as sentences to show. */
+  changes: string[];
 }
 
 /** What publishing would change, as sentences to show. Empty when nothing would. */
