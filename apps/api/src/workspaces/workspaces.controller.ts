@@ -6,6 +6,7 @@ import { Database } from '../database.js';
 import { ApiError } from '../http/api-error.js';
 import { ProjectKeys } from '../keys/project-keys.js';
 import { KnownKeys } from '../sdk/known-keys.js';
+import { changeMembersAsOwner } from './member-changes.js';
 
 /** Enough for millions of events. */
 const DELETE_SECONDS = 600;
@@ -59,8 +60,8 @@ export class WorkspacesController {
   @OwnerOnly()
   @Delete(':projectId')
   @HttpCode(204)
-  async remove(@CurrentProjectId() id: string): Promise<void> {
-    await this.db.transaction((tx) => tx.query('delete from projects where id = $1', [id]), { seconds: DELETE_SECONDS });
+  async remove(@CurrentProjectId() id: string, @CurrentAccount() caller: Account): Promise<void> {
+    await changeMembersAsOwner(this.db, id, caller.id, (tx) => tx.query('delete from projects where id = $1', [id]), { seconds: DELETE_SECONDS });
     this.knownKeys.forget();
   }
 }

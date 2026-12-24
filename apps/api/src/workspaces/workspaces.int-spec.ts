@@ -70,6 +70,23 @@ const invite = async (path: string, role: MemberRole = 'editor', email = invited
 const token = () => /#token=([\w-]+)/.exec(send.mock.lastCall![0].text)![1]!;
 const accept = (who: Person | undefined, given = token()) => request<Workspace & ApiErrorBody>(who, 'POST', '/v1/invitations/accept', { token: given });
 
+/** Holds the project and its members until all requests wait, so that they really run at once, after `change`. */
+async function atOnce(path: string, requests: (() => Promise<{ status: number }>)[], change?: () => Promise<unknown>) {
+  await admin.query('begin');
+  try {
+    await admin.query('select from projects where id = $1 for no key update', [idOf(path)]);
+    await admin.query('select from memberships where project_id = $1 for update', [idOf(path)]);
+    const answers = Promise.all(requests.map((start) => start()));
+    await vi.waitFor(async () => expect((await admin.query('select from pg_locks where not granted')).rowCount).toBeGreaterThanOrEqual(requests.length), { timeout: 4000 });
+    await change?.();
+    await admin.query('commit');
+    return (await answers).map((answer) => answer.status);
+  } catch (error) {
+    await admin.query('rollback');
+    throw error;
+  }
+}
+
 describe('who may do what', () => {
   // The workspace has an owner, an editor, a second editor (`other`) and an open invitation.
   const people = { owner: () => owner, editor: () => editor, stranger: () => guest, 'nobody signed in': () => undefined };
@@ -167,6 +184,16 @@ describe('a workspace', () => {
     expect((await request(owner, 'GET', path)).status).toBe(404);
     expect((await admin.query('select from projects where id = $1', [renamed.id])).rowCount).toBe(0);
   });
+
+  it.each([
+    ['demoted', `update memberships set role = 'editor' where project_id = $1 and account_id = $2`],
+    ['removed', 'delete from memberships where project_id = $1 and account_id = $2'],
+  ])('is not deleted by an owner who is %s while the request waits', async (_, change) => {
+    const path = await workspace([[owner, 'owner'], [other, 'owner']]);
+    const statuses = await atOnce(path, [() => request(owner, 'DELETE', path)], () => admin.query(change, [idOf(path), owner.id]));
+    expect(statuses).toEqual([403]);
+    expect((await request(other, 'GET', path)).status).toBe(200);
+  });
 });
 
 describe('members', () => {
@@ -197,21 +224,6 @@ describe('members', () => {
     }
     expect(await roles(path)).toEqual({ [owner.id]: 'owner', [editor.id]: 'editor' });
   });
-
-  /** Holds the members' rows until both requests wait, so that they really run at once. */
-  async function atOnce(path: string, requests: (() => Promise<{ status: number }>)[]) {
-    await admin.query('begin');
-    try {
-      await admin.query('select from memberships where project_id = $1 for update', [idOf(path)]);
-      const answers = Promise.all(requests.map((start) => start()));
-      await vi.waitFor(async () => expect((await admin.query('select from pg_locks where not granted')).rowCount).toBeGreaterThanOrEqual(requests.length), { timeout: 4000 });
-      await admin.query('commit');
-      return (await answers).map((answer) => answer.status);
-    } catch (error) {
-      await admin.query('rollback');
-      throw error;
-    }
-  }
 
   it.each<[string, number, (path: string, me: Person, them: Person) => Promise<{ status: number }>]>([
     ['leave', 409, (path, me) => request(me, 'POST', `${path}/leave`)],
@@ -256,6 +268,16 @@ describe('an invitation', () => {
     // But a new one is.
     await invite(path, 'owner');
     expect((await accept(guest)).body.role).toBe('owner');
+  });
+
+  it.each([
+    ['on one line', 'Security team\n\nYour account is locked.\r\n\u2028Open\u202e https://evil.example\n\n', 'Security team Your account is locked. Open https://evil.example'],
+    ['short', '\u{1f44b}'.repeat(150), '\u{1f44b}'.repeat(100)],
+  ])('keeps the name of the inviter %s in the email', async (_, name, shown) => {
+    const path = await workspace([[other, 'owner']]);
+    await admin.query('update accounts set name = $2 where id = $1', [other.id, name]);
+    expect((await request(other, 'POST', `${path}/invitations`, { email: invited, role: 'editor' })).status).toBe(201);
+    expect(send.mock.lastCall![0].text.split('\n')[0]).toBe(`${shown} (${other.email}) invited you to the workspace "Acme ${run}" on Fnara.`);
   });
 
   it('refuses another email address, and stays usable', async () => {

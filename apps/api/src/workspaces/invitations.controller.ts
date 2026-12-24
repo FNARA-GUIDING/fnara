@@ -121,7 +121,7 @@ export class InvitationsController {
         to: email,
         subject: `Join ${project.name} on Fnara`,
         text:
-          `${caller.name || caller.email || 'Someone'} invited you to the workspace "${project.name}" on Fnara.\n\n` +
+          `${nameInEmail(caller)} invited you to the workspace "${project.name}" on Fnara.\n\n` +
           `Accept the invitation: ${link}\n\n` +
           `The link works once, for ${DAYS_VALID} days, and only for ${email}. If you did not expect it, ignore this email.`,
       });
@@ -129,6 +129,13 @@ export class InvitationsController {
       throw new ApiError('unavailable', 'The invitation is saved, but the email could not be sent. Send it again in a moment.', { cause });
     }
   }
+}
+
+/** People choose their own name, so it stays short and on one line: it must not pass for text of ours. */
+function nameInEmail({ name, email }: Account): string {
+  const line = [...name.replace(/[\s\p{Cc}\p{Bidi_Control}]+/gu, ' ').trim()].slice(0, 100).join('');
+  if (line && email) return `${line} (${email})`;
+  return line || email || 'Someone';
 }
 
 /** Outside a project: whoever accepts is not a member yet. */

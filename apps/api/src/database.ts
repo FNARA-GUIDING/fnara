@@ -8,7 +8,7 @@ export interface Queryable {
   query<Row extends QueryResultRow>(text: string, values?: unknown[]): Promise<Row[]>;
 }
 
-interface TransactionOptions {
+export interface TransactionOptions {
   /** How long one statement may take, instead of 15 seconds. */
   seconds?: number;
 }
