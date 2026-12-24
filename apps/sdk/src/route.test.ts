@@ -41,8 +41,7 @@ describe('watchRoute', () => {
     history.pushState(null, '', '/a');
     history.pushState(null, '', '/b');
     history.back();
-    await settle();
-    expect(onBack).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(onBack).toHaveBeenCalledOnce());
   });
 
   it('does not count the same address', async () => {

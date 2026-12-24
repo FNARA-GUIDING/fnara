@@ -38,6 +38,7 @@ fnara/
 │  └─ studio/               fnara-studio.js stub
 ├─ packages/
 │  ├─ contracts/            types; /schemas holds Zod
+│  ├─ targeting/            who sees which guide, and when
 │  ├─ ui-primitives/        Shadow DOM and token helpers
 │  └─ tsconfig/             base, strict app, strict SDK
 ├─ docker/
@@ -65,7 +66,10 @@ Each app also gets its own `.env.example` or env notes.
   the schemas and types in step.
 - `@fnara/contracts/fixtures/release.json` (and `pointer.json`): a full example release for work without the API.
   In `sdk` and `studio`, only test files may import it.
-- `sdk` and `studio` may import only `@fnara/contracts` and `@fnara/ui-primitives`.
+- `@fnara/targeting`: pure functions that decide who sees which guide, and why not. The SDK runs them in the browser, the API
+  for the person check. `@fnara/targeting/cases` holds inputs with their answers: the tests of the package, the SDK and the API run them all.
+- `sdk` and `studio` may import only `@fnara/contracts` and `@fnara/ui-primitives`. `sdk` may also import `@fnara/targeting`,
+  which itself imports only `@fnara/contracts`.
   They may not import `@fnara/contracts/schemas`, any app, or any third-party runtime package.
 - `ui-primitives` is used only by `sdk` and `studio`.
 - Enforced by ESLint and by `scripts/check-boundaries.mjs` in CI.
@@ -116,7 +120,12 @@ Each app also gets its own `.env.example` or env notes.
 - **Logs** carry the request id, and the route's pattern instead of the address. No tokens, bodies, queries or values from database errors.
 - **Database.** `Database.query` and `Database.transaction`, with `$1` parameters. Statements stop after 15 seconds.
   A connection that breaks or stops answering is closed, and the request gets 503.
-- **CORS.** `/v1` for `API_CORS_ORIGINS`. `/sdk` asks `WEBSITE_CHECK`, which refuses everyone until `allowed_origins` is used.
+- **CORS.** `/v1` for `API_CORS_ORIGINS`, `/sdk` for the allowed websites of the project. A `/sdk` preflight always gets a yes: it has no
+  key to look at, and refusing it would hide the website from the turned-away list.
+- **`/sdk/*`.** `SdkGuard` checks every route there: `projectKey` in the body, then the `Origin`, then the limits (`person` in the body, address, key).
+  A route adds `@Public()` and gets its project from `@SdkProjectId()`. Keys and websites are kept in memory for 30 seconds, so a removal
+  reaches every instance within a minute. Limits are counted in memory too: each instance of the API has its own.
+- **Keys.** A new project needs `ProjectKeys.create(tx, projectId, 'public')`. `signingSecrets(projectId)` gives every secret to check a signature with.
 - **Pictures** (`apps/api/src/assets`). The browser uploads to the private `uploads` bucket with a signed address. `POST .../assets/:assetId/check`
   reads the real type, refuses what is not a picture or an SVG that can run scripts, and writes a new file without hidden data, plus smaller copies, to `assets`.
   Only then does anyone get an address. It holds the asset's id: triggers find the id in drafts and versions.

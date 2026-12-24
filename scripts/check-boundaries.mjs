@@ -1,10 +1,13 @@
-// Fails when sdk/studio import anything beyond @fnara/contracts and @fnara/ui-primitives,
+// Fails when sdk, studio or targeting (which ships inside the SDK) import anything beyond their allowed packages,
 // or when another package imports ui-primitives.
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join, extname } from 'node:path';
 
-const ALLOWED = new Set(['@fnara/contracts', '@fnara/ui-primitives']);
-const roots = ['apps/sdk/src', 'apps/studio/src'];
+const ALLOWED = {
+  'apps/sdk/src': ['@fnara/contracts', '@fnara/ui-primitives', '@fnara/targeting'],
+  'apps/studio/src': ['@fnara/contracts', '@fnara/ui-primitives'],
+  'packages/targeting/src': ['@fnara/contracts'],
+};
 const importRe = /(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|import\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|require\(\s*['"]([^'"]+)['"]\s*\)/g;
 
 function walk(dir) {
@@ -18,12 +21,12 @@ function walk(dir) {
 const specs = (file) => [...readFileSync(file, 'utf8').matchAll(importRe)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4]);
 const errors = [];
 
-for (const file of roots.flatMap(walk)) {
+for (const [file, allowed] of Object.entries(ALLOWED).flatMap(([root, allowed]) => walk(root).map((file) => [file, allowed]))) {
   for (const s of specs(file)) {
     if (s.startsWith('.')) continue;
     if (s.startsWith('node:')) { errors.push(`${file}: Node built-in "${s}" not allowed`); continue; }
     if (s.startsWith('@fnara/contracts/schemas')) { errors.push(`${file}: "${s}" pulls Zod into the bundle`); continue; }
-    if (!ALLOWED.has(s)) errors.push(`${file}: import "${s}" is outside the allowed set`);
+    if (!allowed.includes(s)) errors.push(`${file}: import "${s}" is outside the allowed set`);
   }
 }
 

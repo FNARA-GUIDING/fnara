@@ -8,9 +8,11 @@ The Release workflow folds Unreleased into a dated version entry.
 ### Added
 - Contracts: shapes and checks for the six guide types, release files and events, with an example release.
 - SDK: loads the published release and keeps the last good one, knows the person, follows page changes in single-page apps, and never lets its own errors reach the site.
+- SDK: decides which guides start by themselves, from the page and person rules, triggers, repeat, delay, dates, priority and limits in the release, and remembers in the browser what the person already saw.
 - Database: tables for members, guides, articles, updates, people, results and releases, closed to browsers. `pnpm test:db` checks them.
 - API: sign-in with the Supabase access token, access per project and role, one error shape, a request id, and `GET /v1/me`. It needs the new `API_DATABASE_URL` (docs/env.md).
 - API: upload pictures up to 20 MB straight to storage. The file itself is checked before it gets an address, smaller copies are made, and pictures that nothing uses are removed after a week. It needs `SUPABASE_SERVICE_ROLE_KEY` (docs/env.md).
+- API: allowed websites per workspace, with a list of websites that were turned away, public keys and signing secrets that can be replaced while the old one still works, and rate limits for `/sdk`. New settings: `API_SECRETS_KEY` and `API_PROXY_HOPS` (docs/env.md).
 
 ### Changed
 - Database: `flows` and `flow_versions` are now content items with versions, and `events` replaces `telemetry_events`. The service-role key no longer opens the tables.
