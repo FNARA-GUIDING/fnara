@@ -1,14 +1,14 @@
 /**
  * The live preview of the dashboard: one step of a tour, drawn like on a site. A box stands in for the element.
  * It is in a file of its own (`fnara-preview.js`), which no visitor loads. It takes no focus, sends nothing and keeps
- * nothing. Buttons and links do nothing. What is edited may be unfinished.
+ * nothing. Buttons and links do nothing, and the keyboard passes them by. What is edited may be unfinished.
  */
 import type { Block, PreviewInput, TourStep } from '@fnara/contracts';
 import { addStyles, ensureShadowRoot, OVERLAY_ROOT_ID, type Rect } from '@fnara/ui-primitives';
 import { renderBlocks, VIDEO_ID } from './blocks.js';
 import { el } from './dom.js';
 import { moveTo, rectOf, viewRect } from './geometry.js';
-import { createLayer, mountLayer } from './layer.js';
+import { createLayer, mountLayer, removeLayer } from './layer.js';
 import { createReader, type Reader } from './language.js';
 import { drawCard, drawSpot, placeCard } from './tour-card.js';
 
@@ -25,13 +25,27 @@ const STAND_IN = { width: 140, height: 40, least: 24 };
 const INSET = 24;
 /** More than a card keeps free next to an element. */
 const BESIDE = 32;
+/** What `center` of the primitives keeps free above and below a card. */
+const CARD_MARGIN = 12;
+/** Around the box, for the bright part around it. */
+const CLEAR = 8;
 
 const nothing = () => {};
+
+/** The same rule as for a picture that is published (`httpUrlSchema` of the contracts): http(s), and no user name. */
+function isPicture(url: string): boolean {
+  if (url.length > 2000 || !/^https?:\/\/[^\s\\/?#@]+(?:[/?#][^\s\\]*)?$/i.test(url)) return false;
+  try {
+    return !!new URL(url);
+  } catch {
+    return false;
+  }
+}
 
 /** An address that is halfway typed, or not there yet. Loading it would ask some server for nothing. */
 function isUnfinished(block: Block): boolean {
   if (block.type === 'video') return !VIDEO_ID.test(block.url);
-  return block.type === 'image' && !/^(https?:\/\/[^/\s]+\/|\/(?!\/))[^\s]/i.test(block.url);
+  return block.type === 'image' && !isPicture(block.url);
 }
 
 function drawParts(step: TourStep, path: string, reader: Reader): HTMLElement[] {
@@ -84,9 +98,30 @@ function update(parent: Element, next: Element[]): void {
   }
 }
 
+/**
+ * For an element with its card in the center. On a site the card may cover it; here the box stays in sight, above the
+ * card, or beside it when there is more room there.
+ */
+function clearOfCard(view: Rect, card: HTMLElement, body: HTMLElement): Rect {
+  // As high as `center` will make it.
+  const above = (view.height - Math.min(body.scrollHeight, view.height - 2 * CARD_MARGIN)) / 2;
+  const beside = (view.width - card.offsetWidth) / 2;
+  const isAbove = above >= STAND_IN.least + 2 * CLEAR || above >= beside;
+  const fit = (room: number, size: number) => Math.max(CLEAR, Math.min(size, room - 2 * CLEAR));
+  const width = isAbove ? STAND_IN.width : fit(beside, STAND_IN.width);
+  const height = isAbove ? fit(above, STAND_IN.height) : STAND_IN.height;
+  return {
+    left: view.left + ((isAbove ? view.width : beside) - width) / 2,
+    top: view.top + ((isAbove ? above : view.height) - height) / 2,
+    width,
+    height,
+  };
+}
+
 /** Where the element would be, with room for the card on the side the step asks for. */
-function standInRect(placement: TourStep['placement'], card: HTMLElement): Rect {
+function standInRect(placement: TourStep['placement'], card: HTMLElement, body: HTMLElement): Rect {
   const view = viewRect();
+  if (placement === 'center') return clearOfCard(view, card, body);
   const isBeside = placement === 'left' || placement === 'right';
   const room = view.width - card.offsetWidth - BESIDE - INSET;
   const width = Math.max(STAND_IN.least, Math.min(STAND_IN.width, isBeside ? room : view.width - 2 * INSET));
@@ -95,7 +130,6 @@ function standInRect(placement: TourStep['placement'], card: HTMLElement): Rect 
   const at = {
     // Below comes first for `auto`, so there is more room below.
     auto: { left: middle.left, top: view.height / 5 },
-    center: middle,
     top: { left: middle.left, top: view.height - height - INSET },
     bottom: { left: middle.left, top: INSET },
     left: { left: view.width - width - INSET, top: middle.top },
@@ -121,21 +155,21 @@ interface Shown {
 }
 
 let shown: Shown | undefined;
+/** What came before the page had a body to draw in. */
+let early: PreviewInput | undefined;
 
 function hide(): void {
   if (!shown) return;
   shown.sizes?.disconnect();
-  const root = shown.layer.getRootNode() as ShadowRoot;
-  shown.layer.remove();
-  root.host?.remove();
+  removeLayer(shown.layer);
   shown = undefined;
 }
 
 function place(): void {
-  const { standIn, placement, card } = shown!;
+  const { standIn, placement, card, body } = shown!;
   let rect: Rect | undefined;
   if (standIn) {
-    const wanted = standInRect(placement, card);
+    const wanted = standInRect(placement, card, body);
     moveTo(standIn, wanted);
     standIn.style.width = `${wanted.width}px`;
     standIn.style.height = `${wanted.height}px`;
@@ -156,8 +190,16 @@ function behind(current: HTMLElement | undefined, wanted: boolean, make: () => H
 /**
  * Shows this step, or changes what is shown to match it. Call it after every change.
  * Only what changed is drawn again. A step that the flow does not have clears the preview.
+ * Called before the page has a body, it draws the last input once the page is ready.
  */
-export function show({ flow, stepId, theme, languages, language }: PreviewInput): void {
+export function show(input: PreviewInput): void {
+  if (!document.body) {
+    if (!early) document.addEventListener('DOMContentLoaded', () => early && show(early), { once: true });
+    early = input;
+    return;
+  }
+  early = undefined;
+  const { flow, stepId, theme, languages, language } = input;
   const steps = flow.type === 'tour' ? flow.content.steps : [];
   const index = steps.findIndex((step) => step.id === stepId);
   const step = steps[index];
@@ -181,6 +223,8 @@ export function show({ flow, stepId, theme, languages, language }: PreviewInput)
     back: flow.content.showBack && index > 0 ? nothing : undefined,
     close: nothing,
   });
+  // They do nothing, so the keyboard does not stop at them. A long card still gets the focus, to scroll.
+  for (const button of drawn.card.querySelectorAll('button')) button.tabIndex = -1;
 
   if (!shown) {
     const root = ensureShadowRoot(OVERLAY_ROOT_ID);

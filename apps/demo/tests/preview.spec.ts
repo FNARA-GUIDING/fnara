@@ -66,18 +66,30 @@ async function playOnSite(page: Page, value: PreviewInput, box: Box | undefined,
   for (let i = 1; i < value.flow.content.steps.length; i++) await card(page).getByRole('button', { name: 'Next' }).click();
 }
 
-/** The card and the bright part as they are written, with their places. Without what only the preview adds to a video. */
-const markup = async (page: Page) => {
-  const written = [await card(page).evaluate((element) => element.outerHTML.replaceAll(' inert=""', ''))];
+/**
+ * The card and the bright part as they are written, with their places. `preview`: without what only the preview adds,
+ * which is that its buttons are not in the Tab order and its video is inert.
+ */
+const markup = async (page: Page, preview = false) => {
+  const written = [
+    await card(page).evaluate((element, preview) => {
+      const copy = element.cloneNode(true) as HTMLElement;
+      if (preview) {
+        for (const button of copy.querySelectorAll('button[tabindex="-1"]')) button.removeAttribute('tabindex');
+        copy.querySelector('iframe')?.removeAttribute('inert');
+      }
+      return copy.outerHTML;
+    }, preview),
+  ];
   for (const spot of await part(page, 'spot').all()) written.push(await spot.evaluate((element) => element.outerHTML));
   return written;
 };
 
 /** The card reaches its place after pictures and fonts, and the player moves it every frame. */
-async function settled(page: Page) {
+async function settled(page: Page, preview = false) {
   let before: string[] = [];
   await expect(async () => {
-    const now = await markup(page);
+    const now = await markup(page, preview);
     const isSame = JSON.stringify(now) === JSON.stringify(before);
     before = now;
     expect(isSame).toBe(true);
@@ -121,7 +133,7 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
         const value = input([first, last], { language });
         const errors = await openPreview(page, baseURL!);
         await show(page, value);
-        const preview = await settled(page);
+        const preview = await settled(page, true);
         const hasElement = !!last.element;
         const box = hasElement ? await boxOf(page, 'stand-in') : undefined;
         if (!hasElement) await expect(part(page, 'dim')).toHaveCount(last.dim ? 1 : 0);
@@ -158,6 +170,41 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
   });
 }
 
+for (const [width, height] of [[1280, 800], [390, 844], [600, 500]] as const) {
+  test(`an element with its card in the center stays in sight at ${width} by ${height}`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width, height });
+    await openPreview(page, baseURL!);
+    for (const [size, id] of [['small', 'create'], ['medium', 'finish'], ['large', 'hello']] as const) {
+      await show(page, input([step(id, { element, placement: 'center', size, blocks: blocksOf(id) })]));
+      await settled(page);
+      const [over, bright, box] = [await boxOf(page, 'card'), await boxOf(page, 'spot'), await boxOf(page, 'stand-in')];
+      const apart =
+        bright.left + bright.width <= over.left || over.left + over.width <= bright.left || bright.top + bright.height <= over.top || over.top + over.height <= bright.top;
+      expect(apart, size).toBe(true);
+      expect(box.top, size).toBeGreaterThanOrEqual(0);
+      expect(box.left, size).toBeGreaterThanOrEqual(0);
+      expect(box.height, size).toBeGreaterThanOrEqual(12);
+    }
+  });
+}
+
+test('the keyboard passes the buttons of the preview by, and can still scroll a long card', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 600, height: 300 });
+  await openPreview(page, baseURL!);
+  const long: Block[] = [{ type: 'text', id: 'body', text: 'Line\n'.repeat(40) }, ...blocksOf('finish').filter((block) => block.type === 'button')];
+  await show(page, input([first, step('finish', { blocks: long })]));
+  const focused = () => page.evaluate(() => document.querySelector('#fnara-overlay-root')!.shadowRoot!.activeElement?.className);
+  const seen = [];
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Tab');
+    seen.push(await focused());
+  }
+  expect(seen.filter((name) => name && name !== 'body')).toEqual([]);
+  while ((await focused()) !== 'body') await page.keyboard.press('Tab');
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => part(page, 'body').evaluate((body) => body.scrollTop)).toBeGreaterThan(0);
+});
+
 test('the preview follows a change of its size, and a picture that loads late', async ({ page, baseURL }) => {
   let load = () => {};
   const loading = new Promise<void>((resolve) => (load = resolve));
@@ -190,7 +237,7 @@ test('an unfinished draft shows something, loads nothing and keeps nothing', asy
     { type: 'heading', id: 'title', text: '' },
     { type: 'text', id: 'body', text: '' },
     { type: 'image', id: 'none', url: '', alt: '' },
-    { type: 'image', id: 'half', url: 'https://exa', alt: 'A list of projects' },
+    { type: 'image', id: 'half', url: '/logout', alt: 'A list of projects' },
     { type: 'video', id: 'video', url: 'https://www.youtube.com/watch?v=M7l' },
     { type: 'button', id: 'go', label: '', style: 'primary', action: { type: 'open_page', url: 'htt', newTab: false } },
   ];
@@ -218,7 +265,7 @@ test('buttons and the video of the preview do nothing', async ({ page, context, 
   expect(context.pages()).toHaveLength(1);
   expect(page.url()).toContain('/nothing');
   await expect(card(page)).toBeVisible();
-  expect((await markup(page))[0]!.length).toBe(before[0]!.length);
+  expect(await markup(page)).toEqual(before);
 });
 
 test('a change draws only what changed, and does not load the video again', async ({ page, baseURL }) => {

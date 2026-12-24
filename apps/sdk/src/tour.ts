@@ -225,6 +225,8 @@ export const playTour: Player<TourFlow> = (flow, context) => {
         if (onMissing !== 'center') return pass(false, acted);
       }
     }
+    // Nothing to show: no card, and nothing is reported.
+    if (!steps[index]!.blocks.length) return fail();
     open(found, focusAtStart, acted || !!reveal);
     if (!shown) context.emit({ type: 'guide_shown' });
     shown = true;

@@ -56,18 +56,25 @@ describe('the preview', () => {
     vi.unstubAllGlobals();
   });
 
-  it('does nothing when a button is pressed', () => {
+  it('does not open the page of a button', () => {
     const open = vi.fn();
     vi.stubGlobal('open', open);
-    const actions = [{ type: 'next' }, { type: 'done' }, { type: 'close' }, { type: 'open_page', url: '/settings', newTab: false }] as const;
-    const blocks: Block[] = actions.map((action) => ({ type: 'button', id: action.type, label: action.type, style: 'primary', action }));
-    show(input([step({ blocks })]));
-    const before = root()!.innerHTML;
-    for (const button of root()!.querySelectorAll('button')) button.click();
-    expect(root()!.innerHTML).toBe(before);
-    expect(location.pathname).toBe('/home');
+    // In a new tab: the one action of a button that jsdom would show.
+    show(input([step({ blocks: [{ type: 'button', id: 'go', label: 'Go', style: 'primary', action: { type: 'open_page', url: '/settings', newTab: true } }] })]));
+    find('.button').click();
     expect(open).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+
+  it('has no button in the Tab order, also after a change', () => {
+    const button = (label: string): Block => ({ type: 'button', id: 'go', label, style: 'primary', action: { type: 'next' } });
+    const steps = (label: string) => [step({ id: 'zero' }), step({ blocks: [button(label)] })];
+    for (const label of ['Go', 'Changed']) {
+      show(input(steps(label)));
+      const buttons = [...root()!.querySelectorAll('button')];
+      expect(buttons.map((each) => each.textContent)).toEqual(['', 'Back', label]);
+      expect(buttons.map((each) => each.getAttribute('tabindex'))).toEqual(['-1', '-1', '-1']);
+    }
   });
 
   it.each([
@@ -80,7 +87,7 @@ describe('the preview', () => {
     expect(find('.card .close')).not.toBeNull();
   });
 
-  it.each(['', 'h', 'https://', 'https://cdn.exa', 'www.youtube.com'])('loads nothing for the address %j', (url) => {
+  it.each(['', 'h', 'https://', 'www.youtube.com', '/logout', '/a.png', 'a.png', '//cdn.example.com/a.png', 'https://someone@cdn.example.com/a.png', 'https://cdn.example.com/a b.png'])('loads nothing for the address %j', (url) => {
     show(input([step({ blocks: [video(url), { type: 'image', id: 'i', url, alt: 'A list' }] })]));
     expect(body()).toEqual(['div.placeholder', 'div.placeholder']);
     expect([...find('.body').children].map((part) => part.textContent)).toEqual(['Video', 'A list']);
@@ -92,7 +99,7 @@ describe('the preview', () => {
   });
 
   it('shows a finished picture and video, which cannot be clicked', () => {
-    show(input([step({ blocks: [video(), { type: 'image', id: 'i', url: 'https://cdn.example.com/a.png', alt: '' }, { type: 'image', id: 'j', url: '/a.png', alt: '' }] })]));
+    show(input([step({ blocks: [video(), { type: 'image', id: 'i', url: 'https://cdn.example.com/a.png', alt: '' }, { type: 'image', id: 'j', url: 'http://127.0.0.1:54321/a.png', alt: '' }] })]));
     expect(body()).toEqual(['iframe.video', 'img.', 'img.']);
     expect(find('iframe').hasAttribute('inert')).toBe(true);
   });
@@ -167,6 +174,33 @@ describe('the preview', () => {
 
     show(input(steps, { stepId: 'zero' }));
     expect(root()!.querySelector('.back')).toBeNull();
+  });
+
+  it('takes away only what it drew', () => {
+    show(input([step()]));
+    const other = root()!.appendChild(Object.assign(document.createElement('div'), { className: 'layer' }));
+    show(input([step()], { stepId: 'gone' }));
+    expect([...root()!.querySelectorAll('.layer')]).toEqual([other]);
+    document.getElementById(OVERLAY_ROOT_ID)!.remove();
+  });
+
+  it('waits for the page to have a body, then draws what it got last', () => {
+    const missing = vi.spyOn(document, 'body', 'get').mockReturnValue(null as unknown as HTMLElement);
+    show(input([step()]));
+    show(input([step({ blocks: [heading('Last')] })]));
+    missing.mockRestore();
+    expect(root()).toBeUndefined();
+    document.dispatchEvent(new Event('DOMContentLoaded'));
+    expect(find('h2').textContent).toBe('Last');
+  });
+
+  it('does not draw what it got before the body over what it got later', () => {
+    const missing = vi.spyOn(document, 'body', 'get').mockReturnValue(null as unknown as HTMLElement);
+    show(input([step()]));
+    missing.mockRestore();
+    show(input([step({ blocks: [heading('Later')] })]));
+    document.dispatchEvent(new Event('DOMContentLoaded'));
+    expect(find('h2').textContent).toBe('Later');
   });
 
   it('shows nothing for a step that the flow does not have, and comes back', () => {
