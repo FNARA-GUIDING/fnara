@@ -5,9 +5,11 @@
   "type": "module",
   "exports": {
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
-    "./schemas": { "types": "./dist/schemas/index.d.ts", "default": "./dist/schemas/index.js" }
+    "./schemas": { "types": "./dist/schemas/index.d.ts", "default": "./dist/schemas/index.js" },
+    "./fixtures/release.json": { "types": "./fixtures/release.d.ts", "default": "./fixtures/release.json" },
+    "./fixtures/pointer.json": { "types": "./fixtures/pointer.d.ts", "default": "./fixtures/pointer.json" }
   },
-  "files": ["dist"],
+  "files": ["dist", "fixtures"],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",

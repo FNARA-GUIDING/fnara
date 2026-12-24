@@ -5,6 +5,9 @@ The Release workflow folds Unreleased into a dated version entry.
 
 ## [Unreleased]
 
+### Added
+- Contracts: shapes and checks for the six guide types, release files and events, with an example release.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
