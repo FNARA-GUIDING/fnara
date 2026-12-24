@@ -24,17 +24,19 @@ export async function saveEventNames(tx: Queryable, stored: StoredEvent[]): Prom
   );
 }
 
+/** Leaves a project alone that is being deleted, like `savePeople`. */
 export async function saveTraitNames(tx: Queryable, projectId: string, traits: Traits): Promise<void> {
   const names = Object.entries(traits).flatMap(([name, value]) => (value === null ? [] : [{ name, type: typeOf(value) }]));
   if (!names.length) return;
   // The type is the one seen last.
   await tx.query(
     `insert into attribute_definitions (project_id, name, type)
-     select $1, r.name, r.type from json_to_recordset($2) as r (name text, type attribute_type)
-     left join attribute_definitions d on d.project_id = $1 and d.name = r.name
+     select p.id, r.name, r.type from json_to_recordset($2) as r (name text, type attribute_type)
+     join projects p on p.id = $1
+     left join attribute_definitions d on d.project_id = p.id and d.name = r.name
      where d.last_seen_at < now() - interval '1 hour' or d.type <> r.type
-       or (d.name is null and (select count(*) from attribute_definitions c where c.project_id = $1) < ${MAX_NAMES})
-     order by 2
+       or (d.name is null and (select count(*) from attribute_definitions c where c.project_id = p.id) < ${MAX_NAMES})
+     order by 2 for key share of p skip locked
      on conflict (project_id, name) do update set type = excluded.type, last_seen_at = now()`,
     [projectId, JSON.stringify(names)],
   );

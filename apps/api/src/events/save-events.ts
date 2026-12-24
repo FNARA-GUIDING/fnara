@@ -24,21 +24,21 @@ export interface StoredEvent {
  * Rows are always locked in the same order (anonymous people, known people, flows, the rest), so that two groups
  * do not wait for each other.
  */
-export async function saveEvents(tx: Queryable, received: ReceivedEvent[]): Promise<void> {
-  const people = await savePeople(tx, received);
+export async function saveEvents(tx: Queryable, all: ReceivedEvent[]): Promise<void> {
+  const people = await savePeople(tx, all);
+  // The others are of a project that was deleted, or is being deleted. Its guides are locked too, so leave them out before looking for those.
+  const received = all.filter(({ projectId, person }) => people.has(personKey(projectId, person)));
   // The database checks this again, with the time. A client that repeats an id with another time cannot count twice here.
   const events = new Map(received.map((r) => [keyOf(r.projectId, r.event.id), r]));
   const flows = await known(tx, 'flows', received, (event) => ('flowId' in event ? event.flowId : undefined));
   const articles = await known(tx, 'articles', received, (event) => ('articleId' in event ? event.articleId : undefined));
 
-  const rows = [...events.values()].flatMap(({ projectId, person, event }) => {
-    const endUserId = people.get(personKey(projectId, person));
-    // The project was deleted, or is being deleted.
-    if (!endUserId) return [];
+  const rows = [...events.values()].map(({ projectId, person, event }) => {
+    const endUserId = people.get(personKey(projectId, person))!;
     // One id that does not exist would make the database refuse the whole group.
     const flowId = 'flowId' in event ? existing(flows, projectId, event.flowId) : null;
     const articleId = 'articleId' in event ? existing(articles, projectId, event.articleId) : null;
-    return [{ projectId, endUserId, flowId, articleId, event }];
+    return { projectId, endUserId, flowId, articleId, event };
   });
 
   const inserted = await tx.query<{ project_id: string; client_event_id: string }>(

@@ -114,6 +114,23 @@ describe('a website', () => {
     expect([await send(value, SITE), await send(value, 'https://example.com')]).toEqual([201, 403]);
   });
 
+  it('is listed while another workspace is deleted', async () => {
+    // So that the deletion also holds a row of the list.
+    await admin.query('insert into turned_away_origins (project_id, origin) values ($1, $2)', [otherProject, SITE]);
+    const counts = app.get(TurnedAway);
+    await admin.query('begin');
+    try {
+      await admin.query('delete from projects where id = $1', [otherProject]);
+      const started = Date.now();
+      for (const id of [otherProject, project]) counts.add(id, SITE);
+      await counts.write();
+      expect(Date.now() - started).toBeLessThan(2_000);
+      expect((await websites()).turnedAway).toMatchObject([{ origin: SITE, count: 1 }]);
+    } finally {
+      await admin.query('rollback');
+    }
+  });
+
   it('can be ignored: still refused, no longer listed', async () => {
     const { value } = await replace('public', 0);
     await send(value);

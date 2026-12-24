@@ -1,10 +1,12 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { FlowProgress, IdentifyAnswer, SdkEvent } from '@fnara/contracts';
 import { Client } from 'pg';
+import { Database } from '../database.js';
 import { loadEnv } from '../env.js';
 import { onlyLocal } from '../testing/local-stack.js';
 import { startApp } from '../testing/test-app.js';
 import { EventWriter } from './event-writer.js';
+import { saveTraitNames } from './names.js';
 
 // From a request of the SDK to the rows it leaves. Everything made here is deleted at the end.
 const env = loadEnv();
@@ -115,11 +117,32 @@ describe('events', () => {
     try {
       await admin.query('delete from projects where id = $1', [otherProject]);
       app.get(EventWriter).add([otherProject, project].map((projectId) => ({ projectId, person: ann, event: event('custom', { name: 'Order placed' }) as SdkEvent })));
+      // Its guides are locked as well.
+      app.get(EventWriter).add([{ projectId: otherProject, person: ann, event: on(foreign, 'guide_shown') as SdkEvent }]);
       await flush();
       expect(await stored()).toHaveLength(1);
     } finally {
       await admin.query('rollback');
     }
+  });
+
+  it('and people of a project that is being deleted do not keep the others waiting', async () => {
+    const started = Date.now();
+    await admin.query('begin');
+    try {
+      await admin.query('delete from projects where id = $1', [otherProject]);
+      // More than the pool has connections.
+      const refused = Array.from({ length: 30 }, (_, i) => post('identify', { person: { type: 'known', id: `p${i}` }, anonymousId: `a${i}`, traits: { plan: 'pro' } }, otherProject));
+      await identify(ann, { traits: { plan: 'pro' } });
+      expect(new Set((await Promise.all(refused)).map((response) => response.status))).toEqual(new Set([404]));
+      // The deletion can also start between the two steps of `identify`.
+      await saveTraitNames(app.get(Database), otherProject, { plan: 'pro' });
+      expect(Date.now() - started).toBeLessThan(2_000);
+    } finally {
+      await admin.query('rollback');
+    }
+    expect(await rows('select name from attribute_definitions where project_id = $1')).toEqual([{ name: 'plan' }]);
+    expect(await rows('select name from attribute_definitions where project_id = $1', otherProject)).toEqual([]);
   });
 
   it('of a deleted project do not take the others down', async () => {
