@@ -66,6 +66,9 @@ export class Shell {
   ]);
   protected readonly accountMenu: MenuEntry[][] = [[{ label: 'Sign out', icon: 'signOut', run: () => void this.auth.signOut() }]];
 
+  /** Of the page that is shown, without filters and the like. */
+  private path = '';
+
   constructor() {
     effect(() => {
       if (this.current.workspace()) this.workspaces.remember(this.current.id);
@@ -75,14 +78,16 @@ export class Shell {
         filter((event) => event instanceof NavigationEnd),
         takeUntilDestroyed(),
       )
-      .subscribe(() => {
+      .subscribe(({ urlAfterRedirects }) => {
         this.drawerOpen.set(false);
         this.searching.set(false);
         let route = this.router.routerState.snapshot.root;
         while (route.firstChild && !route.data['flush']) route = route.firstChild;
         this.flush.set(!!route.data['flush']);
-        // A teammate may have changed something too.
-        this.current.waiting.reload();
+        // A teammate may have changed something too. Not for every letter of a search, which only changes what is after `?`.
+        const path = urlAfterRedirects.split('?')[0]!;
+        if (path !== this.path) this.current.waiting.reload();
+        this.path = path;
       });
     // An open drawer keeps the page behind it out of reach, which would stay so on a wide screen.
     fromEvent(matchMedia('(min-width: 861px)'), 'change')

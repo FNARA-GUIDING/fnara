@@ -233,6 +233,8 @@ test('leaving asks first when the browser cannot keep what is not saved', async 
   await page.keyboard.press('Escape');
   await expect(question).toBeHidden();
   await expect(page.getByLabel('Guide name')).toHaveValue('Only on screen');
+  await expect(page.getByRole('alert')).toContainText('This browser cannot keep your changes');
+  await expect(page.getByRole('alert')).not.toContainText('are kept in this browser');
   await back.press('Enter');
   await question.getByRole('button', { name: 'Leave page' }).press('Enter');
   await expect(heading(page, 'Guides')).toBeVisible();
@@ -334,6 +336,137 @@ test('the history says who published what, and restores into the draft', async (
 test('a guide that was deleted says so', async ({ page }) => {
   await start(page, 'guides/00000000-0000-0000-0000-0000000000ff');
   await expect(page.getByRole('heading', { name: 'This guide is gone' })).toBeVisible();
+});
+
+const choose = async (page: Page, name: string, entry: string) => {
+  await page.getByRole('button', { name: `Actions for ${name}` }).click();
+  await page.getByRole('menuitem', { name: entry, exact: true }).click();
+};
+
+test('deleting the folder the list shows leads back to all folders', async ({ page }) => {
+  await start(page);
+  const select = page.getByLabel('Folder', { exact: true });
+  await select.selectOption({ label: 'First week' });
+  await expect(names(page)).toHaveCount(2);
+  await page.getByRole('button', { name: 'Folders' }).click();
+  await page.getByRole('button', { name: 'Delete folder First week' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete folder' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page).toHaveURL(at(tidemark, 'guides'));
+  await expect(select).toHaveValue('');
+  await expect(names(page)).toHaveCount(6);
+});
+
+test('Enter in a folder name renames it once', async ({ page }) => {
+  const backend = await start(page);
+  await page.getByRole('button', { name: 'Folders' }).click();
+  const name = page.getByRole('textbox', { name: 'Folder name: First week' });
+  await name.fill('Second week');
+  await name.press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Folder name: Second week' })).toBeVisible();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(backend.calls.filter((call) => call.startsWith('PATCH'))).toHaveLength(1);
+});
+
+for (const way of ['Done', 'Close']) {
+  test(`a folder name that is followed by ${way} at once shows in the list`, async ({ page }) => {
+    await start(page);
+    await page.route('**/folders/*', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await route.fallback();
+    });
+    await page.getByRole('button', { name: 'Folders' }).click();
+    await page.getByRole('textbox', { name: 'Folder name: First week' }).fill('Second week');
+    await page.getByRole('button', { name: way, exact: true }).click();
+    await expect(page.getByLabel('Folder', { exact: true }).getByRole('option', { name: 'Second week' })).toBeAttached();
+  });
+
+  test(`a folder name that is refused after ${way} is not lost in silence`, async ({ page }) => {
+    await start(page);
+    await page.route('**/folders/*', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await route.fulfill({ status: 409, json: { code: 'conflict', message: 'That name is taken.', fields: [], requestId: 'r' } });
+    });
+    await page.getByRole('button', { name: 'Folders' }).click();
+    await page.getByRole('textbox', { name: 'Folder name: First week' }).fill('Second week');
+    await page.getByRole('button', { name: way, exact: true }).click();
+    if (way === 'Done') {
+      await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('That name is taken.');
+      // And the person is not held there.
+      await page.getByRole('button', { name: 'Done' }).click();
+      await expect(page.getByRole('dialog')).toBeHidden();
+    } else {
+      await expect(toast(page)).toContainText('That name is taken.');
+    }
+  });
+}
+
+test('an archive that cannot resume on Undo still shows the guide out of the archive', async ({ page }) => {
+  await start(page);
+  await page.route('**/resume', (route) => route.fulfill({ status: 409, json: { code: 'conflict', message: 'It cannot resume.', fields: [], requestId: 'r' } }));
+  await choose(page, 'Get started', 'Archive');
+  await expect(tab(page, 'Archived')).toHaveText('Archived 2');
+  await toast(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(toast(page)).toContainText('It cannot resume.');
+  await expect(page.getByRole('row').filter({ hasText: 'Get started' })).toContainText('Paused');
+});
+
+test('Undo of an archive also reaches the list that was opened after it', async ({ page }) => {
+  await start(page, `guides/${welcome}`);
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Archive' }).click();
+  await expect(toast(page)).toContainText('Guide archived');
+  await page.getByRole('link', { name: 'All guides' }).click();
+  await expect(tab(page, 'Archived')).toHaveText('Archived 2');
+  await toast(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(tab(page, 'Archived')).toHaveText('Archived 1');
+  await expect(names(page).first()).toHaveText('Welcome to Tidemark');
+});
+
+test('deleting a guide with unsaved changes forgets them', async ({ page }) => {
+  await start(page, `guides/${nps}`);
+  await page.route('**/guides/*a3', (route) => (route.request().method() === 'PATCH' ? route.abort() : route.fallback()));
+  await page.getByLabel('Guide name').fill('Never saved');
+  await expect(page.locator('app-guide-page [role=status]')).toHaveText('Not saved');
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete guide' }).click();
+  await expect(heading(page, 'Guides')).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(toast(page)).toContainText('Guide deleted');
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('fnara.unsaved.')))).toEqual([]);
+});
+
+test('deleting from the list forgets the unsaved changes of the guide', async ({ page }) => {
+  await start(page);
+  await expect(names(page).first()).toBeVisible();
+  const key = `fnara.unsaved.${user.id}.${welcome}`;
+  await page.evaluate((at) => localStorage.setItem(at, '{"revision":1}'), key);
+  await choose(page, 'Welcome to Tidemark', 'Delete');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete guide' }).click();
+  await expect(toast(page)).toContainText('Guide deleted');
+  expect(await page.evaluate((at) => localStorage.getItem(at), key)).toBeNull();
+});
+
+test('typing in the search does not ask for the waiting changes at every letter', async ({ page }) => {
+  const backend = await start(page);
+  await expect(names(page).first()).toBeVisible();
+  const asked = () => backend.calls.filter((call) => call.endsWith(`${tidemark.id}/changes`)).length;
+  const before = asked();
+  await page.getByLabel('Search guides').pressSequentially('welcome');
+  await expect(page).toHaveURL(/search=welcome/);
+  await page.waitForTimeout(500);
+  expect(asked()).toBe(before);
+});
+
+test('a guide with an old draft without targeting still opens', async ({ page }) => {
+  const backend = await new Backend().signIn(page);
+  backend.guides = guides();
+  delete backend.guides[0]!.draft['targeting'];
+  await page.goto(at(tidemark, `guides/${welcome}`));
+  await expect(page.getByLabel('Guide name')).toHaveValue('Welcome to Tidemark');
+  await expect(page.getByRole('link', { name: 'Open on your site' })).toHaveAttribute('href', tidemark.website);
 });
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {

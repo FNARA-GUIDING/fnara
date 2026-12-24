@@ -42,6 +42,15 @@ export function hasUnsaved(account: string | undefined, guideId: string): boolea
   }
 }
 
+/** For a guide that is gone. */
+export function forgetUnsaved(account: string | undefined, guideId: string): void {
+  try {
+    localStorage.removeItem(unsavedKey(account, guideId));
+  } catch {
+    // Then there is no copy either.
+  }
+}
+
 /** How many unanswered sends are remembered: the first ones, and the latest. */
 const REMEMBERED = 10;
 const remember = <T>(sent: T[], value: T): T[] => [...sent.slice(0, REMEMBERED - 1), value];
@@ -101,10 +110,11 @@ export class GuideEditor {
   private timer?: ReturnType<typeof setTimeout>;
   private running?: Promise<void>;
   private closed = false;
+  private discarded = false;
   /** What this editor last kept in the browser. */
   private kept: string | null = null;
   /** The browser refused to keep a copy. */
-  keepFailed = false;
+  readonly keepFailed = signal(false);
 
   open(guide: Guide): void {
     this.guide.set(guide);
@@ -173,10 +183,15 @@ export class GuideEditor {
   }
 
   /** A newer answer about the guide, after an action. It does not touch changes that are not saved. */
-  apply(guide: Guide): void {
-    const draftWas = this.guide()?.draft;
-    this.guide.set(guide);
-    if (!this.nameChanged()) this.name.set(guide.name);
+  apply(answer: Guide): void {
+    const known = this.guide();
+    // It was on its way while a newer draft was saved: of the draft and its name, it says nothing new.
+    const guide =
+      known && answer.revision < known.revision
+        ? ({ ...answer, name: known.name, draft: known.draft, revision: known.revision, savedAt: known.savedAt, savedBy: known.savedBy, hasUnpublishedChanges: known.hasUnpublishedChanges } as Guide)
+        : answer;
+    const draftWas = known?.draft;
+    this.show(guide);
     // Nobody else saved in between.
     if (guide.revision === this.revision && !this.draftChanged() && !same(draftWas, guide.draft)) this.draft.set(guide.draft);
   }
@@ -188,14 +203,31 @@ export class GuideEditor {
       return;
     }
     const before = this.draft();
-    try {
-      this.take(await this.api.post<Guide>(this.path(`/versions/${version}/restore`), { revision: this.revision }));
-      return before;
-    } catch (error) {
-      if (error instanceof ApiFailure && error.code === 'conflict') this.conflict.set(whoSaved(error));
-      else this.toasts.show(failureMessage(error));
-      return;
-    }
+    let restored = false;
+    // Counts as a save under way: what is typed meanwhile is sent after it, not beside it.
+    this.running = this.api
+      .post<Guide>(this.path(`/versions/${version}/restore`), { revision: this.revision }, LIMIT)
+      .then((guide) => {
+        if (this.draft() === before) {
+          this.take(guide);
+          restored = true;
+          return;
+        }
+        // Typed on meanwhile: that stays, and is saved over the restored version.
+        this.revision = guide.revision;
+        this.sent = [];
+        this.apply(guide);
+        this.keep();
+        void this.current.waiting.reload();
+        this.toasts.show(`You changed the guide while version ${version} was being restored, so your changes were kept. Restore it again to use that version.`);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof ApiFailure && error.code === 'conflict') this.conflict.set(whoSaved(error));
+        else this.toasts.show(failureMessage(error));
+      })
+      .finally(() => (this.running = undefined));
+    await this.running;
+    return restored ? before : undefined;
   }
 
   /** After a conflict: saves this version over the teammate's. */
@@ -203,7 +235,7 @@ export class GuideEditor {
     try {
       const latest = await this.api.get<Guide>(this.path());
       this.revision = latest.revision;
-      this.guide.set(latest);
+      this.show(latest);
       this.conflict.set('');
       this.sent = [];
       // The person chose their own version, the name included.
@@ -216,9 +248,12 @@ export class GuideEditor {
 
   /** After a conflict: shows the teammate's version. Undo brings this one back. */
   async takeTheirs(): Promise<void> {
-    const mine = this.draftChanged() ? this.draft() : undefined;
     try {
       const latest = await this.api.get<Guide>(this.path());
+      // Another click was quicker.
+      if (!this.conflict()) return;
+      // Read after the answer: typing can go on while it is on its way.
+      const mine = this.draftChanged() ? this.draft() : undefined;
       // Their new name belongs to their version. A name that only this person changed is still saved.
       const myName = this.nameChanged() && latest.name !== this.nameWas ? this.name() : undefined;
       if (myName) this.nameChanged.set(false);
@@ -240,15 +275,33 @@ export class GuideEditor {
   async close(): Promise<void> {
     // At once: while this saves, a newer editor of the same guide can be open.
     this.closed = true;
+    if (this.discarded) return;
     const saved = await this.flush();
     clearTimeout(this.timer);
-    if (!saved && !this.leftBehind()) this.toasts.show(this.keepFailed ? 'Your last changes were not saved.' : 'Not saved yet. Your changes are kept in this browser.');
+    if (!saved && !this.leftBehind()) this.toasts.show(this.keepFailed() ? 'Your last changes were not saved.' : 'Not saved yet. Your changes are kept in this browser.');
+  }
+
+  /** The guide was deleted: nothing of it is sent or kept any more. */
+  discard(): void {
+    this.discarded = true;
+    clearTimeout(this.timer);
+    this.draftChanged.set(false);
+    this.nameChanged.set(false);
+    this.conflict.set('');
+    this.problem.set('');
+    forgetUnsaved(this.account, this.guide()!.id);
   }
 
   private later(): void {
     this.keep();
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush(), SAVE_AFTER_MS);
+  }
+
+  /** What the server says, and with it the name, unless this person changed it. */
+  private show(guide: Guide): void {
+    this.guide.set(guide);
+    if (!this.nameChanged()) this.name.set(guide.name);
   }
 
   /** Shows the server's draft in place of this one. */
@@ -268,7 +321,7 @@ export class GuideEditor {
   }
 
   private async save(): Promise<void> {
-    if (this.leftBehind()) return;
+    if (this.discarded || this.leftBehind()) return;
     this.saving.set(true);
     try {
       if (this.nameChanged()) await this.saveName();
@@ -351,7 +404,7 @@ export class GuideEditor {
     }
     this.sent = [];
     this.revision = guide.revision;
-    this.guide.set(guide);
+    this.show(guide);
     if (this.draft() === draft) this.draftChanged.set(false);
     if (guide.stage === 'published') void this.current.waiting.reload();
   }
@@ -405,6 +458,7 @@ export class GuideEditor {
   }
 
   private keep(): void {
+    if (this.discarded) return;
     const unsaved: Unsaved | undefined =
       this.draftChanged() || this.nameChanged()
         ? {
@@ -424,9 +478,9 @@ export class GuideEditor {
         localStorage.removeItem(this.key);
         this.kept = null;
       }
-      this.keepFailed = false;
+      this.keepFailed.set(false);
     } catch {
-      this.keepFailed = true;
+      this.keepFailed.set(true);
     }
   }
 }

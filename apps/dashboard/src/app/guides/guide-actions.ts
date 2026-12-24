@@ -1,12 +1,15 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import type { Guide, GuideSummary } from '@fnara/contracts';
+import { Subject } from 'rxjs';
 import { Api } from '../core/api/api';
 import { failureMessage } from '../core/api/api-failure';
+import { AuthService } from '../core/auth/auth.service';
 import { CurrentWorkspace } from '../core/workspaces/current-workspace';
 import { Confirm } from '../ui/confirm/confirm';
 import type { MenuEntry } from '../ui/menu/menu';
 import { Toasts } from '../ui/toasts/toasts';
+import { forgetUnsaved } from './guide-editor';
 
 /** The page that offers the actions. */
 export interface ActionsHost {
@@ -14,11 +17,17 @@ export interface ActionsHost {
   saveFirst(guide: GuideSummary): Promise<boolean>;
   /** Without the guide: ask the server again. */
   changed(guide?: Guide): void;
-  deleted(): void;
+  deleted(id: string): void;
   duplicated(copy: Guide): void;
 }
 
 export type ActionDialog = { kind: 'rename' | 'move' | 'publish'; guide: GuideSummary };
+
+/** Guides that an action changed after its page was left, as with Undo in a toast. The page that is open now listens. */
+@Injectable({ providedIn: 'root' })
+export class LateChanges {
+  readonly guides = new Subject<Guide>();
+}
 
 /** What can be done with a guide, from its row in the list and from its page. `<app-guide-dialogs />` shows the dialogs. */
 @Injectable()
@@ -29,8 +38,17 @@ export class GuideActions {
   private readonly router = inject(Router);
   private readonly current = inject(CurrentWorkspace);
 
+  private readonly late = inject(LateChanges);
+  private readonly account = inject(AuthService).account()?.id;
+
   readonly dialog = signal<ActionDialog | null>(null);
   host!: ActionsHost;
+  /** The page of `host` is gone. */
+  private left = false;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => (this.left = true));
+  }
 
   /** Opens the publish dialog, once the server has everything that was typed. */
   async publish(guide: () => GuideSummary): Promise<void> {
@@ -86,8 +104,12 @@ export class GuideActions {
       this.toasts.show('Guide archived', () =>
         void this.run(async () => {
           let back = await this.post(guide, 'unarchive');
-          if (guide.stage === 'published') back = await this.post(guide, 'resume');
-          this.changed(back);
+          try {
+            if (guide.stage === 'published') back = await this.post(guide, 'resume');
+          } finally {
+            // Also when resuming is refused: it is out of the archive.
+            this.changed(back);
+          }
         }),
       );
     });
@@ -109,7 +131,8 @@ export class GuideActions {
       this.toasts.show('Guide duplicated as a draft', () =>
         void this.run(async () => {
           await this.api.delete(this.path(copy.id));
-          this.host.deleted();
+          forgetUnsaved(this.account, copy.id);
+          this.host.deleted(copy.id);
         }),
       );
     });
@@ -125,15 +148,18 @@ export class GuideActions {
     if (!yes) return;
     await this.run(async () => {
       await this.api.delete(this.path(guide.id));
+      forgetUnsaved(this.account, guide.id);
       this.current.waiting.reload();
-      this.host.deleted();
+      this.host.deleted(guide.id);
       this.toasts.show('Guide deleted');
     });
   }
 
-  private changed(guide: Guide): void {
+  /** After an action. */
+  changed(guide: Guide): void {
     this.current.waiting.reload();
-    this.host.changed(guide);
+    if (this.left) this.late.guides.next(guide);
+    else this.host.changed(guide);
   }
 
   private path(id: string): string {

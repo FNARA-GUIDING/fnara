@@ -59,6 +59,13 @@ describe('Api', () => {
     expect((await failure(api.get('/v1/x', { timeout: 5 }))).code).toBe('unreachable');
   });
 
+  it('counts a sign-in that cannot be renewed in time', async () => {
+    answer(200, {});
+    auth.accessToken.mockReturnValueOnce(new Promise(() => undefined));
+    expect((await failure(api.put('/v1/x', {}, { timeout: 5 }))).code).toBe('unreachable');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('signs out, to come back, when the sign-in is not accepted', async () => {
     answer(401, { code: 'unauthorized', message: 'Sign in.', fields: [], requestId: 'r' });
     await failure(api.get('/v1/x'));

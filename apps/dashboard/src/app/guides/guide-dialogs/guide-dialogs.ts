@@ -56,7 +56,7 @@ export class GuideDialogs {
         this.toasts.show('Guide moved', () =>
           void this.api
             .patch<Guide>(path, { folderId: guide.folderId })
-            .then((back) => this.actions.host.changed(back))
+            .then((back) => this.actions.changed(back))
             .catch((error: unknown) => this.toasts.show(failureMessage(error))),
         );
       }

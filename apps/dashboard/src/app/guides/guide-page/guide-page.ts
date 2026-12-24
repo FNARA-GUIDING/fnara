@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, resource } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import type { Guide } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
@@ -15,7 +16,7 @@ import { LoadState } from '../../ui/load-state/load-state';
 import { Menu } from '../../ui/menu/menu';
 import { Toasts } from '../../ui/toasts/toasts';
 import { ago } from '../ago';
-import { GuideActions } from '../guide-actions';
+import { GuideActions, LateChanges } from '../guide-actions';
 import { GuideDialogs } from '../guide-dialogs/guide-dialogs';
 import { GuideEditor } from '../guide-editor';
 import { statusOf } from '../guide-status';
@@ -89,7 +90,7 @@ export class GuidePage {
   protected readonly site = computed(() => {
     const website = this.current.workspace()?.website;
     if (!website) return null;
-    const rule = this.editor.draft().targeting.pages.find(({ op }) => op === 'path_is' || op === 'path_starts_with');
+    const rule = this.editor.draft().targeting?.pages?.find(({ op }) => op === 'path_is' || op === 'path_starts_with');
     // A draft can hold anything, such as half an address or one that leads to another site.
     if (!rule?.value.startsWith('/') || !URL.canParse(rule.value, website)) return website;
     const page = new URL(rule.value, website);
@@ -108,9 +109,17 @@ export class GuidePage {
         return saved;
       },
       changed: (guide) => void (guide ? this.editor.apply(guide) : this.refresh()),
-      deleted: () => void this.router.navigate([this.current.url('guides')], { queryParams: this.back }),
+      deleted: (id) => {
+        if (id === this.id) this.editor.discard();
+        void this.router.navigate([this.current.url('guides')], { queryParams: this.back });
+      },
       duplicated: (copy) => void this.router.navigateByUrl(this.current.url(`guides/${copy.id}`)),
     };
+    inject(LateChanges)
+      .guides.pipe(takeUntilDestroyed())
+      .subscribe((guide) => {
+        if (guide.id === this.id && this.guide()) this.editor.apply(guide);
+      });
     inject(DestroyRef).onDestroy(() => {
       if (this.guide()) void this.editor.close();
     });
@@ -118,7 +127,7 @@ export class GuidePage {
 
   /** The route asks this. Only when the browser could not keep a copy: otherwise nothing is lost by leaving. */
   async canLeave(): Promise<boolean> {
-    if (!this.editor.keepFailed || this.editor.state() === 'saved') return true;
+    if (!this.editor.keepFailed() || this.editor.state() === 'saved') return true;
     const waited = new Promise<false>((resolve) => setTimeout(resolve, LEAVE_WAIT_MS, false));
     if (await Promise.race([this.editor.flush(), waited])) return true;
     return this.confirm.ask({
@@ -135,7 +144,7 @@ export class GuidePage {
 
   /** Like `canLeave`, for closing and reloading. */
   protected warn(event: Event): void {
-    if (this.editor.keepFailed && this.editor.state() !== 'saved') event.preventDefault();
+    if (this.editor.keepFailed() && this.editor.state() !== 'saved') event.preventDefault();
   }
 
   private async refresh(): Promise<void> {

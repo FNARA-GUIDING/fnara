@@ -77,7 +77,7 @@
       </app-callout>
     } @else if (editor.problem()) {
       <app-callout tone="danger">
-        <p>{{ editor.problem() }} Your changes are kept in this browser.</p>
+        <p>{{ editor.problem() }} {{ editor.keepFailed() ? 'This browser cannot keep your changes, so keep this page open until they are saved.' : 'Your changes are kept in this browser.' }}</p>
         <p-button class="mt-3 block" size="small" severity="secondary" label="Save again" (onClick)="editor.flush()" />
       </app-callout>
     }

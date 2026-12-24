@@ -17,7 +17,8 @@ export const workspaceRoutes: Routes = [
   {
     path: 'guides/:guideId',
     data: { flush: true },
-    canDeactivate: [(page: GuidePage) => page.canLeave()],
+    // No page: the shell hides the outlet when there is no access to the workspace.
+    canDeactivate: [(page: GuidePage | null) => page?.canLeave() ?? true],
     loadComponent: () => import('../guides/guide-page/guide-page').then((m) => m.GuidePage),
     loadChildren: () => import('../guides/guide-page/guide-page.routes').then((m) => m.guidePageRoutes),
   },

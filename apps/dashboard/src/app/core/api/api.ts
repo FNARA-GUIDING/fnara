@@ -25,8 +25,8 @@ export class Api {
     return this.send<T>('GET', given.length ? `${path}?${new URLSearchParams(given)}` : path, undefined, { signal, timeout });
   }
 
-  post<T>(path: string, body?: unknown): Promise<T> {
-    return this.send<T>('POST', path, body);
+  post<T>(path: string, body?: unknown, limit?: Limit): Promise<T> {
+    return this.send<T>('POST', path, body, limit);
   }
 
   put<T>(path: string, body: unknown, limit?: Limit): Promise<T> {
@@ -42,11 +42,12 @@ export class Api {
   }
 
   private async send<T>(method: string, path: string, body: unknown, { signal, timeout }: { signal?: AbortSignal } & Limit = {}): Promise<T> {
-    const token = await this.auth.accessToken();
+    // From here on: renewing the sign-in can hang too.
+    const late = timeout ? AbortSignal.timeout(timeout) : undefined;
+    const token = await unless(late, this.auth.accessToken());
     // The sign-in could not be renewed. When it was refused, and not just out of reach, the person is on their way to the sign-in page.
     if (!token) throw unreachable();
 
-    const late = timeout ? AbortSignal.timeout(timeout) : undefined;
     let response: Response;
     let answer: unknown;
     try {
@@ -72,6 +73,10 @@ export class Api {
     throw isErrorBody(answer) ? new ApiFailure(answer) : unreachable();
   }
 }
+
+/** The value, or null when the time is up first. */
+const unless = <T>(late: AbortSignal | undefined, value: Promise<T>): Promise<T | null> =>
+  late ? Promise.race([value, new Promise<null>((resolve) => late.addEventListener('abort', () => resolve(null), { once: true }))]) : value;
 
 const unreachable = () => new ApiFailure({ code: 'unreachable', message: 'We could not reach the server. Check your connection and try again.', fields: [] });
 

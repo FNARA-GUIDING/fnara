@@ -28,6 +28,11 @@ class Server {
   private answer = () => structuredClone(this.guide);
 
   get = async () => (this.check(), this.answer());
+  /** Restores an old version. */
+  post = async () => {
+    this.teammate(draft('Old version'), 'Me');
+    return this.answer();
+  };
   patch = async (_: string, { name }: { name: string }) => {
     this.check();
     this.guide = { ...this.guide, name };
@@ -457,5 +462,106 @@ describe('GuideEditor', () => {
     await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
     expect(editor.state()).toBe('saved');
     expect(localStorage.length).toBe(0);
+  });
+
+  /** The next call of `method` gets its answer when the test says so. */
+  function later(method: 'get' | 'post') {
+    const send = server[method] as (...args: unknown[]) => Promise<Guide>;
+    let answer!: () => void;
+    Object.assign(server, {
+      [method]: (...args: unknown[]) => {
+        Object.assign(server, { [method]: send });
+        return new Promise<Guide>((resolve) => (answer = () => resolve(send(...args))));
+      },
+    });
+    return () => answer();
+  }
+
+  it('puts an old version in the draft, and gives the one it replaced', async () => {
+    const editor = await open();
+    const before = await editor.restore(1);
+    expect(title(before!)).toBe('Thanks');
+    expect(title(editor.draft())).toBe('Old version');
+    expect(editor.state()).toBe('saved');
+  });
+
+  it('keeps what is typed while a version is being restored', async () => {
+    const editor = await open();
+    const answer = later('post');
+    const restored = editor.restore(1);
+    await vi.advanceTimersByTimeAsync(0);
+    type(editor, 'Typed meanwhile');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    answer();
+    expect(await restored).toBeUndefined();
+    expect(TestBed.inject(Toasts).current()?.text).toContain('your changes were kept');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(title(editor.draft())).toBe('Typed meanwhile');
+    expect(title(server.guide.draft)).toBe('Typed meanwhile');
+    expect(editor.conflict()).toBe('');
+    expect(editor.state()).toBe('saved');
+  });
+
+  it('shows the new name of a teammate that comes with the answer to a save', async () => {
+    const editor = await open();
+    server.guide.name = 'Their name';
+    type(editor, 'Mine');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(editor.name()).toBe('Their name');
+  });
+
+  it('shows the new name of a teammate when it keeps its own draft', async () => {
+    const editor = await open();
+    server.teammate(draft('Theirs'));
+    server.guide.name = 'Their name';
+    type(editor, 'Mine');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    const put = server.put;
+    server.put = async () => Promise.reject(fail('unavailable'));
+    await editor.keepMine();
+    // Before any save answers.
+    expect(editor.name()).toBe('Their name');
+    server.put = put;
+  });
+
+  it('can bring back what was typed while their version was on its way', async () => {
+    const editor = await open();
+    server.teammate(draft('Theirs'));
+    type(editor, 'Mine');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    const answer = later('get');
+    const taken = editor.takeTheirs();
+    type(editor, 'Mine, longer');
+    answer();
+    await taken;
+    expect(title(editor.draft())).toBe('Theirs');
+    TestBed.inject(Toasts).undo();
+    expect(title(editor.draft())).toBe('Mine, longer');
+  });
+
+  it('takes from a late answer only what a newer save does not know better', async () => {
+    const editor = await open();
+    const old = await server.get();
+    server.guide = { ...server.guide, stage: 'published', hasUnpublishedChanges: true };
+    type(editor, 'Newer');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    editor.apply({ ...old, stage: 'paused', folderId: 'f', hasUnpublishedChanges: false } as Guide);
+    expect(editor.guide()).toMatchObject({ stage: 'paused', folderId: 'f', revision: 2, hasUnpublishedChanges: true });
+    expect(title(editor.guide()!.draft)).toBe('Newer');
+    expect(title(editor.draft())).toBe('Newer');
+  });
+
+  it('sends and keeps nothing of a guide that was deleted', async () => {
+    const editor = await open();
+    server.offline = true;
+    type(editor, 'Gone');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    server.offline = false;
+    editor.discard();
+    await editor.close();
+    await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+    expect(title(server.guide.draft)).toBe('Thanks');
+    expect(localStorage.length).toBe(0);
+    expect(TestBed.inject(Toasts).current()).toBeNull();
   });
 });

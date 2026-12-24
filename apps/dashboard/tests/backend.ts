@@ -115,6 +115,14 @@ export class Backend {
         this.folders.push({ id: '00000000-0000-0000-0000-0000000000f2', name: body.name });
         return route.fulfill({ status: 201, json: this.folders.at(-1) });
       }
+      if (method === 'PATCH') {
+        this.folders = this.folders.map((entry) => (entry.id === id ? { ...entry, name: body.name } : entry));
+        return route.fulfill({ json: this.folders.find((entry) => entry.id === id) });
+      }
+      if (method === 'DELETE') {
+        this.folders = this.folders.filter((entry) => entry.id !== id);
+        return route.fulfill({ status: 204 });
+      }
       return route.fulfill({ json: this.folders });
     }
     if (part === 'guides') return this.guide(route, method, id, action, body);

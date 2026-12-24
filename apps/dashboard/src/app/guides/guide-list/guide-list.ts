@@ -1,5 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, linkedSignal, resource, signal, viewChild } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, linkedSignal, resource, signal, untracked, viewChild } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type { FlowType, Folder, GuideListItem } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
@@ -18,7 +18,7 @@ import { Panel } from '../../ui/panel/panel';
 import { Toasts } from '../../ui/toasts/toasts';
 import { ago } from '../ago';
 import { Folders } from '../folders/folders';
-import { GuideActions } from '../guide-actions';
+import { GuideActions, LateChanges } from '../guide-actions';
 import { GuideDialogs } from '../guide-dialogs/guide-dialogs';
 import { hasUnsaved } from '../guide-editor';
 import { statusOf } from '../guide-status';
@@ -115,6 +115,13 @@ export class GuideList {
       return false;
     };
     this.actions.host = { saveFirst, changed: reload, deleted: reload, duplicated: reload };
+    inject(LateChanges).guides.pipe(takeUntilDestroyed()).subscribe(reload);
+    // A folder in the address that was deleted would leave the list empty, under “All folders”.
+    effect(() => {
+      const folder = this.folder();
+      if (!folder || folder === 'none' || this.folders.status() !== 'resolved') return;
+      if (!this.folderList().some(({ id }) => id === folder)) untracked(() => this.filter({ folder: null }, { replace: true }));
+    });
   }
 
   protected folderName(guide: GuideListItem): string | undefined {
