@@ -1,5 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { AttributeDefinition, Guide, PeoplePage, PeopleQuery, PersonCheck, PersonProfile, PublishResult, Targeting, Traits } from '@fnara/contracts';
+import type { AttributeDefinition, EventDefinition, Guide, PeoplePage, PeopleQuery, PersonCheck, PersonProfile, PublishResult, Targeting, Traits } from '@fnara/contracts';
 import { decideFlows } from '@fnara/targeting';
 import { cases } from '@fnara/targeting/cases';
 import { Client } from 'pg';
@@ -217,6 +217,12 @@ describe('the list', () => {
   it('lists the attributes to filter by', async () => {
     await identify('ann', { traits: { plan: 'pro', seats: 3 } });
     expect(await ok<AttributeDefinition[]>('GET', '/people/attributes')).toEqual([{ name: 'plan', type: 'text' }, { name: 'seats', type: 'number' }]);
+  });
+
+  it('lists the events that the site sent, only those of this project', async () => {
+    const other = await newProject();
+    await admin.query(`insert into event_definitions (project_id, name) values ($1, 'trip_saved'), ($1, 'Paid'), ($2, 'secret')`, [project, other]);
+    expect(await ok<EventDefinition[]>('GET', '/people/events')).toEqual([{ name: 'Paid' }, { name: 'trip_saved' }]);
   });
 });
 

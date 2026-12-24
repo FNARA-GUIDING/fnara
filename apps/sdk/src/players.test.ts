@@ -16,7 +16,9 @@ describe('loadPlayer', () => {
   it.each([
     ['tour', 'fnara-tour.js'],
     ['survey', 'fnara-survey.js'],
+    ['announcement', 'fnara-announcement.js'],
     ['checklist', 'fnara-checklist.js'],
+    ['hotspot', 'fnara-hotspot.js'],
     ['resource_center', 'fnara-resource-center.js'],
   ] as const)('loads the file of a %s when it is needed, once', async (type, file) => {
     const both = [loadPlayer(type, 'https://cdn.example.com/v1'), loadPlayer(type, 'https://cdn.example.com/v1/')];

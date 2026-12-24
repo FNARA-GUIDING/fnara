@@ -1,0 +1,97 @@
+<datalist id="known-attributes">
+  @for (attribute of attributes(); track attribute.name) {
+    <option [value]="attribute.name"></option>
+  }
+</datalist>
+@if (!rows().length) {
+  <p class="text-ink-muted">It is for everyone. Add a rule to choose users by what your site says about them, such as their plan.</p>
+}
+@if (rows().length > 1) {
+  <div class="field max-w-xs">
+    <label for="person-match">Show it to users who match</label>
+    <select class="select" id="person-match" (change)="setMatch($any($event.target).value)">
+      <option value="all" [selected]="people().match === 'all'">All of the rules</option>
+      <option value="any" [selected]="people().match === 'any'">Any of the rules</option>
+    </select>
+  </div>
+}
+@for (row of rows(); track $index) {
+  <fieldset class="grid gap-2 rounded-md border border-line p-3" [attr.aria-label]="'User rule ' + ($index + 1)">
+    <div class="flex flex-wrap items-center gap-2">
+      <input
+        #trait
+        pInputText
+        class="!w-auto min-w-0 flex-[1_1_150px]"
+        aria-label="Attribute"
+        list="known-attributes"
+        autocomplete="off"
+        spellcheck="false"
+        maxlength="100"
+        placeholder="plan"
+        [value]="row.rule.trait"
+        [attr.aria-describedby]="row.note ? 'person-rule-note-' + $index : null"
+        (change)="choose($index, trait.value)"
+      />
+      <select class="select min-w-0 flex-[1_1_130px]" aria-label="Comparison" (change)="compare($index, $any($event.target).value)">
+        @for (comparison of row.comparisons; track comparison) {
+          <option [value]="comparison" [selected]="comparison === row.comparison">{{ labels[comparison] }}</option>
+        }
+      </select>
+      @switch (row.field) {
+        @case ('boolean') {
+          <select class="select min-w-0 flex-[1_1_130px]" aria-label="Value" (change)="write($index, $any($event.target).value === 'true')">
+            <option value="true" [selected]="row.value === 'true'">yes</option>
+            <option value="false" [selected]="row.value === 'false'">no</option>
+          </select>
+        }
+        @case ('number') {
+          <input #number pInputText class="!w-auto min-w-0 flex-[1_1_130px]" aria-label="Value" type="number" step="any" [value]="row.value" (change)="writeExact($index, number, 'number')" />
+        }
+        @case ('date') {
+          <input
+            #day
+            pInputText
+            class="!w-auto min-w-0 flex-[1_1_130px]"
+            aria-label="Value"
+            type="date"
+            max="9999-12-31"
+            [value]="row.value.slice(0, 10)"
+            [attr.aria-describedby]="'person-rule-day-' + $index"
+            (change)="writeExact($index, day, 'date')"
+          />
+        }
+        @case ('text') {
+          <input
+            #text
+            pInputText
+            class="!w-auto min-w-0 flex-[1_1_130px]"
+            aria-label="Value"
+            autocomplete="off"
+            maxlength="500"
+            [value]="row.value"
+            [attr.aria-describedby]="row.note ? 'person-rule-note-' + $index : 'person-rule-capitals-' + $index"
+            (input)="write($index, text.value)"
+          />
+        }
+      }
+      <button pButton type="button" size="small" severity="secondary" [text]="true" [attr.aria-label]="'Remove user rule ' + ($index + 1)" (click)="remove($index); addButton.focus()">
+        <app-icon name="trash" [size]="16" />
+      </button>
+    </div>
+    @if (row.note) {
+      <p class="hint" [id]="'person-rule-note-' + $index">{{ row.note }} The guide cannot be published without it.</p>
+    } @else {
+      @if (row.field === 'date') {
+        <p class="hint" [id]="'person-rule-day-' + $index">{{ row.time ? 'Compared with ' + row.time + '. Choosing another day removes the time.' : 'Compared with the start of that day, in UTC.' }}</p>
+      } @else if (row.field === 'text') {
+        <p class="hint" [id]="'person-rule-capitals-' + $index">Capitals count.</p>
+      }
+      @if (attributes().length && !row.type) {
+        <p class="hint">Your site has not sent {{ row.rule.trait }} yet.</p>
+      }
+    }
+  </fieldset>
+}
+<div>
+  <button #addButton pButton type="button" size="small" severity="secondary" [disabled]="rows().length >= maxRules" (click)="add()"><app-icon name="plus" [size]="16" />Add user rule</button>
+</div>

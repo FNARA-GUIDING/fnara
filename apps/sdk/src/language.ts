@@ -6,12 +6,14 @@ interface Words {
   back: string;
   step: string;
   video: string;
+  /** Names a hotspot whose tip has no heading. */
+  tip: string;
 }
 
 const WORDS: { [code: string]: Words } = {
-  en: { close: 'Close', back: 'Back', step: 'Step {n} of {total}', video: 'Video' },
-  ar: { close: 'إغلاق', back: 'رجوع', step: 'الخطوة {n} من {total}', video: 'فيديو' },
-  fr: { close: 'Fermer', back: 'Retour', step: 'Étape {n} sur {total}', video: 'Vidéo' },
+  en: { close: 'Close', back: 'Back', step: 'Step {n} of {total}', video: 'Video', tip: 'Show tip' },
+  ar: { close: 'إغلاق', back: 'رجوع', step: 'الخطوة {n} من {total}', video: 'فيديو', tip: 'عرض التلميح' },
+  fr: { close: 'Fermer', back: 'Retour', step: 'Étape {n} sur {total}', video: 'Vidéo', tip: 'Afficher l’astuce' },
 };
 
 export interface Reader {

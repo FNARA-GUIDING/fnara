@@ -8,6 +8,7 @@ import { findElement, waitForElement } from './finder.js';
 import { guard } from './guard.js';
 import { createIdentity } from './identify.js';
 import { createOutbox } from './outbox.js';
+import { createOpened } from './opened.js';
 import { createPersonStore, type IdentifyOptions } from './person.js';
 import { loadPlayer, preloadPlayer, type Playing, type PlayerContext } from './players.js';
 import { createPlaceInTour } from './place-in-tour.js';
@@ -28,7 +29,7 @@ export interface InitOptions {
   apiUrl?: string;
   /**
    * Folder of the separately loaded files. Default: the folder this script came from. A bundled SDK
-   * (`fnara.mjs`) has none, and without this option it cannot show tours, checklists, surveys or the resource center.
+   * (`fnara.mjs`) has none, and without this option it cannot show any guide.
    */
   filesUrl?: string;
   /** Where to load the studio script from. Loaded lazily, never bundled. */
@@ -48,12 +49,16 @@ interface Slot {
   release?: (() => void) | undefined;
 }
 
+/** These belong to the page and not to the person's attention: every tab has them. */
+const isPartOfPage = (flow: Flow) => flow.type === 'hotspot' || (flow.type === 'announcement' && flow.content.format === 'banner');
+
 export type Core = ReturnType<typeof createCore>;
 
 export function createCore(options: InitOptions, parts: typeof defaults = defaults) {
   const person = createPersonStore(options.projectKey);
   const progress = createProgressStore(options.projectKey);
   const placeInTour = createPlaceInTour(options.projectKey);
+  const opened = createOpened(options.projectKey);
   const api = options.apiUrl ? createApi(options.apiUrl, options.projectKey) : undefined;
   // Without somewhere to send them, events are not stored either.
   const events = createEventQueue(api && createOutbox(options.projectKey), () => sender?.plan());
@@ -156,6 +161,8 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       asked: !cause,
       steps: place?.flowId === id ? place.steps : [],
       saveSteps: ifMine((steps, isOpen) => (steps.length ? placeInTour.save(id, steps, isOpen) : placeInTour.clear())),
+      opened: opened.of(id),
+      saveOpened: ifMine((ids) => opened.save(id, ids)),
       ended: forget,
     };
     try {
@@ -168,7 +175,7 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       const player = await parts.loadPlayer(flow.type, options.filesUrl);
       if (active.get(id) !== slot) return;
       // Plain HTTP pages have no locks: there, two tabs can show the same guide.
-      if (player && navigator.locks) {
+      if (player && navigator.locks && !isPartOfPage(flow)) {
         const release = await holdGuide(`fnara:${options.projectKey}:guide:${id}`, resumes);
         if (!release || active.get(id) !== slot) return release?.();
         slot.release = release;
@@ -263,6 +270,7 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       const now = person.current();
       // Also when the browser remembers someone else: a tour that went on after a page load was theirs.
       const isOther = now.type === 'known' && progress.identify(now.id);
+      if (isOther) opened.clear();
       // The guides on the page were chosen for someone else.
       if (changed || isOther) endSession();
       events.identify(now);
@@ -280,6 +288,7 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       identity?.cancel();
       person.reset();
       progress.reset();
+      opened.clear();
     },
     loadStudio(): void | Promise<void> {
       if (options.studioUrl) return loadScript(options.studioUrl);
