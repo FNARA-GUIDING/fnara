@@ -100,7 +100,7 @@ Each app also gets its own `.env.example` or env notes.
 - **Drafts and versions.** A guide, article or update is a `content_items` row plus a row with the same id in `flows`, `articles`
   or `product_updates`. The draft and the versions are JSON. Versions never change, and hold their translations.
 - **Events.** A daily `pg_cron` job makes the partitions three months ahead. It gives way to writers when the tables are busy. Events that fit none wait in `events_default`.
-  A second daily job drops the partitions older than 13 months. The period is the argument in the job (docs/env.md).
+  A second daily job drops the partitions older than `settings.event_months_kept`, 13 months unless changed (docs/env.md).
 - **People who sign in.** `identify` moves what the anonymous person did to the known one. The anonymous row stays with `merged_into`,
   so late events follow. Every list or count of people needs `merged_into is null`.
 - **Files.** Buckets `assets` and `releases`: public to read, written only by the API.

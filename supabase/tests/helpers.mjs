@@ -111,10 +111,10 @@ end $$;
 select pg_temp.fill('${A}'), pg_temp.fill('${B}');
 `;
 
-/** Every table, without the monthly partitions. */
+/** Every table, without the monthly partitions and `settings`, which is for all projects together. */
 export const TABLES = `
   select c.relname as name, c.oid from pg_class c
-  where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition`;
+  where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition and c.relname <> 'settings'`;
 
 /** Counts the rows of each project in every table, into a temporary table \`counts\`. */
 export const COUNT_ROWS = (into) => `

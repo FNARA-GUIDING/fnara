@@ -6,8 +6,16 @@ alter table public.end_users
   add check (merged_into is null or (anonymous_id is not null and merged_into <> id));
 create index end_users_merged_into_idx on public.end_users (project_id, merged_into) where merged_into is not null;
 
+-- What an operator can change while everything runs, for all projects together. Always one row. docs/env.md says how.
+create table public.settings (
+  only_row boolean primary key default true check (only_row),
+  -- Null: keep every event.
+  event_months_kept integer default 13 check (event_months_kept > 0)
+);
+insert into public.settings default values;
+alter table public.settings enable row level security;
+
 -- Deletes the months that ended more than `months_kept` months ago, as whole partitions.
--- How long to keep events is the argument of the job below. docs/env.md says how to change it.
 --
 -- Takes its locks like `create_event_partitions`: all at once, never waiting long, so that it gives way to writers.
 create function public.drop_old_event_partitions(months_kept integer) returns void
@@ -50,4 +58,6 @@ begin
   end loop;
 end $$;
 
-select cron.schedule('drop-old-event-partitions', '47 2 * * *', 'select public.drop_old_event_partitions(13)');
+-- Reads the setting on every run. Without a row or a number it deletes nothing.
+select cron.schedule('drop-old-event-partitions', '47 2 * * *',
+  'select public.drop_old_event_partitions(event_months_kept) from public.settings where event_months_kept is not null');

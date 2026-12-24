@@ -43,13 +43,15 @@ The log says why a sign-in was refused: a wrong issuer is `ERR_JWT_CLAIM_VALIDAT
 
 ## How long events are kept
 
-13 months, plus the running one. A nightly database job deletes older months. To change the period, for example to 24 months, run as `postgres`:
+A nightly database job deletes old months. How many it keeps, next to the running one, is `event_months_kept` in the table `settings`.
+It starts at 13. Each database has its own, so staging and production can differ. To change it, run as `postgres`:
 
 ```sql
-select cron.schedule('drop-old-event-partitions', '47 2 * * *', 'select public.drop_old_event_partitions(24)');
+update public.settings set event_months_kept = 24;    -- keep 24 months
+update public.settings set event_months_kept = null;  -- keep everything
 ```
 
-To keep everything: `select cron.unschedule('drop-old-event-partitions');`
+The next night uses the new number. A smaller number deletes events for good. The API has no access to this table.
 
 ## Dashboard
 

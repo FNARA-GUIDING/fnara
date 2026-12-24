@@ -131,10 +131,27 @@ test('old months are never deleted by accident', () => {
   for (const months of ['0', '-1', 'null']) assert.throws(() => rows('select 1', `select public.drop_old_event_partitions(${months})`), /22023/);
 });
 
-test('a job deletes events older than 13 months every day', () => {
-  assert.deepEqual(rows(`select schedule, command, active from cron.job where jobname = 'drop-old-event-partitions'`), [
-    { schedule: '47 2 * * *', command: 'select public.drop_old_event_partitions(13)', active: true },
-  ]);
+/** Runs the command of the nightly job, and says which of two old months are still there. */
+const afterTheJob = (change) =>
+  rows(
+    `select to_regclass('public.' || ${partition(-2)}) is not null as two, to_regclass('public.' || ${partition(-14)}) is not null as fourteen`,
+    `${oldMonth(2)} ${oldMonth(14)} ${change}
+     do $$ begin execute (select command from cron.job where jobname = 'drop-old-event-partitions'); end $$;`,
+  )[0];
+
+test('a job deletes old events every night, and keeps as many months as the setting says', () => {
+  assert.deepEqual(rows(`select schedule, active from cron.job where jobname = 'drop-old-event-partitions'`), [{ schedule: '47 2 * * *', active: true }]);
+  assert.deepEqual(afterTheJob(''), { two: true, fourteen: false }, '13 unless changed');
+  assert.deepEqual(afterTheJob('update settings set event_months_kept = 24;'), { two: true, fourteen: true });
+  assert.deepEqual(afterTheJob('update settings set event_months_kept = 1;'), { two: false, fourteen: false });
+  assert.deepEqual(afterTheJob('update settings set event_months_kept = null;'), { two: true, fourteen: true }, 'null keeps everything');
+  assert.deepEqual(afterTheJob('delete from settings;'), { two: true, fourteen: true }, 'a missing row deletes nothing');
+});
+
+test('there is one row of settings, and it takes no period below a month', () => {
+  assert.throws(() => rows('select 1', 'insert into settings (only_row) values (true);'), /23505/);
+  assert.throws(() => rows('select 1', 'insert into settings (only_row) values (false);'), /23514/);
+  assert.throws(() => rows('select 1', 'update settings set event_months_kept = 0;'), /23514/);
 });
 
 test('deleting old months gives way to a transaction that writes', async () => {
