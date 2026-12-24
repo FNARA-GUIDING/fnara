@@ -5,6 +5,7 @@ import type { FlowType, Folder, GuideListItem } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { Api } from '../../core/api/api';
+import { AuthService } from '../../core/auth/auth.service';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
 import { StatusBadge } from '../../ui/badge/status-badge';
 import { EmptyState } from '../../ui/empty-state/empty-state';
@@ -14,10 +15,12 @@ import { LoadState } from '../../ui/load-state/load-state';
 import { Menu } from '../../ui/menu/menu';
 import { PageHeader } from '../../ui/page-header/page-header';
 import { Panel } from '../../ui/panel/panel';
+import { Toasts } from '../../ui/toasts/toasts';
 import { ago } from '../ago';
 import { Folders } from '../folders/folders';
 import { GuideActions } from '../guide-actions';
 import { GuideDialogs } from '../guide-dialogs/guide-dialogs';
+import { hasUnsaved } from '../guide-editor';
 import { statusOf } from '../guide-status';
 import { GUIDE_TYPES } from '../guide-types';
 import { ListFilters } from '../list-filters';
@@ -99,10 +102,19 @@ export class GuideList {
   });
 
   constructor() {
+    const toasts = inject(Toasts);
+    const account = inject(AuthService).account()?.id;
     const filters = inject(ListFilters);
     effect(() => filters.of.set(this.current.id, this.params()));
     const reload = () => this.guides.reload();
-    this.actions.host = { saveFirst: async () => true, changed: reload, deleted: reload, duplicated: reload };
+    // Changes that only this browser has would be left out: the guide page saves them, or asks what to do.
+    const saveFirst = async ({ id }: { id: string }) => {
+      if (!hasUnsaved(account, id)) return true;
+      await this.router.navigateByUrl(this.current.url(`guides/${id}`));
+      toasts.show('This guide had changes that were not saved. Check it, then try again.');
+      return false;
+    };
+    this.actions.host = { saveFirst, changed: reload, deleted: reload, duplicated: reload };
   }
 
   protected folderName(guide: GuideListItem): string | undefined {

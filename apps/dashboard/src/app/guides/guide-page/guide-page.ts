@@ -7,6 +7,7 @@ import { ApiFailure, failureMessage } from '../../core/api/api-failure';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
 import { StatusBadge } from '../../ui/badge/status-badge';
 import { Callout } from '../../ui/callout/callout';
+import { Confirm } from '../../ui/confirm/confirm';
 import { EmptyState } from '../../ui/empty-state/empty-state';
 import { Icon } from '../../ui/icon/icon';
 import { IconTile } from '../../ui/icon/icon-tile';
@@ -29,6 +30,9 @@ const TABS = [
   { path: 'history', label: 'History' },
 ];
 
+/** How long leaving waits for a save that is the only copy. */
+const LEAVE_WAIT_MS = 3000;
+
 /** The frame around one guide: its name, status and save state, the tabs, and what can be done with it. */
 @Component({
   selector: 'app-guide-page',
@@ -46,6 +50,7 @@ export class GuidePage {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
   private readonly toasts = inject(Toasts);
+  private readonly confirm = inject(Confirm);
   protected readonly current = inject(CurrentWorkspace);
   protected readonly editor = inject(GuideEditor);
   protected readonly actions = inject(GuideActions);
@@ -97,7 +102,11 @@ export class GuidePage {
 
   constructor() {
     this.actions.host = {
-      saveFirst: () => this.editor.flush(),
+      saveFirst: async () => {
+        const saved = await this.editor.flush();
+        if (!saved) this.toasts.show('Your changes are not saved yet. Try again in a moment.');
+        return saved;
+      },
       changed: (guide) => void (guide ? this.editor.apply(guide) : this.refresh()),
       deleted: () => void this.router.navigate([this.current.url('guides')], { queryParams: this.back }),
       duplicated: (copy) => void this.router.navigateByUrl(this.current.url(`guides/${copy.id}`)),
@@ -107,11 +116,24 @@ export class GuidePage {
     });
   }
 
+  /** The route asks this. Only when the browser could not keep a copy: otherwise nothing is lost by leaving. */
+  async canLeave(): Promise<boolean> {
+    if (!this.editor.keepFailed || this.editor.state() === 'saved') return true;
+    const waited = new Promise<false>((resolve) => setTimeout(resolve, LEAVE_WAIT_MS, false));
+    if (await Promise.race([this.editor.flush(), waited])) return true;
+    return this.confirm.ask({
+      title: 'Leave without saving?',
+      text: 'Your changes are not saved, and this browser cannot keep them. If you leave, they are lost.',
+      action: 'Leave page',
+      danger: true,
+    });
+  }
+
   protected publish(): void {
     void this.actions.publish(() => this.guide()!);
   }
 
-  /** Only when the browser could not keep a copy: otherwise nothing is lost by leaving. */
+  /** Like `canLeave`, for closing and reloading. */
   protected warn(event: Event): void {
     if (this.editor.keepFailed && this.editor.state() !== 'saved') event.preventDefault();
   }

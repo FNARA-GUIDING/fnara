@@ -1,4 +1,5 @@
 import type { Route, Routes } from '@angular/router';
+import type { GuidePage } from '../guides/guide-page/guide-page';
 
 /** A page that a later ticket builds. Replace its `soon(...)` line with a route that loads the component. */
 const soon = (path: string, heading: string, text: string): Route => ({
@@ -16,6 +17,7 @@ export const workspaceRoutes: Routes = [
   {
     path: 'guides/:guideId',
     data: { flush: true },
+    canDeactivate: [(page: GuidePage) => page.canLeave()],
     loadComponent: () => import('../guides/guide-page/guide-page').then((m) => m.GuidePage),
     loadChildren: () => import('../guides/guide-page/guide-page.routes').then((m) => m.guidePageRoutes),
   },

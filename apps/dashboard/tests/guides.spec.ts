@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { Backend, at, guides, tidemark } from './backend';
+import { Backend, at, guides, tidemark, user } from './backend';
 
 const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
 const names = (page: Page) => page.locator('tbody tr td:first-child a.font-medium');
@@ -166,6 +166,65 @@ test('a name typed without a network is kept, also across a reload, and saved la
   await expect(name).toHaveValue('Quarterly score');
   await expect(state).toHaveText(/^Saved/);
   expect(backend.guides[2]!.name).toBe('Quarterly score');
+});
+
+test('text typed while a save hangs survives a reload, without a teammate message', async ({ page }) => {
+  const backend = await start(page, `guides/${nps}`);
+  const name = page.getByLabel('Guide name');
+  backend.silent = true;
+  await name.fill('Quarterly sc');
+  await expect.poll(() => backend.guides[2]!.name).toBe('Quarterly sc');
+  await name.fill('Quarterly score');
+  backend.silent = false;
+  await page.reload();
+  await expect(name).toHaveValue('Quarterly score');
+  await expect(page.locator('app-guide-page [role=status]')).toHaveText(/^Saved/);
+  await expect.poll(() => backend.guides[2]!.name).toBe('Quarterly score');
+  await expect(toast(page)).not.toContainText('teammate');
+});
+
+test('leaving asks first when the browser cannot keep what is not saved', async ({ page }) => {
+  await page.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key.startsWith('fnara.unsaved.')) throw new Error('full');
+      set.call(this, key, value);
+    };
+  });
+  const backend = await start(page, `guides/${nps}`);
+  await expect(page.getByLabel('Guide name')).toHaveValue('Quarterly NPS');
+  backend.down = true;
+  await page.getByLabel('Guide name').fill('Only on screen');
+  await expect(page.locator('app-guide-page [role=status]')).toHaveText('Not saved');
+  const back = page.getByRole('link', { name: 'All guides' });
+  const question = page.getByRole('alertdialog', { name: 'Leave without saving?' });
+  await back.press('Enter');
+  await expect(question).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(question).toBeHidden();
+  await expect(page.getByLabel('Guide name')).toHaveValue('Only on screen');
+  await back.press('Enter');
+  await question.getByRole('button', { name: 'Leave page' }).press('Enter');
+  await expect(heading(page, 'Guides')).toBeVisible();
+  await expect(toast(page)).toContainText('Your last changes were not saved.');
+});
+
+test('the list does not publish or duplicate a guide with changes that only this browser has', async ({ page }) => {
+  const backend = await start(page);
+  await expect(names(page).first()).toBeVisible();
+  const key = `fnara.unsaved.${user.id}.${welcome}`;
+  for (const entry of ['Publish changes', 'Duplicate']) {
+    const unsaved = { revision: backend.guides[0]!.revision, draft: { ...backend.guides[0]!.draft, content: { questions: [], thankYou: entry } }, sent: [] };
+    await page.goto(at(tidemark, 'guides'));
+    await page.evaluate(([at, copy]) => localStorage.setItem(at!, copy!), [key, JSON.stringify(unsaved)]);
+    await page.getByRole('button', { name: 'Actions for Welcome to Tidemark' }).click();
+    await page.getByRole('menuitem', { name: entry, exact: true }).click();
+    await expect(page).toHaveURL(at(tidemark, `guides/${welcome}`));
+    await expect(toast(page)).toContainText('This guide had changes that were not saved.');
+    await expect.poll(() => (backend.guides[0]!.draft['content'] as { thankYou: string }).thankYou).toBe(entry);
+    await expect(page.getByRole('dialog')).toBeHidden();
+  }
+  expect(backend.calls.filter((call) => /\/(publish|duplicate)$/.test(call))).toEqual([]);
 });
 
 test('a change to the draft is saved by itself, and a teammate who saved first is not overwritten', async ({ page }) => {

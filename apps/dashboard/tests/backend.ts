@@ -52,6 +52,8 @@ export class Backend {
   signedOut = false;
   /** The API cannot be reached. */
   down = false;
+  /** A save or rename is applied, and its answer never comes. */
+  silent = false;
   found: Record<string, unknown[]> = {};
   guides: ReturnType<typeof guide>[] = [];
   folders = [folder];
@@ -153,6 +155,7 @@ export class Backend {
       this.guides = this.guides.filter((entry) => entry !== found);
       return route.fulfill({ status: 204 });
     }
+    if (this.silent && (method === 'PATCH' || action === 'draft')) return;
     return route.fulfill({ json: found });
   }
 }

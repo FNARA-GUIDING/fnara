@@ -10,8 +10,8 @@ import { Toasts } from '../ui/toasts/toasts';
 
 /** The page that offers the actions. */
 export interface ActionsHost {
-  /** Before the server acts on the draft. False when something could not be saved. */
-  saveFirst(): Promise<boolean>;
+  /** Before the server acts on the draft. False when something is not saved: the page then says what to do. */
+  saveFirst(guide: GuideSummary): Promise<boolean>;
   /** Without the guide: ask the server again. */
   changed(guide?: Guide): void;
   deleted(): void;
@@ -34,7 +34,7 @@ export class GuideActions {
 
   /** Opens the publish dialog, once the server has everything that was typed. */
   async publish(guide: () => GuideSummary): Promise<void> {
-    if (!(await this.host.saveFirst())) return this.notSaved();
+    if (!(await this.host.saveFirst(guide()))) return;
     this.dialog.set({ kind: 'publish', guide: guide() });
   }
 
@@ -102,7 +102,7 @@ export class GuideActions {
   }
 
   async duplicate(guide: GuideSummary): Promise<void> {
-    if (!(await this.host.saveFirst())) return this.notSaved();
+    if (!(await this.host.saveFirst(guide))) return;
     await this.run(async () => {
       const copy = await this.post(guide, 'duplicate');
       this.host.duplicated(copy);
@@ -142,10 +142,6 @@ export class GuideActions {
 
   private post(guide: GuideSummary, action: string): Promise<Guide> {
     return this.api.post<Guide>(`${this.path(guide.id)}/${action}`);
-  }
-
-  private notSaved(): void {
-    this.toasts.show('Your changes are not saved yet. Try again in a moment.');
   }
 
   private async run(action: () => Promise<void>): Promise<void> {

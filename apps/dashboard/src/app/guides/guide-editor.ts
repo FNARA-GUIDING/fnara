@@ -19,13 +19,24 @@ interface Unsaved {
   /** That `draft` started from. */
   revision: number;
   draft?: Draft;
-  /** Drafts that went out and got no answer: the server may have one of them. */
+  /** Drafts that went out without an answer so far: the server may have one of them. */
   sent?: Draft[];
   name?: string;
   /** The name it replaces: a teammate's later rename wins. */
   nameWas?: string;
   /** Like `sent`, for the name. */
   nameSent?: string[];
+}
+
+/** Where this browser keeps the changes of a guide that the server does not have yet. */
+const unsavedKey = (account: string | undefined, guideId: string) => `fnara.unsaved.${account}.${guideId}`;
+
+export function hasUnsaved(account: string | undefined, guideId: string): boolean {
+  try {
+    return localStorage.getItem(unsavedKey(account, guideId)) !== null;
+  } catch {
+    return false;
+  }
 }
 
 /** How many unanswered sends are remembered: the first ones, and the latest. */
@@ -220,12 +231,13 @@ export class GuideEditor {
     }
   }
 
-  /** When the page is left. What is not saved stays in the browser for the next time. */
+  /** When the page is left. What is not saved stays in the browser for the next time, if the browser takes it. */
   async close(): Promise<void> {
-    const saved = await this.flush();
+    // At once: while this saves, a newer editor of the same guide can be open.
     this.closed = true;
+    const saved = await this.flush();
     clearTimeout(this.timer);
-    if (!saved) this.toasts.show('Not saved yet. Your changes are kept in this browser.');
+    if (!saved) this.toasts.show(this.keepFailed ? 'Your last changes were not saved.' : 'Not saved yet. Your changes are kept in this browser.');
   }
 
   private later(): void {
@@ -284,13 +296,18 @@ export class GuideEditor {
       }
     }
     const name = this.name().trim();
+    // Written down before it goes out: the page can be gone before the answer comes.
+    const sentBefore = this.nameSent;
+    this.nameSent = remember(sentBefore, name);
+    this.keep();
     let guide: Guide;
     try {
       guide = await this.api.patch<Guide>(this.path(), { name });
     } catch (error) {
       this.nameLate = true;
-      if (unanswered(error)) {
-        this.nameSent = remember(this.nameSent, name);
+      // Refused: the server does not have it.
+      if (!unanswered(error)) {
+        this.nameSent = sentBefore;
         this.keep();
       }
       throw error;
@@ -327,11 +344,15 @@ export class GuideEditor {
   }
 
   private async putDraft(draft: Draft): Promise<Guide> {
+    // Like the name: written down before it goes out.
+    const sentBefore = this.sent;
+    this.sent = remember(sentBefore, draft);
+    this.keep();
     try {
       return await this.api.put<Guide>(this.path('/draft'), { revision: this.revision, draft });
     } catch (error) {
-      if (unanswered(error)) {
-        this.sent = remember(this.sent, draft);
+      if (!unanswered(error)) {
+        this.sent = sentBefore;
         this.keep();
       }
       throw error;
@@ -342,7 +363,7 @@ export class GuideEditor {
     return this.sent.some((sent) => same(sent, draft));
   }
 
-  /** Whether a typed name is one to save. After a send without an answer, the old name can be one too. */
+  /** Whether a typed name is one to save. While a send has no answer, the old name can be one too. */
   private differs(name: string): boolean {
     return !!name.trim() && (name.trim() !== this.guide()?.name || this.nameSent.length > 0);
   }
@@ -359,7 +380,7 @@ export class GuideEditor {
   }
 
   private get key(): string {
-    return `fnara.unsaved.${this.account}.${this.guide()!.id}`;
+    return unsavedKey(this.account, this.guide()!.id);
   }
 
   private read(): string | null {
@@ -382,9 +403,10 @@ export class GuideEditor {
     try {
       if (unsaved) {
         // A closed editor must not replace what a newer one of the same guide keeps.
-        if (this.closed) return;
-        this.kept = JSON.stringify(unsaved);
-        localStorage.setItem(this.key, this.kept);
+        if (this.closed && this.read() !== this.kept) return;
+        const copy = JSON.stringify(unsaved);
+        localStorage.setItem(this.key, copy);
+        this.kept = copy;
       } else if (this.kept && this.read() === this.kept) {
         localStorage.removeItem(this.key);
         this.kept = null;
