@@ -1,9 +1,11 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, model, signal } from '@angular/core';
+import { LiveAnnouncer } from '@angular/cdk/a11y';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, booleanAttribute, computed, effect, inject, input, model, signal } from '@angular/core';
 import type { Block, ButtonAction, OpenPageAction } from '@fnara/contracts';
 import { linkUrlSchema, youtubeUrlSchema } from '@fnara/contracts/schemas';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { TextareaModule } from 'primeng/textarea';
+import { newId } from '../../core/new-id';
 import { Icon } from '../icon/icon';
 import type { IconName } from '../icon/icons';
 import { Menu, type MenuEntry } from '../menu/menu';
@@ -32,9 +34,6 @@ const ACTIONS: { type: ButtonAction['type']; label: string }[] = [
 /** The most that `tourBlocksSchema` takes. */
 const MAX_BLOCKS = 20;
 
-/** Ids are saved with the block and used in translation keys. `crypto.randomUUID` is missing on http pages. */
-const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => byte.toString(16).padStart(2, '0')).join('');
-
 const insertAt = (blocks: Block[], index: number, block: Block) => [...blocks.slice(0, index), block, ...blocks.slice(index)];
 
 /** What a message holds: titles, texts, pictures, videos, buttons and lines, in order. */
@@ -50,7 +49,7 @@ export class BlockEditor {
   /** The id of the message the blocks belong to. Undo and a picture that is still being chosen end when it changes. */
   readonly message = input.required<string>();
   /** Only tours have a next step. */
-  readonly tour = input(false);
+  readonly tour = input(false, { transform: booleanAttribute });
   /** What a button can start. */
   readonly guides = input<{ id: string; name: string }[]>([]);
   /**
@@ -60,6 +59,7 @@ export class BlockEditor {
   readonly choosePicture = input<() => Promise<string | null>>();
 
   private readonly toasts = inject(Toasts);
+  private readonly announcer = inject(LiveAnnouncer);
   private readonly injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
   private readonly host: HTMLElement = inject(ElementRef).nativeElement;
@@ -71,6 +71,7 @@ export class BlockEditor {
   protected readonly failedPicture = signal<string | null>(null);
   /** The last block that was removed, and the toast that can bring it back. */
   private removed?: { id: string; toast: Toast };
+  protected readonly isListed = (flowId: string) => this.guides().some(({ id }) => id === flowId);
   protected readonly actions = computed(() => ACTIONS.filter(({ type }) => type !== 'next' || this.tour()));
   protected readonly menuItems = computed<MenuEntry[][]>(() => [
     (Object.keys(KINDS) as BlockType[])
@@ -143,13 +144,17 @@ export class BlockEditor {
     const isAtEnd = by < 0 ? to === 0 : to === this.blocks().length - 1;
     const arrow = by < 0 !== isAtEnd ? 'up' : 'down';
     this.focus(`#block-${block.id}-${arrow} button`);
+    void this.announcer.announce(`${KINDS[block.type].label} block moved to position ${to + 1} of ${this.blocks().length}`);
   }
 
   protected remove(block: Block): void {
     const index = this.blocks().findIndex((b) => b.id === block.id);
     this.blocks.update((blocks) => blocks.filter((b) => b.id !== block.id));
     this.focus('p-button[aria-haspopup] button');
-    const toast = this.toasts.show('Block removed', () => this.blocks.update((blocks) => insertAt(blocks, index, block)));
+    const toast = this.toasts.show('Block removed', () => {
+      this.blocks.update((blocks) => insertAt(blocks, index, block));
+      this.focus(`#block-${block.id}`);
+    });
     this.removed = { id: block.id, toast };
   }
 

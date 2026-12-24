@@ -96,12 +96,18 @@
               @if (block.action.type === 'start_flow') {
                 <div class="field">
                   <label [for]="id + '-guide'">Guide</label>
-                  <select class="select" [id]="id + '-guide'" (change)="edit(block, { action: { type: 'start_flow', flowId: $any($event.target).value } })">
+                  <select class="select" [id]="id + '-guide'" [attr.aria-describedby]="guides().length ? null : id + '-guide-hint'" (change)="edit(block, { action: { type: 'start_flow', flowId: $any($event.target).value } })">
                     <option value="" [selected]="!block.action.flowId">Choose a guide</option>
+                    @if (block.action.flowId && !isListed(block.action.flowId)) {
+                      <option [value]="block.action.flowId" selected>A guide that is not in this list</option>
+                    }
                     @for (guide of guides(); track guide.id) {
                       <option [value]="guide.id" [selected]="block.action.flowId === guide.id">{{ guide.name }}</option>
                     }
                   </select>
+                  @if (!guides().length) {
+                    <p class="hint" [id]="id + '-guide-hint'">There is no other guide to start yet.</p>
+                  }
                 </div>
               }
             }

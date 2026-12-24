@@ -86,6 +86,20 @@ describe('BlockEditor', () => {
     expect(offered).toEqual(['done', 'close', 'open_page', 'start_flow']);
   });
 
+  it('keeps a chosen guide that is not in the list, and says when there is none to choose', async () => {
+    const start: Block = { ...next, action: { type: 'start_flow', flowId: 'gone' } } as Block;
+    await show([start]);
+    await open('next');
+    const select = () => el().querySelector<HTMLSelectElement>('#block-next-guide')!;
+    expect(select().value).toBe('gone');
+    expect(el().textContent).toContain('There is no other guide to start yet.');
+    fixture.componentRef.setInput('guides', [{ id: 'g2', name: 'Second' }]);
+    await fixture.whenStable();
+    expect(select().value).toBe('gone');
+    expect(el().textContent).not.toContain('There is no other guide to start yet.');
+    expect(editor().blocks()).toEqual([start]);
+  });
+
   it('refuses a video from another site', async () => {
     await show([{ type: 'video', id: 'clip', url: '' }]);
     await open('clip');
