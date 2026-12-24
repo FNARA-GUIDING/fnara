@@ -5,11 +5,13 @@
   "type": "module",
   "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
   "files": ["dist"],
+  "sideEffects": false,
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "test": "vitest run --passWithNoTests"
   },
-  "devDependencies": { "@fnara/tsconfig": "workspace:*", "typescript": "~6.0.3", "vitest": "^5.1.2" }
+  "dependencies": { "@fnara/contracts": "workspace:*" },
+  "devDependencies": { "@fnara/tsconfig": "workspace:*", "esbuild": "^0.28.2", "jsdom": "^28.0.0", "typescript": "~6.0.3", "vitest": "^5.1.2" }
 }

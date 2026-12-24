@@ -3,6 +3,7 @@ import type { ElementTarget, Flow, FrequencyLimits, Release, Targeting } from '@
 import fixture from '@fnara/contracts/fixtures/release.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCore, type Core } from './core.js';
+import { findElement, waitForElement } from './finder.js';
 import type { Player, PlayerContext } from './players.js';
 import { chooseFlows } from './targeting.js';
 import { fakeFetch } from './testing/fake-fetch.js';
@@ -17,7 +18,7 @@ let shown: string[];
 let flows: Flow[];
 let frequency: FrequencyLimits;
 let undo: (() => void)[];
-const find = vi.fn((t: ElementTarget) => document.querySelector(t.selectors[0]!.value));
+const find = vi.fn(findElement);
 const player: Player = (flow, context) => {
   shown.push(flow.id);
   contexts[flow.id] = context;
@@ -49,7 +50,7 @@ async function load(): Promise<Core> {
   const { fetch } = fakeFetch({ '/pointer.json': { release: 1, url: '/release.json' }, '/release.json': { ...fixture, frequency, flows } });
   vi.stubGlobal('fetch', fetch);
   localStorage.removeItem('fnara:demo:release');
-  const core = createCore({ projectKey: 'demo', pointerUrl: '/pointer.json' }, { chooseFlows, loadPlayer, findElement: find });
+  const core = createCore({ projectKey: 'demo', pointerUrl: '/pointer.json' }, { chooseFlows, loadPlayer, findElement: find, waitForElement });
   await wait();
   return core;
 }
@@ -446,6 +447,34 @@ describe('triggers', () => {
     await wait(200);
     expect(find).not.toHaveBeenCalled();
     await go('/projects');
+    expect(shown).toEqual(['a']);
+  });
+
+  it('looks less often on a page where a look takes long', async () => {
+    let clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    find.mockImplementation((t) => {
+      clock += 100;
+      return findElement(t);
+    });
+    flows = [guide('a', { trigger: { type: 'element', element: target('#late') } })];
+    await load();
+    document.body.innerHTML = '<p id="late"></p>';
+    await wait(499);
+    expect(shown).toEqual([]);
+    await wait(1);
+    expect(shown).toEqual(['a']);
+    find.mockImplementation(findElement);
+  });
+
+  it('starts for an element that two selectors describe, but not when it is there twice', async () => {
+    const element: ElementTarget = { selectors: [{ kind: 'testid', value: 'gone' }, { kind: 'role', value: 'button', name: 'Save' }], grade: 'stable' };
+    flows = [guide('a', { trigger: { type: 'element', element } })];
+    document.body.innerHTML = '<button>Save</button><button>Save</button>';
+    await load();
+    expect(shown).toEqual([]);
+    document.querySelector('button')!.remove();
+    await wait(200);
     expect(shown).toEqual(['a']);
   });
 
