@@ -1,0 +1,32 @@
+<app-panel heading="All replies" flush>
+  <p-button panelEnd size="small" severity="secondary" label="Export CSV" [loading]="exporting()" [disabled]="!shown()?.replies?.length" (onClick)="export()" />
+  @if (shown(); as page) {
+    @if (page.replies.length) {
+      <ul>
+        @for (reply of page.replies; track reply.id) {
+          <li class="border-t border-line px-5 py-4 first:border-t-0">
+            <p class="flex flex-wrap items-baseline gap-x-3">
+              <a class="font-medium wrap-anywhere" [routerLink]="current.url('users/' + reply.person.id)">{{ reply.person.externalId ?? 'Visitor who is not signed in' }}</a>
+              <span class="text-small text-ink-muted">{{ dateTime(reply.startedAt) }}{{ reply.completedAt ? '' : ', stopped before the end' }}</span>
+            </p>
+            <dl class="mt-2 grid gap-2">
+              @for (answer of reply.answers; track answer.questionId) {
+                <div>
+                  <dt class="text-small text-ink-muted wrap-anywhere">{{ answer.question }}</dt>
+                  <dd class="whitespace-pre-line wrap-anywhere">{{ answer.answer }}</dd>
+                </div>
+              }
+            </dl>
+          </li>
+        }
+      </ul>
+      @if (page.next) {
+        <div class="flex justify-center border-t border-line p-4"><p-button severity="secondary" label="Show more replies" [loading]="loadingMore()" (onClick)="more()" /></div>
+      }
+    } @else {
+      <p class="p-5 text-ink-muted">Nobody has answered yet.</p>
+    }
+  } @else {
+    <div class="px-5"><app-load-state [of]="first" /></div>
+  }
+</app-panel>

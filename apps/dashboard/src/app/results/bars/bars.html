@@ -1,0 +1,49 @@
+@if (table()) {
+  <div class="overflow-x-auto">
+    <table class="w-full border-collapse text-start">
+      <thead>
+        <tr class="text-small text-ink-muted [&>th]:border-b [&>th]:border-line [&>th]:py-2 [&>th]:pe-4 [&>th]:text-start [&>th]:font-normal [&>th:last-child]:pe-0">
+          <th scope="col">{{ kind() }}</th>
+          <th scope="col" class="!text-end">People</th>
+          <th scope="col" class="!text-end">{{ wholeText() }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of rows(); track row.id) {
+          <tr class="[&>*]:border-b [&>*]:border-line [&>*]:py-2 [&>*]:pe-4 last:[&>*]:border-b-0 [&>*:last-child]:pe-0">
+            <th scope="row" class="min-w-[140px] text-start font-normal wrap-anywhere">
+              {{ row.name }}
+              @if (row.warning) {
+                <span class="block text-small text-warning-ink">{{ row.warning }}</span>
+              }
+            </th>
+            <td class="text-end tabular-nums">{{ row.count }}</td>
+            <td class="text-end tabular-nums">{{ row.share }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+} @else {
+  <ul class="grid" [class]="compact() ? 'gap-1.5' : 'gap-4'">
+    @for (row of rows(); track row.id) {
+      <li [class]="compact() ? 'flex items-center gap-3' : 'grid gap-1.5'">
+        <div [class]="compact() ? 'contents' : 'flex items-baseline justify-between gap-4'">
+          <span class="wrap-anywhere tabular-nums" [class]="compact() ? 'min-w-5 flex-none text-end' : 'min-w-0'">{{ row.name }}</span>
+          <span class="flex-none tabular-nums" [class]="compact() ? 'order-last min-w-20 text-end' : ''">
+            <b>{{ row.count }}</b><span class="sr-only"> people</span>
+            @if (row.share) {
+              <span class="ms-2 inline-block min-w-[42px] text-end text-ink-muted">{{ row.share }}</span>
+            }
+          </span>
+        </div>
+        <span class="block h-3 min-w-0 flex-1 overflow-hidden rounded-e-sm bg-surface-sunken" aria-hidden="true">
+          <span class="block h-full rounded-e-sm bg-chart-1" data-testid="bar" [style.width.%]="row.width"></span>
+        </span>
+        @if (row.warning) {
+          <p class="flex items-start gap-1.5 text-small text-warning-ink"><app-icon name="alert" [size]="16" />{{ row.warning }}</p>
+        }
+      </li>
+    }
+  </ul>
+}

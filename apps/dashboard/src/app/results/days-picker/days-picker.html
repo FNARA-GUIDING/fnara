@@ -1,0 +1,12 @@
+<div class="flex max-w-full gap-0.5 rounded-md bg-surface-sunken p-[3px]" role="group" aria-label="Period">
+  @for (period of periods; track period) {
+    <button
+      type="button"
+      class="inline-flex min-h-8 items-center rounded-[6px] px-3 text-small font-medium whitespace-nowrap text-ink-muted -outline-offset-2 aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:ring-1 aria-pressed:ring-line-strong"
+      [attr.aria-pressed]="period === days()"
+      (click)="choose(period)"
+    >
+      {{ period }} days
+    </button>
+  }
+</div>
