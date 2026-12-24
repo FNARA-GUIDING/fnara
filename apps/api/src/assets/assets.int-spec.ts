@@ -119,6 +119,19 @@ describe('uploading a picture', () => {
     expect((await fetch(checked.url)).headers.get('content-type')).toBe('image/jpeg');
   });
 
+  // A browser asks before it uploads to another origin. Node does not, so the other tests cannot see this.
+  it('lets a browser on another origin upload', async () => {
+    const { uploadUrl } = await start();
+    const preflight = await fetch(uploadUrl, {
+      method: 'OPTIONS',
+      headers: { origin: 'http://localhost:4200', 'access-control-request-method': 'PUT', 'access-control-request-headers': 'content-type' },
+    });
+    expect(preflight.ok).toBe(true);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe('*');
+    expect(preflight.headers.get('access-control-allow-methods')).toContain('PUT');
+    expect(preflight.headers.get('access-control-allow-headers')).toBe('content-type');
+  });
+
   it.each([
     ['a renamed .exe', EXE, 'image/png', /not a picture/],
     ['an SVG with a script', SCRIPT_SVG, 'image/svg+xml', /script/],

@@ -1,0 +1,94 @@
+import type { FlowType, GuideStage, ItemProblems, PublishProblem } from '@fnara/contracts';
+import { finishedGuideSchemas, releaseSchema } from '@fnara/contracts/schemas';
+import type { z } from 'zod';
+import { assemble, type LiveContent } from './release-builder.js';
+
+export interface LinkTarget {
+  name: string;
+  stage: GuideStage;
+}
+
+const EMPTY_LISTS: Record<string, string> = {
+  steps: 'Add a step.',
+  questions: 'Add a question.',
+  hotspots: 'Add a hotspot.',
+  items: 'Add an item.',
+  sections: 'Add a section.',
+  options: 'Add at least two answers.',
+  blocks: 'This is empty. Add a text, a picture or a button.',
+  selectors: 'Pick the element on the page.',
+};
+
+/** What is wrong with one draft. `targets` holds every guide of the project, with the stage it has after publishing. */
+export function draftProblems(type: FlowType, draft: unknown, targets: Map<string, LinkTarget>): PublishProblem[] {
+  const problems: PublishProblem[] = [];
+  const missing: string[] = [];
+  walk(draft, [], (value, path) => {
+    if (value.grade === 'missing' && Array.isArray(value.selectors)) {
+      missing.push(path.join('.'));
+      problems.push({ path: path.join('.'), message: 'The element was not found on the page. Pick it again.' });
+    }
+    if (typeof value.flowId === 'string') {
+      const message = linkProblem(targets.get(value.flowId));
+      if (message) problems.push({ path: [...path, 'flowId'].join('.'), message });
+    }
+  });
+  const { error } = finishedGuideSchemas[type].safeParse(draft);
+  for (const issue of error?.issues ?? []) {
+    const path = issue.path.join('.');
+    if (!missing.some((element) => path.startsWith(`${element}.`))) problems.push({ path, message: wording(issue) });
+  }
+  return problems;
+}
+
+function walk(value: unknown, path: PropertyKey[], visit: (value: Record<string, unknown>, path: PropertyKey[]) => void): void {
+  if (typeof value !== 'object' || value === null) return;
+  visit(value as Record<string, unknown>, path);
+  for (const [key, child] of Object.entries(value)) walk(child, [...path, key], visit);
+}
+
+/** A paused target is fine: the release leaves the link out until it is resumed. */
+function linkProblem(target: LinkTarget | undefined): string | undefined {
+  if (!target) return 'This starts a guide that was deleted. Choose another one.';
+  if (target.stage === 'draft') return `This starts "${target.name}", which is not published. Publish it too, or choose another guide.`;
+  if (target.stage === 'archived') return `This starts "${target.name}", which is archived. Choose another guide.`;
+  return undefined;
+}
+
+function wording(issue: z.core.$ZodIssue): string {
+  const list = issue.code === 'too_small' && issue.origin === 'array' ? EMPTY_LISTS[String(issue.path.at(-1))] : undefined;
+  return list ?? issue.message;
+}
+
+/** What is wrong between the guides that are live together. `changed`: the ones to blame when it is not about one guide. */
+export function contentProblems(content: LiveContent, changed: string[]): ItemProblems[] {
+  const { guides } = content;
+  const items = new Map<string, ItemProblems>();
+  const add = ({ id, name }: LiveContent['guides'][number], path: PropertyKey[], message: string) => {
+    if (!items.has(id)) items.set(id, { itemId: id, name, problems: [] });
+    items.get(id)!.problems.push({ path: path.join('.'), message });
+  };
+
+  const centers = guides.filter(({ type }) => type === 'resource_center');
+  for (const center of centers.filter(({ id }) => changed.includes(id))) {
+    const other = centers.find((one) => one !== center);
+    if (other) add(center, [], `Only one resource center can be live, and "${other.name}" is one too. Pause one of them.`);
+  }
+
+  // The number is not known yet, and any will do.
+  const release = assemble(content, 1);
+  const live = new Set(guides.map(({ id }) => id));
+  for (const issue of releaseSchema.safeParse(release).error?.issues ?? []) {
+    const { path } = issue;
+    // The builder takes out links to paused guides. Each draft was checked for the others.
+    if (path.at(-1) === 'flowId' && !live.has(valueAt(release, path) as string)) continue;
+    const [top, index] = path;
+    if (top === 'flows' && typeof index === 'number') add(guides[index]!, path.slice(2), wording(issue));
+    // `languages.translations.0.texts.flows.<id>.content...`
+    else if (top === 'languages') guides.filter(({ id }) => String(path[4]).startsWith(`flows.${id}.`)).forEach((guide) => add(guide, [], `A translation is wrong: ${wording(issue)}`));
+    else if (centers.length < 2) guides.filter(({ id }) => changed.includes(id)).forEach((guide) => add(guide, [], wording(issue)));
+  }
+  return [...items.values()];
+}
+
+const valueAt = (value: unknown, path: PropertyKey[]) => path.reduce((inside, key) => (inside as Record<PropertyKey, unknown> | undefined)?.[key], value);

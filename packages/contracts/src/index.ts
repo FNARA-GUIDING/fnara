@@ -11,3 +11,4 @@ export type * from './guides.js';
 export type * from './assets.js';
 export type * from './websites.js';
 export type * from './keys.js';
+export type * from './publishing.js';

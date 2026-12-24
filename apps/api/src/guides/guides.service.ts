@@ -15,6 +15,9 @@ import { checkGuideDraft } from '@fnara/contracts/schemas';
 import { Database, type Queryable } from '../database.js';
 import { ApiError } from '../http/api-error.js';
 import { invalidInput } from '../http/input.pipe.js';
+import { loadLiveContent } from '../releases/live-content.js';
+import { contentProblems } from '../releases/publish-checks.js';
+import { lockProject, requestRelease } from '../releases/release-requests.js';
 import { describeChanges } from './changes.js';
 import { STARTERS } from './starters.js';
 
@@ -28,11 +31,12 @@ const GUIDES = `
   left join content_versions v on v.id = i.live_version_id
   left join accounts a on a.id = i.draft_saved_by`;
 
-type StageAction = 'pause' | 'resume' | 'archive' | 'unarchive';
-/** `to` is SQL. The live version stays on the guide through all of these. */
+type StageAction = 'pause' | 'resume' | 'unpublish' | 'archive' | 'unarchive';
+/** `to` is SQL. The live version stays on the guide, except after `unpublish`: then only the history has it. */
 const STAGE_CHANGES: Record<StageAction, { from: GuideStage[]; to: string; refusal: string }> = {
   pause: { from: ['published'], to: `'paused'`, refusal: 'This guide is not live, so it cannot be paused.' },
   resume: { from: ['paused'], to: `'published'`, refusal: 'This guide is not paused, so it cannot be resumed.' },
+  unpublish: { from: ['published', 'paused'], to: `'draft'`, refusal: 'This guide is not published.' },
   archive: { from: ['draft', 'published', 'paused'], to: `'archived'`, refusal: 'This guide is already archived.' },
   // Never straight back to people.
   unarchive: {
@@ -43,8 +47,8 @@ const STAGE_CHANGES: Record<StageAction, { from: GuideStage[]; to: string; refus
 };
 
 /**
- * The draft is `content_items.draft`, and people see `live_version_id`. Nothing here writes a version or moves that
- * pointer: only publishing does.
+ * The draft is `content_items.draft`, and people see `live_version_id`. Only publishing (`Publisher`)
+ * writes a version or moves that pointer to one. What changes the live guides also asks for a release.
  */
 @Injectable()
 export class GuidesService {
@@ -123,19 +127,28 @@ export class GuidesService {
     });
   }
 
-  changeStage(projectId: string, id: string, action: StageAction): Promise<Guide> {
+  changeStage(projectId: string, accountId: string, id: string, action: StageAction): Promise<Guide> {
     const { from, to, refusal } = STAGE_CHANGES[action];
     return this.db.transaction(async (tx) => {
+      await lockProject(tx, projectId);
       const { stage } = await lock(tx, projectId, id);
       if (!from.includes(stage)) throw new ApiError('conflict', refusal);
-      await tx.query(`update content_items set stage = (${to})::content_stage where project_id = $1 and id = $2`, [projectId, id]);
-      return this.one(projectId, id, tx);
+      await tx.query(
+        `update content_items set stage = (${to})::content_stage, live_version_id = case when $3 then null else live_version_id end
+         where project_id = $1 and id = $2`,
+        [projectId, id, action === 'unpublish'],
+      );
+      const guide = await this.one(projectId, id, tx);
+      if (guide.stage === 'published') await checkTogether(tx, projectId, id);
+      if (stage === 'published' || guide.stage === 'published') await requestRelease(tx, projectId, accountId);
+      return guide;
     });
   }
 
-  delete(projectId: string, id: string): Promise<void> {
+  delete(projectId: string, accountId: string, id: string): Promise<void> {
     return this.db.transaction(async (tx) => {
-      await lock(tx, projectId, id);
+      await lockProject(tx, projectId);
+      const { stage } = await lock(tx, projectId, id);
       // Buttons, checklist items and the resource center all name the other guide in `flowId`.
       const users = await tx.query<{ name: string }>(
         `select i.name from content_items i left join content_versions v on v.id = i.live_version_id
@@ -147,6 +160,7 @@ export class GuidesService {
       );
       if (users.length > 0) throw new ApiError('conflict', stillUsed(users.map((user) => user.name)));
       await tx.query('delete from content_items where project_id = $1 and id = $2', [projectId, id]);
+      if (stage === 'published') await requestRelease(tx, projectId, accountId);
     });
   }
 
@@ -213,6 +227,12 @@ async function lock(tx: Queryable, projectId: string, id: string): Promise<{ typ
   );
   if (!guide) throw noGuide();
   return guide;
+}
+
+/** Others may have gone live while this guide was paused, such as another resource center. */
+async function checkTogether(tx: Queryable, projectId: string, id: string): Promise<void> {
+  const [item] = contentProblems(await loadLiveContent(tx, projectId), [id]);
+  if (item) throw new ApiError('conflict', `This guide cannot be resumed. "${item.name}": ${item.problems[0]!.message}`);
 }
 
 /** Keeps the folder until the transaction ends. */

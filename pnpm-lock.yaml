@@ -438,10 +438,20 @@ importers:
   packages/tsconfig: {}
 
   packages/ui-primitives:
+    dependencies:
+      '@fnara/contracts':
+        specifier: workspace:*
+        version: link:../contracts
     devDependencies:
       '@fnara/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      jsdom:
+        specifier: ^28.0.0
+        version: 28.1.0
       typescript:
         specifier: ~6.0.3
         version: 6.0.3

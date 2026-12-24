@@ -196,7 +196,7 @@ const TEXT_FIELDS = new Set([
 ]);
 
 /** Follows a translation key (see `Translation`) and tells whether it ends at a text people see. */
-function isTranslatable(release: Release, key: string): boolean {
+export function isTranslatable(release: Release, key: string): boolean {
   const parts = key.split('.');
   if (!TEXT_FIELDS.has(parts.at(-1) ?? '')) return false;
   let value: unknown = release;

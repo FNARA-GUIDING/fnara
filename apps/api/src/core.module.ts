@@ -12,6 +12,7 @@ import { KnownKeys } from './sdk/known-keys.js';
 import { DEFAULT_LIMITS, LIMITS, RateLimits } from './sdk/rate-limits.js';
 import { SdkAccess } from './sdk/sdk-access.js';
 import { SdkGuard } from './sdk/sdk.guard.js';
+import { Storage } from './storage.js';
 import { TurnedAway } from './sdk/turned-away.js';
 
 /**
@@ -23,7 +24,7 @@ const websiteCheck =
   async (_origin: string, request: Request) =>
     request.method === 'OPTIONS' || (await sdk.check(request)).websiteAllowed;
 
-/** What every feature relies on: sign-in, input checks, errors and the database. */
+/** What every feature relies on: sign-in, input checks, errors, the database and storage. */
 @Global()
 @Module({})
 export class CoreModule {
@@ -43,9 +44,10 @@ export class CoreModule {
         KnownKeys,
         RateLimits,
         SdkAccess,
+        Storage,
         TurnedAway,
       ],
-      exports: [ENV, Database, KnownKeys],
+      exports: [ENV, Database, KnownKeys, Storage],
     };
   }
 }

@@ -16,6 +16,7 @@ import { withRequestContext } from './http/request-context.js';
 import { KeysController } from './keys/keys.controller.js';
 import { ProjectKeys } from './keys/project-keys.js';
 import { MeController } from './me.controller.js';
+import { ReleasesModule } from './releases/releases.module.js';
 import { isSdkPath } from './sdk/sdk-access.js';
 import { WebsitesController } from './websites/websites.controller.js';
 
@@ -29,7 +30,7 @@ const readSdkBody = express.json({ type: ['application/json', 'text/plain'], rev
 })
 export class AppModule {
   static with(env: Env): DynamicModule {
-    return { module: AppModule, imports: [CoreModule.with(env), AssetsModule, GuidesModule] };
+    return { module: AppModule, imports: [CoreModule.with(env), AssetsModule, GuidesModule, ReleasesModule] };
   }
 }
 
