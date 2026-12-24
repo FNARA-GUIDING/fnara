@@ -150,8 +150,16 @@ Each app also gets its own `.env.example` or env notes.
   Answers add what happened since, read from `events`. What changes the past changes the summaries in the same transaction: an event that arrives late, and `identify`.
   Both lock the project's row in `summaries` with `for share`; code that moves or adds events must do the same. `ResultsService` reads everything in one snapshot.
 - **Load test of the overview.** `apps/api/overview-load-test.mjs` makes 10 million events in a database of its own and measures.
-  Measured locally on 4 shared cores, with 100,000 people: a median of 102 to 125 ms and a 95th percentile of 126 to 220 ms.
-  Right after the first sum of all events, during vacuum: up to 262 and 601 ms.
+  Measured locally on 4 shared cores, with 100,000 people, over 7, 30 and 90 days. The target is 300 ms for the overview; results of one guide have none.
+
+  | Overview | Median | 95th percentile | Slowest |
+  |---|---|---|---|
+  | Load 3 to 4 | 89 to 97 ms | 110 to 130 ms | 207 ms |
+  | With 1,180 events that are not summed yet, load falling from 27 to 13 | 99 to 145 ms | 118 to 228 ms | 308 ms |
+  | 16 other busy processes, load 17 to 28 | 151 to 161 ms | 210 to 314 ms | 494 ms |
+  | Right after the first sum of all 10 million events, during vacuum | 140 to 195 ms | 203 to 1,228 ms | 3,661 ms |
+
+  Results of one guide: a median of 266 to 361 ms, and up to 862 ms with the busy processes.
 - **Load test.** `node apps/api/load-test.mjs` sends 500 events a second and counts what arrived. Its first lines say how to run it.
 
 Guides (`apps/api/src/guides`):
