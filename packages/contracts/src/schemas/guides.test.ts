@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import release from '../../fixtures/release.json' with { type: 'json' };
 import type { FlowType } from '../flows.js';
-import { checkGuideDraft, finishedGuideSchemas, restoreGuideVersionSchema, saveGuideDraftSchema } from './index.js';
+import {
+  checkGuideDraft,
+  createGuideSchema,
+  finishedGuideSchemas,
+  restoreGuideVersionSchema,
+  saveFolderSchema,
+  saveGuideDraftSchema,
+  updateGuideSchema,
+} from './index.js';
 
 const flows = release.flows.map(({ type, targeting, content }) => ({ type: type as FlowType, draft: { targeting, content } }));
 const targeting = { pages: [], people: { match: 'all', rules: [] }, trigger: { type: 'page_load' }, repeat: 'once', delaySeconds: 0, priority: 1 };
@@ -71,4 +79,11 @@ it('takes a revision that Postgres can hold', () => {
     expect(saveGuideDraftSchema.safeParse({ revision, draft: {} }).success).toBe(success);
     expect(restoreGuideVersionSchema.safeParse({ revision }).success).toBe(success);
   }
+});
+
+it.each(['a\ud83d', '\ude00a', 'a\0b'])('refuses the name %j, which cannot be stored', (name) => {
+  for (const result of [createGuideSchema.safeParse({ type: 'tour', name }), updateGuideSchema.safeParse({ name }), saveFolderSchema.safeParse({ name })]) {
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([['name']]);
+  }
+  expect(saveFolderSchema.safeParse({ name: 'Hi \u{1f600}' }).success).toBe(true);
 });

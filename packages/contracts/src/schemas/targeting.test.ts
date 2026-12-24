@@ -59,6 +59,16 @@ describe('targeting', () => {
     expect(ok(pageRuleSchema, { op: 'url_matches', value, join: 'and' })).toBe(true);
   });
 
+  it.each([
+    ['groups', '('.repeat(40_000) + ')'.repeat(40_000)],
+    ['open brackets', '['.repeat(60_000)],
+  ])('refuses a very long pattern of %s without checking it further', (_, value) => {
+    const start = Date.now();
+    const { error } = pageRuleSchema.safeParse({ op: 'url_matches', value, join: 'and' });
+    expect(Date.now() - start).toBeLessThan(200);
+    expect(error?.issues).toMatchObject([{ code: 'too_big', path: ['value'] }]);
+  });
+
   it('accepts a parameter with or without a value', () => {
     for (const value of ['tab', 'tab=1', 'tab=']) expect(ok(pageRuleSchema, { op: 'has_param', value, join: 'and' })).toBe(true);
   });

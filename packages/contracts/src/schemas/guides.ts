@@ -12,7 +12,11 @@ import {
 } from './flows.js';
 import { targetingSchema } from './targeting.js';
 
-const nameSchema = z.string().trim().min(1, 'Must not be empty').max(200);
+/** Postgres refuses a NUL character. Half an emoji is left when a text is cut at a fixed length; JSON with it is refused too. */
+const isStorable = (value: string) => !value.includes('\0') && !/\p{Surrogate}/u.test(value);
+const NOT_STORABLE = 'Contains a broken character. Remove it and try again';
+
+const nameSchema = z.string().trim().min(1, 'Must not be empty').max(200).refine(isStorable, NOT_STORABLE);
 /** Up to the largest integer of Postgres. */
 const revisionSchema = z.number().int().positive().max(2_147_483_647);
 
@@ -76,7 +80,7 @@ function isUnfinished(issue: z.core.$ZodIssue): boolean {
 
 /** Goes as deep as the draft does, so only for one that passed the schema. */
 function problemsInside(value: unknown, path: PropertyKey[] = []): DraftProblem[] {
-  if (typeof value === 'string') return isStorable(value) ? [] : [{ path, message: 'Contains a broken character. Remove it and try again' }];
+  if (typeof value === 'string') return isStorable(value) ? [] : [{ path, message: NOT_STORABLE }];
   if (typeof value !== 'object' || value === null) return [];
   const problems: DraftProblem[] = [];
   if (Array.isArray(value)) {
@@ -85,9 +89,4 @@ function problemsInside(value: unknown, path: PropertyKey[] = []): DraftProblem[
   }
   for (const [key, child] of Object.entries(value)) problems.push(...problemsInside(child, [...path, Array.isArray(value) ? Number(key) : key]));
   return problems;
-}
-
-/** Postgres refuses JSON with a NUL character or half an emoji, which is left when a text is cut at a fixed length. */
-function isStorable(value: string): boolean {
-  return !value.includes('\0') && !/\p{Surrogate}/u.test(value);
 }

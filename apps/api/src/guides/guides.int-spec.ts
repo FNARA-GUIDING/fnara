@@ -210,6 +210,24 @@ describe('the draft', () => {
     expect(await get(guide)).toEqual(guide);
   });
 
+  it.each(['a\ud83d', 'a\0b'])('refuses the name %j, which cannot be stored', async (name) => {
+    const refused = { status: 400, body: { code: 'invalid_input', fields: [{ path: 'name' }] } };
+    expect(await refusal('POST', '/guides', { type: 'tour', name })).toMatchObject(refused);
+    expect(await refusal('POST', '/folders', { name })).toMatchObject(refused);
+  });
+
+  it('refuses a very long page pattern at once', async () => {
+    const guide = await create('tour');
+    const value = '('.repeat(40_000) + ')'.repeat(40_000);
+    const draft = { ...guide.draft, targeting: { ...guide.draft.targeting, pages: [{ op: 'url_matches', value, join: 'and' }] } };
+    const start = performance.now();
+    expect(await refusal('PUT', `/guides/${guide.id}/draft`, { revision: 1, draft })).toMatchObject({
+      status: 400,
+      body: { fields: [{ path: 'draft.targeting.pages.0.value' }] },
+    });
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
   it('refuses a revision that is too large', async () => {
     const guide = await create('tour');
     await publish(guide);
