@@ -185,6 +185,30 @@ describe('core', () => {
     expect(sessionStorage).toHaveLength(0);
   });
 
+  it('remembers opened hotspots over a page load, until someone else signs in or the person is forgotten', async () => {
+    const openedNow = async (core: Core) => {
+      player.mockClear();
+      core.start(TOUR);
+      await settle();
+      return context().opened;
+    };
+    const first = create();
+    first.identify('u1');
+    expect(await openedNow(first)).toEqual([]);
+    context().saveOpened(['filter']);
+
+    const second = create();
+    expect(await openedNow(second)).toEqual(['filter']);
+    const { saveOpened } = context();
+    second.identify('u2');
+    // A guide of the person before.
+    saveOpened(['filter']);
+    expect(await openedNow(second)).toEqual([]);
+    context().saveOpened(['sync']);
+    second.reset();
+    expect(await openedNow(second)).toEqual([]);
+  });
+
   it('goes on with an open tour after a page load, until someone else signs in', async () => {
     const first = create();
     first.identify('u1');
