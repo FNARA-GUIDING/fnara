@@ -1,24 +1,19 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
-import { CardModule } from 'primeng/card';
 import { InputTextModule } from 'primeng/inputtext';
-import { MessageModule } from 'primeng/message';
-import { PasswordModule } from 'primeng/password';
 import { AuthService } from '../../core/auth/auth.service';
 import { safeReturnUrl } from '../../core/auth/return-url';
+import { Callout } from '../../ui/callout/callout';
+import { AuthPage } from '../auth-page/auth-page';
 
 export const MIN_PASSWORD_LENGTH = 8;
-
-function passwordsMatch(group: AbstractControl): ValidationErrors | null {
-  return group.get('password')?.value === group.get('confirm')?.value ? null : { mismatch: true };
-}
 
 @Component({
   selector: 'app-signup',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, RouterLink, ButtonModule, CardModule, InputTextModule, MessageModule, PasswordModule],
+  imports: [ReactiveFormsModule, RouterLink, AuthPage, ButtonModule, Callout, InputTextModule],
   templateUrl: './signup.html',
 })
 export class Signup {
@@ -30,21 +25,31 @@ export class Signup {
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
   readonly confirmationSent = signal(false);
-  readonly form = inject(FormBuilder).nonNullable.group(
-    {
-      email: ['', [Validators.required, Validators.email]],
-      password: ['', [Validators.required, Validators.minLength(MIN_PASSWORD_LENGTH)]],
-      confirm: ['', [Validators.required]],
-    },
-    { validators: passwordsMatch },
-  );
+  /** From the first try on, so nobody is told off while typing. */
+  private readonly showWrong = signal(false);
+  readonly form = inject(FormBuilder).nonNullable.group({
+    name: ['', [Validators.required, Validators.pattern(/\S/)]],
+    email: ['', [Validators.required, Validators.email]],
+    password: ['', [Validators.required, Validators.minLength(MIN_PASSWORD_LENGTH)]],
+  });
+
+  protected isWrong(field: 'name' | 'email' | 'password'): boolean {
+    return this.showWrong() && this.form.controls[field].invalid;
+  }
 
   async submit(): Promise<void> {
-    if (this.form.invalid) return;
+    if (this.loading()) return;
+    if (this.form.invalid) {
+      this.showWrong.set(true);
+      const { name, email } = this.form.controls;
+      return this.error.set(
+        name.invalid || email.invalid ? 'Enter your name and a work email.' : `Choose a password with at least ${MIN_PASSWORD_LENGTH} characters.`,
+      );
+    }
     this.loading.set(true);
     this.error.set(null);
-    const { email, password } = this.form.getRawValue();
-    const result = await this.auth.signUp(email, password);
+    const { name, email, password } = this.form.getRawValue();
+    const result = await this.auth.signUp(name.trim(), email, password);
     this.loading.set(false);
     if (result.error) return this.error.set(result.error);
     if (result.needsConfirmation) return this.confirmationSent.set(true);

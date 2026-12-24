@@ -1,0 +1,10 @@
+@switch (status()) {
+  @case ('published') { <app-badge tone="success" dot="full">Live</app-badge> }
+  @case ('scheduled') { <app-badge tone="primary">Scheduled</app-badge> }
+  @case ('draft') { <app-badge dot="empty"><span class="text-ink">Draft</span></app-badge> }
+  @case ('paused') { <app-badge>Paused</app-badge> }
+  @case ('archived') { <app-badge>Archived</app-badge> }
+}
+@if (changed()) {
+  <app-badge tone="waiting" dot="waiting">Unpublished changes</app-badge>
+}

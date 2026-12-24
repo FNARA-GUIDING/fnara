@@ -1,0 +1,15 @@
+@if (toasts.current(); as toast) {
+  <div
+    class="flex min-h-12 max-w-[min(440px,calc(100vw-32px))] items-center gap-3 rounded-md bg-ink px-4 py-2.5 text-surface shadow-overlay"
+    (mouseenter)="toasts.pause()"
+    (mouseleave)="toasts.resume()"
+    (focusin)="toasts.pause()"
+    (focusout)="toasts.resume()"
+  >
+    <app-icon name="circleCheck" />
+    <span class="min-w-0 flex-1">{{ toast.text }}</span>
+    @if (toast.undo) {
+      <button type="button" class="min-h-7 font-medium underline underline-offset-3 focus-visible:outline-surface" (click)="toasts.undo()">Undo</button>
+    }
+  </div>
+}

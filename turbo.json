@@ -1,6 +1,6 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "globalDependencies": ["eslint.config.mjs", "pnpm-lock.yaml"],
+  "globalDependencies": ["eslint.config.mjs", "scripts/check-colors*.mjs", "pnpm-lock.yaml"],
   "tasks": {
     "build": { "dependsOn": ["^build"], "outputs": ["dist/**", ".angular/**"] },
     "build:deploy": { "dependsOn": ["^build"], "env": ["SUPABASE_URL", "SUPABASE_ANON_KEY"], "outputs": ["dist/**", ".angular/**"] },
@@ -8,7 +8,7 @@
     "typecheck": { "dependsOn": ["^build"] },
     "test": { "dependsOn": ["^build"], "outputs": ["coverage/**"] },
     "test:int": { "dependsOn": ["^build"], "cache": false },
-    "test:browser": { "dependsOn": ["^build"], "cache": false, "passThroughEnv": ["CI", "DEMO_PORT", "PLAYWRIGHT_*"] },
+    "test:browser": { "dependsOn": ["^build"], "cache": false, "passThroughEnv": ["CI", "DASHBOARD_PORT", "DEMO_PORT", "PLAYWRIGHT_*"] },
     "dev": { "dependsOn": ["^build"], "cache": false, "persistent": true, "passThroughEnv": ["DEMO_PORT"] }
   }
 }

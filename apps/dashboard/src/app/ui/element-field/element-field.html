@@ -1,0 +1,25 @@
+<span class="field-label" [id]="id + '-label'">{{ label() }}</span>
+<button
+  type="button"
+  class="flex w-full items-start gap-3 rounded-md border border-line-strong bg-surface p-3 text-start hover:bg-surface-sunken"
+  [id]="id"
+  [attr.aria-labelledby]="id + '-label ' + id"
+  (click)="pick.emit()"
+>
+  @if (chosen(); as chosen) {
+    <app-icon-tile name="crosshair" />
+    <span class="min-w-0 flex-1">
+      <span class="block font-medium wrap-anywhere">{{ chosen.name }}</span>
+      <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-ink-muted">
+        <app-badge [tone]="chosen.grade.tone" [dot]="chosen.grade.dot">{{ chosen.grade.label }}</app-badge>
+        {{ chosen.grade.hint }}
+      </span>
+    </span>
+  } @else {
+    <app-icon-tile name="plus" tone="neutral" />
+    <span class="min-w-0 flex-1">
+      <span class="block font-medium">{{ emptyLabel() }}</span>
+      <span class="block text-small text-ink-muted">{{ emptyHint() }}</span>
+    </span>
+  }
+</button>
