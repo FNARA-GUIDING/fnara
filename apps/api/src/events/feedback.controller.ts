@@ -5,6 +5,7 @@ import { Public } from '../access/access.js';
 import { Database, type Queryable } from '../database.js';
 import { ApiError } from '../http/api-error.js';
 import { ProjectKeys } from '../keys/project-keys.js';
+import { keepProject } from '../releases/release-requests.js';
 import { SdkProjectId } from '../sdk/sdk-access.js';
 import { saveReaction } from '../updates/reactions.js';
 import { People } from './people.js';
@@ -45,6 +46,7 @@ export class FeedbackController {
   private async save(projectId: string, person: EventPerson, write: (tx: Queryable, personId: string) => Promise<boolean>): Promise<void> {
     await checkSignature(this.keys, projectId, person);
     await this.db.transaction(async (tx) => {
+      await keepProject(tx, projectId);
       const { id, merged_into } = await this.people.lock(tx, person.type === 'known' ? 'external_id' : 'anonymous_id', projectId, person.id);
       if (!(await write(tx, merged_into ?? id))) throw new ApiError('not_found');
     });

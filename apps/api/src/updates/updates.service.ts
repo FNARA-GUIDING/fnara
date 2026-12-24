@@ -94,7 +94,10 @@ export class UpdatesService {
 
   async changes(projectId: string, id: string): Promise<GuideChanges> {
     const [update] = await this.db.query<{ draft: UpdateDraft; live: UpdateDraft | null }>(
-      `select ${DRAFT} as draft, v.body as live from ${UPDATES} where i.project_id = $1 and i.id = $2`,
+      `select ${DRAFT} as draft,
+         -- A deleted label is gone from what people see too.
+         v.body || jsonb_build_object('labelIds', (select coalesce(jsonb_agg(id), '[]') from update_labels where project_id = $1 and v.body -> 'labelIds' ? id::text)) as live
+       from ${UPDATES} where i.project_id = $1 and i.id = $2`,
       [projectId, id],
     );
     if (!update) throw missing('update');

@@ -229,6 +229,12 @@ describe('collections', () => {
     expect(await w.send('PATCH', `/articles/${b.id}`, { collectionId: crypto.randomUUID() })).toMatchObject({ status: 400, body: { fields: [{ path: 'collectionId' }] } });
   });
 
+  it.each(['/articles/order', '/collections/order', '/update-labels/order'])('%s takes as many ids as the contract allows', async (path) => {
+    const ids = Array.from({ length: 5_000 }, () => crypto.randomUUID());
+    expect((await w.send('PUT', path, { ids })).status).toBe(204);
+    expect((await w.send('PUT', path, { ids: [...ids, crypto.randomUUID()] })).status).toBe(400);
+  });
+
   it('deleting one says what happens to its articles, and asks first', async () => {
     const top = await collection('Top');
     const inside = await collection('Inside', top.id);

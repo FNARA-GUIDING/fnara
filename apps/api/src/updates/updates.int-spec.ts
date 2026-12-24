@@ -1,5 +1,6 @@
 import type { ApiErrorBody, GuideVersion, ProductUpdate, PublicUpdatesPage, PublishResult, Update, UpdateDraft, UpdateLabel, UpdateSummary, UpdatesPageSettings } from '@fnara/contracts';
 import { productUpdateSchema } from '@fnara/contracts/schemas';
+import { Database } from '../database.js';
 import { loadEnv } from '../env.js';
 import { startWorkspace } from '../testing/workspace.js';
 
@@ -157,7 +158,9 @@ it('a label changes in what is live, and asks for a release only then', async ()
   expect(await w.send('POST', '/update-labels', { text: 'Improved', color: '#000000' })).toMatchObject({ status: 409 });
   await w.ok('DELETE', `/update-labels/${used.id}`);
   expect((await inRelease())[0]!.labels).toEqual([]);
-  expect((await get(update.id)).draft.labelIds).toEqual([]);
+  expect(await get(update.id)).toMatchObject({ hasUnpublishedChanges: false, draft: { labelIds: [] } });
+  // Publishing would change nothing for people.
+  expect(await w.ok('GET', `/updates/${update.id}/changes`)).toEqual({ changes: [] });
 });
 
 it('the release has the newest 100, and the public page has the others too', async () => {
@@ -264,6 +267,34 @@ describe('reactions', () => {
     await w.publish(draft.id);
     await w.newProject();
     expect((await onPage(await openPage(), draft.id, 'browser', 'love')).status).toBe(404);
+  });
+
+  it('for a project that is being deleted do not keep the others waiting', async () => {
+    const slug = await openPage();
+    const update = await create();
+    const article = await w.ok<{ id: string }>('POST', '/articles', { title: 'Help' });
+    await w.publish(update.id);
+    // Known by now, as on a page that people are reading.
+    expect((await onPage(slug, update.id, 'browser', 'love')).status).toBe(204);
+    expect((await inApp(update.id, 'ann', 'love')).status).toBe(204);
+    const started = Date.now();
+    await w.admin.query('begin');
+    try {
+      await w.admin.query('delete from projects where id = $1', [w.project()]);
+      // Each kind alone is more than the pool has connections.
+      const refused = Array.from({ length: 15 }, (_, i) => [
+        inApp(update.id, `p${i}`, 'love'),
+        w.sdk('article-feedback', { person: { type: 'anonymous', id: `a${i}` }, articleId: article.id, helpful: true }),
+        onPage(slug, update.id, `browser-${i}`, 'love'),
+        onPage(slug, update.id, 'browser', null),
+      ]).flat();
+      // Any other project: this one waits for a free connection too.
+      await w.app.get(Database).query('select 1');
+      expect(new Set((await Promise.all(refused)).map(({ status }) => status))).toEqual(new Set([404]));
+      expect(Date.now() - started).toBeLessThan(2_000);
+    } finally {
+      await w.admin.query('rollback');
+    }
   });
 
   it('from a known person must be signed when the project has a secret', async () => {

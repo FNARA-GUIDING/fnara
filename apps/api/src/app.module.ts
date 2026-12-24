@@ -47,10 +47,10 @@ export function configureApp(app: NestExpressApplication): void {
   // Not `app.use(readSdkBody)`: Nest would take it for its own parser, and add none for the other routes.
   app.use((request: Request, response: Response, next: NextFunction) => (isSdkPath(request.path) ? readSdkBody(request, response, next) : next()));
   app.enableCors(corsPolicies(env.API_CORS_ORIGINS, app.get(WEBSITE_CHECK)));
-  // A long guide or article does not fit in the usual 100 KB. After CORS, or the dashboard could not read why a body was refused.
-  app.useBodyParser('json', { limit: '1mb', type: isDraft });
+  // A long guide or article, or the order of thousands of them, does not fit in the usual 100 KB. After CORS, or the dashboard could not read why a body was refused.
+  app.useBodyParser('json', { limit: '1mb', type: canBeLong });
   app.useBodyParser('json');
 }
 
-const isDraft = ({ method, url = '', headers }: IncomingMessage) =>
-  method === 'PUT' && /^\/v1\/projects\/[^/]+\/(?:guides|articles|updates)\/[^/]+\/draft\/?$/i.test(url) && /^application\/json\b/i.test(headers['content-type'] ?? '');
+const canBeLong = ({ method, url = '', headers }: IncomingMessage) =>
+  method === 'PUT' && /^\/v1\/projects\/[^/]+\/(?:(?:guides|articles|updates)\/[^/]+\/draft|(?:articles|collections|update-labels)\/order)\/?$/i.test(url) && /^application\/json\b/i.test(headers['content-type'] ?? '');

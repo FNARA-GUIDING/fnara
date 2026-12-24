@@ -16,21 +16,31 @@ export interface PageContent {
 export const languageOf = ({ languages }: PageContent, code?: string): Language =>
   languages.find((language) => language.code.toLowerCase() === code?.toLowerCase()) ?? languages[0] ?? { code: 'en', direction: 'ltr' };
 
+type PictureUrl = (key: string) => string;
+
 /** What people may see now. The date is looked at here, so an update appears by itself. */
-export function visibleUpdates(page: PageContent, { code }: Language, pictureUrl: (key: string) => string): ProductUpdate[] {
-  return page.updates
-    .filter(({ publishAt }) => Date.parse(publishAt) <= Date.now())
-    .map((update) => localized(toProductUpdate(update, pictureUrl), `updates.${update.id}`, update.translations[code] ?? {}))
-    .map((update) => ({ ...update, blocks: update.blocks.filter(worksOutsideTheApp) }));
+const visible = ({ updates }: PageContent) => updates.filter(({ publishAt }) => Date.parse(publishAt) <= Date.now());
+
+/** Copies every block, and a page can have a thousand updates: only for what goes into the answer. */
+function inLanguage(update: LiveUpdate, { code }: Language, pictureUrl: PictureUrl): ProductUpdate {
+  const blocks = update.blocks.filter(worksOutsideTheApp);
+  return localized(toProductUpdate({ ...update, blocks }, pictureUrl), `updates.${update.id}`, update.translations[code] ?? {});
 }
 
 /** A guide and a path like /billing exist only on the customer's own site. */
 const worksOutsideTheApp = (block: Block) => block.type !== 'button' || (block.action.type === 'open_page' && !block.action.url.startsWith('/'));
 
-export function pageAnswer(page: PageContent, language: Language, updates: ProductUpdate[]): PublicUpdatesPage {
+export function pageAnswer(page: PageContent, language: Language, pictureUrl: PictureUrl): PublicUpdatesPage {
   const { title, theme, languages } = page;
-  const headers = updates.map(({ id, title, summary, cover, labels, publishAt }) => ({ id, title, summary, cover, labels, publishAt }));
-  return { title, theme, language, languages, updates: headers };
+  const updates = visible(page)
+    .map((update) => inLanguage({ ...update, blocks: [] }, language, pictureUrl))
+    .map(({ id, title, summary, cover, labels, publishAt }) => ({ id, title, summary, cover, labels, publishAt }));
+  return { title, theme, language, languages, updates };
+}
+
+export function updateAnswer(page: PageContent, id: string, language: Language, pictureUrl: PictureUrl): ProductUpdate | undefined {
+  const update = visible(page).find((one) => one.id === id);
+  return update && inLanguage(update, language, pictureUrl);
 }
 
 const MAX_FEED = 30;
@@ -40,8 +50,10 @@ const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;'
 const xml = (text: string) => text.replace(NOT_IN_XML, '').replace(/[&<>"']/g, (character) => ESCAPES[character]!);
 
 /** RSS 2.0. `pageUrl` is where people read the page. */
-export function feedOf({ title }: PageContent, { code }: Language, updates: ProductUpdate[], pageUrl: string): string {
-  const items = updates.slice(0, MAX_FEED).map((update) => {
+export function feedOf(page: PageContent, language: Language, pictureUrl: PictureUrl, pageUrl: string): string {
+  const title = xml(page.title);
+  const newest = visible(page).slice(0, MAX_FEED);
+  const items = newest.map((one) => inLanguage(one, language, pictureUrl)).map((update) => {
     const link = xml(`${pageUrl}/${update.id}`);
     return `<item>
 <title>${xml(update.title)}</title>
@@ -55,10 +67,10 @@ ${update.labels.map(({ text }) => `<category>${xml(text)}</category>\n`).join(''
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
 <channel>
-<title>${xml(title)}</title>
+<title>${title}</title>
 <link>${xml(pageUrl)}</link>
-<description>${xml(title)}</description>
-<language>${xml(code)}</language>
+<description>${title}</description>
+<language>${xml(language.code)}</language>
 ${items.join('')}</channel>
 </rss>
 `;
