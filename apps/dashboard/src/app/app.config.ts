@@ -1,14 +1,16 @@
 import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
-import { provideRouter } from '@angular/router';
+import { RouteReuseStrategy, provideRouter, withInMemoryScrolling } from '@angular/router';
 import { providePrimeNG } from 'primeng/config';
 
 import { routes } from './app.routes';
+import { WorkspaceReuse } from './core/workspaces/workspace-reuse';
 import { DARK_MODE_SELECTOR, FnaraPreset } from './theme';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
-    provideRouter(routes),
+    provideRouter(routes, withInMemoryScrolling({ scrollPositionRestoration: 'enabled' })),
+    { provide: RouteReuseStrategy, useClass: WorkspaceReuse },
     providePrimeNG({
       theme: {
         preset: FnaraPreset,

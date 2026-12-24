@@ -1,0 +1,115 @@
+@if (current.workspace(); as workspace) {
+  <div class="min-[861px]:grid min-[861px]:grid-cols-[232px_minmax(0,1fr)]" (keydown.escape)="closeDrawer()">
+    @if (drawerOpen()) {
+      <button type="button" class="fixed inset-0 z-30 bg-scrim" aria-label="Close navigation" (click)="closeDrawer()"></button>
+    }
+    <aside
+      #sidebar
+      class="inset-y-0 start-0 z-40 flex h-dvh flex-col gap-1 overflow-y-auto border-e border-line bg-ground px-3 py-4 max-[860px]:fixed max-[860px]:w-[280px] min-[861px]:sticky min-[861px]:top-0"
+      [class]="drawerOpen() ? 'max-[860px]:shadow-overlay' : 'max-[860px]:invisible max-[860px]:-translate-x-full'"
+      aria-label="Sidebar"
+    >
+      <button
+        type="button"
+        class="mb-2 flex w-full items-center gap-2.5 rounded-md p-1.5 text-start hover:bg-surface-sunken"
+        aria-haspopup="menu"
+        (click)="workspaceMenu.toggle($event)"
+      >
+        <app-logo [size]="34" />
+        <span class="min-w-0 flex-1">
+          <span class="sr-only">Workspace:</span>
+          <span class="block truncate font-display font-semibold">{{ workspace.name }}</span>
+          <span class="block truncate text-small text-ink-muted">{{ websiteName(workspace.website) }}</span>
+        </span>
+        <app-icon name="chevronDown" [size]="16" />
+      </button>
+      <app-menu #workspaceMenu heading="Switch workspace" [groups]="switcher()" />
+
+      <nav aria-label="Main">
+        @for (group of navigation; track $index) {
+          @if (group.heading) {
+            <h2 class="px-2.5 pt-3 pb-1 text-small font-medium text-ink-muted">{{ group.heading }}</h2>
+          }
+          @for (page of group.pages; track page.path) {
+            <ng-container [ngTemplateOutlet]="pageLink" [ngTemplateOutletContext]="{ $implicit: page }" />
+          }
+        }
+      </nav>
+
+      <div class="mt-auto grid gap-0.5 pt-4">
+        <ng-container [ngTemplateOutlet]="pageLink" [ngTemplateOutletContext]="{ $implicit: docs }" />
+        <button
+          type="button"
+          class="flex w-full items-center gap-2.5 rounded-md p-1.5 text-start hover:bg-surface-sunken"
+          aria-haspopup="menu"
+          (click)="accountMenuPanel.toggle($event)"
+        >
+          <app-avatar [name]="name()" />
+          <span class="min-w-0 flex-1 truncate font-medium"><span class="sr-only">Account: </span>{{ name() }}</span>
+          <app-icon name="more" [size]="16" />
+        </button>
+        <app-menu #accountMenuPanel [heading]="email()" [groups]="accountMenu" />
+      </div>
+    </aside>
+
+    <div class="min-w-0" [inert]="drawerOpen()">
+      <header class="sticky top-0 z-10 flex min-h-[60px] items-center gap-2 border-b border-line bg-ground px-4 py-2.5 min-[861px]:gap-3 min-[861px]:px-5 min-[1001px]:px-8">
+        <button
+          #drawerButton
+          type="button"
+          class="grid size-10 flex-none place-items-center rounded-md hover:bg-surface-sunken min-[861px]:hidden"
+          aria-label="Open navigation"
+          (click)="openDrawer()"
+        >
+          <app-icon name="menu" />
+        </button>
+        <button
+          type="button"
+          class="flex size-10 min-w-0 flex-none items-center justify-center gap-2 rounded-md border border-line-strong bg-surface text-ink-muted hover:border-ink-muted min-[861px]:w-auto min-[861px]:flex-[0_1_340px] min-[861px]:justify-start min-[861px]:px-3"
+          aria-keyshortcuts="Control+K"
+          (click)="openSearch()"
+        >
+          <app-icon name="search" [size]="16" />
+          <span class="truncate max-[860px]:sr-only">Search or jump to</span>
+          <kbd class="ms-auto rounded-sm border border-line-strong px-1.5 font-mono text-small max-[860px]:hidden" aria-hidden="true">Ctrl K</kbd>
+        </button>
+        @if (waiting(); as count) {
+          <a class="ms-auto" pButton severity="warn" [routerLink]="current.url('publish')">
+            <app-icon name="flag" [size]="16" />Review {{ count }} {{ count === 1 ? 'change' : 'changes' }}
+          </a>
+        } @else if (waiting() === 0) {
+          <a class="ms-auto" pButton severity="secondary" [routerLink]="current.url('publish')">
+            <app-icon name="circleCheck" [size]="16" /><span><span class="max-[860px]:sr-only">All changes are </span>live</span>
+          </a>
+        } @else if (current.waiting.error()) {
+          <a class="ms-auto" pButton severity="secondary" [routerLink]="current.url('publish')">Publish</a>
+        }
+      </header>
+      <main class="mx-auto max-w-[1244px] px-4 py-5 min-[861px]:px-5 min-[861px]:py-8 min-[1001px]:px-8">
+        <router-outlet />
+      </main>
+    </div>
+  </div>
+
+  @if (searching()) {
+    <app-search (closed)="searching.set(false)" />
+  }
+  @if (creating()) {
+    <app-new-workspace (closed)="creating.set(false)" />
+  }
+} @else if (workspaces.mine.isLoading() || workspaces.mine.error()) {
+  <app-outside><app-load-state [of]="workspaces.mine" /></app-outside>
+} @else {
+  <app-no-access />
+}
+
+<ng-template #pageLink let-page>
+  <a
+    class="relative flex min-h-[38px] items-center gap-2.5 rounded-md px-2.5 text-ink no-underline after:absolute after:inset-[3px] after:rounded-[5px] after:border-on-primary/70 hover:bg-surface-sunken aria-[current=page]:bg-primary aria-[current=page]:text-on-primary aria-[current=page]:after:border"
+    [routerLink]="current.url(page.path)"
+    routerLinkActive
+    ariaCurrentWhenActive="page"
+  >
+    <app-icon [name]="page.icon" />{{ page.label }}
+  </a>
+</ng-template>

@@ -107,4 +107,5 @@ export type _SchemaTypeChecks = [
   Assert<Equal<z.infer<typeof schemas.newProjectKeySchema>, types.NewProjectKey>>,
   Assert<Equal<z.infer<typeof schemas.publishSchema>, types.Publish>>,
   Assert<Equal<z.infer<typeof schemas.changeReleaseSettingsSchema>, types.ChangeReleaseSettings>>,
+  Assert<Equal<z.infer<typeof schemas.searchRequestSchema>, types.SearchRequest>>,
 ];

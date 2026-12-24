@@ -1,5 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { ApiErrorBody, Block, Guide, GuideVersion, PublishResult, Release, ReleaseInfo, ReleasePointer, Releases, ReleaseSettings } from '@fnara/contracts';
+import type { ApiErrorBody, Block, Guide, GuideVersion, PublishResult, Release, ReleaseInfo, ReleasePointer, Releases, ReleaseSettings, WaitingChanges } from '@fnara/contracts';
 import { releasePointerSchema, releaseSchema } from '@fnara/contracts/schemas';
 import { Client } from 'pg';
 import { AssetsCleanup } from '../assets/assets-cleanup.js';
@@ -205,6 +205,24 @@ describe('publishing', () => {
 });
 
 const startButton = (flowId: string): Block => ({ type: 'button', id: 'start', label: 'Go', style: 'primary', action: { type: 'start_flow', flowId } });
+
+describe('the number of changes that wait', () => {
+  it('counts live guides that were saved again, and nothing else', async () => {
+    const waiting = async () => (await ok<WaitingChanges>('GET', '/changes')).count;
+    const [live, paused] = [await create('tour'), await create('tour')];
+    await saveTitle(await create('tour'), 'Never published');
+    await publish(live, paused);
+    expect(await waiting()).toBe(0);
+
+    await saveTitle(live, 'Changed');
+    await saveTitle(paused, 'Changed too');
+    expect(await waiting()).toBe(2);
+    await act(paused, 'pause');
+    expect(await waiting()).toBe(1);
+    await publish(live);
+    expect(await waiting()).toBe(0);
+  });
+});
 
 describe('the file', () => {
   it('holds no draft, no email or name of a member, and nothing internal', async () => {

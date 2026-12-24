@@ -32,7 +32,7 @@ fnara/
 │  ├─ ISSUE_TEMPLATE/{bug_report,feature_request}.yml
 │  └─ PULL_REQUEST_TEMPLATE.md
 ├─ apps/
-│  ├─ dashboard/            shell route, /health, Tailwind, PrimeNG
+│  ├─ dashboard/            sign-in, workspaces, sidebar and top bar, shared parts
 │  ├─ api/                  /health, /v1/me, sign-in, database access, errors
 │  ├─ sdk/                  core (fnara.js, fnara.mjs), snippet, separately loaded files
 │  ├─ studio/               fnara-studio.js stub
@@ -170,6 +170,12 @@ Publishing (`apps/api/src/releases`, for users of the API: `docs/publishing.md`)
 - **Yellow** (`beacon`, the tone `waiting`, `severity="warn"` on a button) only marks changes that wait to be published.
 - **Shared parts** are in `apps/dashboard/src/app/ui`: use them before a PrimeNG component of the same kind. In development, `/samples` shows them all.
   Ask before something that cannot be undone with `Confirm.ask()`. For the rest, do it and offer Undo with `Toasts.show(text, undo)`.
+- **Addresses.** A page of a workspace is `/w/:workspaceId/<page>`. The pages are in `app/shell/workspace.routes.ts`, the sidebar in `app/shell/pages.ts`.
+  Outside a workspace: `/welcome` (first run) and `/workspaces`. Another workspace starts all its pages anew (`WorkspaceReuse`).
+- **`CurrentWorkspace`** is there for every page of a workspace: `apiPath('/guides')` for the API, `url('guides')` for links,
+  and `waiting.reload()` after a change that has to be published.
+- **Calls to the API** go through `Api`. It adds the sign-in, turns every problem into an `ApiFailure`, and sends people whose sign-in ended to the sign-in page and back.
+  Load with `resource()` and pass the `abortSignal`. Until there is a value, `<app-load-state [of]="…">` shows that it loads, or what went wrong with "Try again".
 - **Browser tests** (`apps/dashboard/tests`) check the pages at 390 and 1280 px, by keyboard, and with axe for contrast. `pnpm test:browser` runs them,
   on port 4200 or `DASHBOARD_PORT`. They need Chromium once: `pnpm --filter @fnara/dashboard exec playwright install chromium`.
 

@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
-
-const user = { id: '00000000-0000-0000-0000-0000000000d1', aud: 'authenticated', email: 'dev@fnara.local', app_metadata: {}, user_metadata: {} };
+import { Backend, at, tidemark, user } from './backend';
 
 test('sign in by keyboard', async ({ page }) => {
+  await new Backend().answer(page);
   await page.route('**/auth/v1/token*', (route) =>
     route.fulfill(
       route.request().postDataJSON().password === 'password123'
@@ -24,7 +24,7 @@ test('sign in by keyboard', async ({ page }) => {
 
   await page.getByLabel('Password').fill('password123');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL('/dash');
+  await expect(page).toHaveURL(at(tidemark));
   await expect(page).toHaveTitle('Overview · Fnara');
 });
 
