@@ -48,7 +48,7 @@
       </div>
       <app-panel heading="Message">
         <div class="grid gap-5">
-          <app-block-editor [(blocks)]="blocks" [tour]="true" [guides]="[{ id: 'reports', name: 'Find your best route' }]" [choosePicture]="choosePicture" />
+          <app-block-editor message="sample" [(blocks)]="blocks" [tour]="true" [guides]="[{ id: 'reports', name: 'Find your best route' }]" [choosePicture]="choosePicture" />
           <app-element-field [target]="target()" (pick)="target.set(newTrip)" />
           <app-element-field label="Wait for" [target]="fragile" />
         </div>

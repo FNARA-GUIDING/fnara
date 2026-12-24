@@ -49,6 +49,15 @@ describe('Toasts', () => {
     expect(toasts.current()).toBeNull();
   });
 
+  it('withdraws only the toast it is given', () => {
+    const first = toasts.show('One');
+    toasts.show('Two');
+    toasts.withdraw(first);
+    expect(toasts.current()?.text).toBe('Two');
+    toasts.withdraw(toasts.show('Three'));
+    expect(toasts.current()).toBeNull();
+  });
+
   it('keeps a toast that Undo shows', () => {
     toasts.show('Archived', () => toasts.show('Restored'));
     toasts.undo();

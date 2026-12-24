@@ -46,6 +46,9 @@
                 <div>
                   <p-button size="small" severity="secondary" [label]="block.url ? 'Replace picture' : 'Choose picture'" (onClick)="replacePicture(block)" />
                 </div>
+                @if (failedPicture() === block.id) {
+                  <p class="field-error" role="alert">The picture could not be added. Try again.</p>
+                }
               }
             }
             @case ('video') {

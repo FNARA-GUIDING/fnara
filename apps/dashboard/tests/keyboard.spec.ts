@@ -95,3 +95,22 @@ test('blocks are added, moved and removed by keyboard, and Undo brings one back'
   await expect(rows).toHaveCount(4);
   await expect(rows.first()).toContainText('One more thing');
 });
+
+test('Undo goes away with the page the block was removed on', async ({ page }) => {
+  const errors: Error[] = [];
+  page.on('pageerror', (error) => errors.push(error));
+  await page.goto('/samples');
+  const editor = page.locator('app-block-editor');
+  await editor.locator('li > button').first().click();
+  await editor.getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByRole('status')).toContainText('Block removed');
+
+  // Changes the page without loading it again, as a link in the app does.
+  await page.evaluate(() => {
+    history.pushState(null, '', '/signup');
+    dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByRole('status')).toBeEmpty();
+  expect(errors).toEqual([]);
+});

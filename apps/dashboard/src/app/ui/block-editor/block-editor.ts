@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, input, model, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, model, signal } from '@angular/core';
 import type { Block, ButtonAction, OpenPageAction } from '@fnara/contracts';
 import { linkUrlSchema, youtubeUrlSchema } from '@fnara/contracts/schemas';
 import type { MenuItem } from 'primeng/api';
@@ -8,7 +8,7 @@ import { MenuModule } from 'primeng/menu';
 import { TextareaModule } from 'primeng/textarea';
 import { Icon } from '../icon/icon';
 import type { IconName } from '../icon/icons';
-import { Toasts } from '../toasts/toasts';
+import { Toasts, type Toast } from '../toasts/toasts';
 
 type BlockType = Block['type'];
 type BlockOf<T extends BlockType> = Extract<Block, { type: T }>;
@@ -48,26 +48,49 @@ const insertAt = (blocks: Block[], index: number, block: Block) => [...blocks.sl
 })
 export class BlockEditor {
   readonly blocks = model.required<Block[]>();
+  /** The id of the message the blocks belong to. Undo and a picture that is still being chosen end when it changes. */
+  readonly message = input.required<string>();
   /** Only tours have a next step. */
   readonly tour = input(false);
   /** What a button can start. */
   readonly guides = input<{ id: string; name: string }[]>([]);
-  /** Asks for a picture and gives its address, or null when the person changes their mind. Without it, no pictures can be added. */
+  /**
+   * Asks for a picture and gives its address, or null when the person changes their mind. When it rejects, the block
+   * says that it failed. Without it, no pictures can be added.
+   */
   readonly choosePicture = input<() => Promise<string | null>>();
 
   private readonly toasts = inject(Toasts);
   private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly host: HTMLElement = inject(ElementRef).nativeElement;
 
   protected readonly kinds = KINDS;
   protected readonly maxBlocks = MAX_BLOCKS;
   protected readonly openId = signal<string | null>(null);
+  /** The block whose picture could not be added. */
+  protected readonly failedPicture = signal<string | null>(null);
+  /** The last block that was removed, and the toast that can bring it back. */
+  private removed?: { id: string; toast: Toast };
   protected readonly actions = computed(() => ACTIONS.filter(({ type }) => type !== 'next' || this.tour()));
   protected readonly menuItems = computed<MenuItem[]>(() =>
     (Object.keys(KINDS) as BlockType[])
       .filter((type) => type !== 'image' || this.choosePicture())
       .map((type) => ({ label: KINDS[type].label, icon: KINDS[type].icon, command: () => this.add(type) })),
   );
+
+  constructor() {
+    // The toast outlives the message on screen. Its Undo must not reach another message or a closed editor.
+    effect((onCleanup) => {
+      this.message();
+      onCleanup(() => this.withdrawUndo());
+    });
+    // Nor may it go over the limit, or bring back a block that is already back.
+    effect(() => {
+      const blocks = this.blocks();
+      if (blocks.length >= MAX_BLOCKS || blocks.some(({ id }) => id === this.removed?.id)) this.withdrawUndo();
+    });
+  }
 
   protected readonly isYoutube = (url: string) => youtubeUrlSchema.safeParse(url).success;
   protected readonly isLink = (url: string) => linkUrlSchema.safeParse(url).success;
@@ -103,8 +126,15 @@ export class BlockEditor {
   }
 
   protected async replacePicture(block: BlockOf<'image'>): Promise<void> {
-    const url = await this.choosePicture()?.();
-    if (url) this.edit(block, { url });
+    const message = this.message();
+    const isGone = () => this.destroyRef.destroyed || this.message() !== message;
+    this.failedPicture.set(null);
+    try {
+      const url = await this.choosePicture()?.();
+      if (url && !isGone()) this.edit(block, { url });
+    } catch {
+      if (!isGone()) this.failedPicture.set(block.id);
+    }
   }
 
   protected move(block: Block, by: -1 | 1): void {
@@ -120,7 +150,12 @@ export class BlockEditor {
     const index = this.blocks().findIndex((b) => b.id === block.id);
     this.blocks.update((blocks) => blocks.filter((b) => b.id !== block.id));
     this.focus('p-button[aria-haspopup] button');
-    this.toasts.show('Block removed', () => this.blocks.update((blocks) => insertAt(blocks, index, block)));
+    const toast = this.toasts.show('Block removed', () => this.blocks.update((blocks) => insertAt(blocks, index, block)));
+    this.removed = { id: block.id, toast };
+  }
+
+  private withdrawUndo(): void {
+    if (this.removed) this.toasts.withdraw(this.removed.toast);
   }
 
   private add(type: BlockType): void {

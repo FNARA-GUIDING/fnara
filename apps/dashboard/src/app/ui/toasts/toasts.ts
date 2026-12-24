@@ -18,9 +18,16 @@ export class Toasts {
   /** Shown by `app-toast` in `app.html`. */
   readonly current = this._current.asReadonly();
 
-  show(text: string, undo?: () => void): void {
-    this._current.set({ text, undo });
+  show(text: string, undo?: () => void): Toast {
+    const toast = { text, undo };
+    this._current.set(toast);
     this.resume();
+    return toast;
+  }
+
+  /** Closes this toast, for example when its Undo no longer applies. One that took its place stays. */
+  withdraw(toast: Toast): void {
+    if (this._current() === toast) this.dismiss();
   }
 
   undo(): void {
