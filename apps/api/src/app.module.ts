@@ -17,6 +17,9 @@ import { corsPolicies, WEBSITE_CHECK } from './http/cors.js';
 import { withRequestContext } from './http/request-context.js';
 import { KeysController } from './keys/keys.controller.js';
 import { MeController } from './me.controller.js';
+import { PeopleController } from './people/people.controller.js';
+import { PeopleService } from './people/people.service.js';
+import { PersonCheckService } from './people/person-check.service.js';
 import { ReleasesModule } from './releases/releases.module.js';
 import { isSdkPath } from './sdk/sdk-access.js';
 import { UpdatesModule } from './updates/updates.module.js';
@@ -27,8 +30,8 @@ import { WorkspacesModule } from './workspaces/workspaces.module.js';
 const readSdkBody = express.json({ type: ['application/json', 'text/plain'], reviver: (_, value: unknown) => (typeof value === 'string' ? cleanText(value) : value) });
 
 @Module({
-  controllers: [HealthController, MeController, WebsitesController, KeysController, EventsController, FeedbackController],
-  providers: [EventWriter, People],
+  controllers: [HealthController, MeController, WebsitesController, KeysController, EventsController, FeedbackController, PeopleController],
+  providers: [EventWriter, People, PeopleService, PersonCheckService],
 })
 export class AppModule {
   static with(env: Env): DynamicModule {
