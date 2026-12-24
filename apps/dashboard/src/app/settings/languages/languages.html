@@ -1,0 +1,67 @@
+@if (store.problem(); as problem) {
+  <app-callout tone="danger">{{ problem }}</app-callout>
+}
+@if (languages(); as languages) {
+  <app-panel heading="Languages" flush>
+    <p class="border-b border-line px-5 py-4 text-ink-muted">
+      People get the language of the page they are on, from the <code class="font-mono">lang</code> of your site. Without a translation they get the main language.
+    </p>
+    <ul>
+      @for (language of [languages.main].concat(languages.others); track language.code) {
+        <li class="flex flex-wrap items-center gap-3.5 border-b border-line px-5 py-3.5">
+          <div class="min-w-0 flex-[1_1_160px]">
+            <p class="font-medium">{{ nameOf(language.code) }}</p>
+            <p class="font-mono text-small text-ink-muted">{{ language.code }}</p>
+          </div>
+          <select #direction class="select !w-auto" [attr.aria-label]="'Direction of ' + nameOf(language.code)" [disabled]="store.saving()" (change)="turn(languages, language.code, direction)">
+            <option value="ltr" [selected]="language.direction === 'ltr'">Left to right</option>
+            <option value="rtl" [selected]="language.direction === 'rtl'">Right to left</option>
+          </select>
+          @if ($first) {
+            <app-badge tone="primary">Main language</app-badge>
+          } @else {
+            <p-button
+              size="small"
+              severity="secondary"
+              label="Make main"
+              [ariaLabel]="'Make main: ' + nameOf(language.code)"
+              [disabled]="store.saving()"
+              (onClick)="makeMain(languages, language)"
+            />
+            <p-button size="small" severity="secondary" label="Remove" [ariaLabel]="'Remove ' + nameOf(language.code)" [disabled]="store.saving()" (onClick)="remove(languages, language)" />
+          }
+        </li>
+      }
+    </ul>
+    <form class="p-5" novalidate (submit)="$event.preventDefault(); add(languages)">
+      <div class="field">
+        <label for="language-code">Add a language</label>
+        <div class="flex flex-wrap gap-2">
+          <input
+            #code
+            pInputText
+            class="!w-auto flex-[1_1_160px]"
+            id="language-code"
+            list="language-codes"
+            maxlength="35"
+            placeholder="fr"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            aria-describedby="language-code-hint"
+            [attr.aria-invalid]="wrong() ? true : null"
+          />
+          <datalist id="language-codes">
+            @for (code of common; track code) {
+              <option [value]="code">{{ nameOf(code) }}</option>
+            }
+          </datalist>
+          <p-button type="submit" label="Add language" [loading]="store.saving()" />
+        </div>
+        <p [class]="wrong() ? 'field-error' : 'hint'" id="language-code-hint">{{ wrong() ?? 'Its code, like fr for French or pt-BR for Brazilian Portuguese.' }}</p>
+      </div>
+    </form>
+  </app-panel>
+} @else {
+  <app-load-state [of]="store.settings" />
+}

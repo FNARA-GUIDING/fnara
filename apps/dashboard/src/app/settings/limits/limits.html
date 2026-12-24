@@ -1,0 +1,55 @@
+@if (store.problem(); as problem) {
+  <app-callout tone="danger">{{ problem }}</app-callout>
+}
+@if (frequency(); as frequency) {
+  <app-panel heading="Frequency limits" flush>
+    <form novalidate (submit)="$event.preventDefault(); save(perDay, hours)">
+      <div class="grid gap-4 p-5">
+        <p class="text-ink-muted">Keep people from getting too many guides. This counts for guides that start by themselves, not for the resource center or guides that somebody opens.</p>
+        <div class="field">
+          <label for="limit-day">Guides per person in 24 hours</label>
+          <input
+            #perDay
+            pInputText
+            class="!w-36"
+            id="limit-day"
+            type="number"
+            inputmode="numeric"
+            min="1"
+            placeholder="No limit"
+            aria-describedby="limit-day-hint"
+            [max]="max.perDay"
+            [value]="frequency.maxPerDay ?? ''"
+            [attr.aria-invalid]="wrong().perDay || null"
+          />
+          <p [class]="wrong().perDay ? 'field-error' : 'hint'" id="limit-day-hint">
+            {{ wrong().perDay ? 'Write a whole number from 1 to ' + max.perDay + ', or nothing.' : 'Different guides. Leave it empty for no limit.' }}
+          </p>
+        </div>
+        <div class="field">
+          <label for="limit-hours">Hours between two guides</label>
+          <input
+            #hours
+            pInputText
+            class="!w-36"
+            id="limit-hours"
+            type="number"
+            inputmode="numeric"
+            min="1"
+            placeholder="No limit"
+            aria-describedby="limit-hours-hint"
+            [max]="max.hours"
+            [value]="frequency.hoursBetween ?? ''"
+            [attr.aria-invalid]="wrong().hours || null"
+          />
+          <p [class]="wrong().hours ? 'field-error' : 'hint'" id="limit-hours-hint">
+            {{ wrong().hours ? 'Write a whole number from 1 to ' + max.hours + ', or nothing.' : 'Leave it empty for no pause.' }}
+          </p>
+        </div>
+      </div>
+      <footer class="flex justify-end border-t border-line px-5 py-4"><p-button type="submit" label="Save limits" [loading]="store.saving()" /></footer>
+    </form>
+  </app-panel>
+} @else {
+  <app-load-state [of]="store.settings" />
+}
