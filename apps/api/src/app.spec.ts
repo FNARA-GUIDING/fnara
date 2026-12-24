@@ -38,8 +38,8 @@ class TroubleController {
     throw new HttpException('secret-detail', 429);
   }
 
-  @Post('sdk/events')
-  events() {
+  @Post('sdk/test')
+  test() {
     return {};
   }
 }
@@ -192,14 +192,22 @@ describe('CORS', () => {
   });
 
   it('lets allowed websites call /sdk, and only them', async () => {
-    expect(await allowed('/sdk/events', CUSTOMER)).toBe(CUSTOMER);
-    expect(await allowed('/SDK/events', CUSTOMER)).toBe(CUSTOMER);
-    expect(await allowed('/sdk/events', DASHBOARD)).toBeNull();
+    expect(await allowed('/sdk/test', CUSTOMER)).toBe(CUSTOMER);
+    expect(await allowed('/SDK/test', CUSTOMER)).toBe(CUSTOMER);
+    expect(await allowed('/sdk/test', DASHBOARD)).toBeNull();
   });
 
   it('lets the page read the request id', async () => {
     const response = await call('/v1/me', { headers: { origin: DASHBOARD } });
     expect(response.headers.get('access-control-expose-headers')).toBe('X-Request-Id');
+  });
+
+  it('lets the dashboard read why a body was refused', async () => {
+    for (const [body, status] of [['{"name": broken', 400], [JSON.stringify({ name: 'x'.repeat(200_000) }), 413]] as const) {
+      const request = send(body);
+      const response = await call(`/v1/projects/${MINE}/guides`, { ...request, headers: { ...request.headers, origin: DASHBOARD } });
+      expect({ status: response.status, origin: response.headers.get('access-control-allow-origin') }).toEqual({ status, origin: DASHBOARD });
+    }
   });
 
   it('lets no website call the rest', async () => {
@@ -208,7 +216,7 @@ describe('CORS', () => {
 
   it('lets no website call /sdk until a check is given', async () => {
     const plain = await startApp(env, { database, controllers: [TroubleController] });
-    const response = await plain.call('/sdk/events', { method: 'POST', headers: { origin: CUSTOMER } });
+    const response = await plain.call('/sdk/test', { method: 'POST', headers: { origin: CUSTOMER } });
     expect(response.headers.get('access-control-allow-origin')).toBeNull();
     await plain.app.close();
   });

@@ -31,6 +31,16 @@ test('deleting a person removes every row that holds their id', () => {
   assert.deepEqual(left, []);
 });
 
+test('deleting a person also removes the anonymous people that became them', () => {
+  const left = rows(
+    `select anonymous_id from end_users where project_id = '${A}'`,
+    `${TWO_PROJECTS}
+     insert into end_users (project_id, anonymous_id, merged_into) select project_id, 'browser', id from end_users where project_id = '${A}';
+     delete from end_users where project_id = '${A}' and external_id is not null;`,
+  );
+  assert.deepEqual(left, []);
+});
+
 test('deleting an account keeps its work', () => {
   const [left] = rows(
     `select (select count(*)::int from memberships where project_id = '${A}') as members,

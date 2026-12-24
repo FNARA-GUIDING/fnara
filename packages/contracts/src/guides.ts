@@ -1,0 +1,96 @@
+/** What the dashboard, the studio and the API share about editing guides ("flows" in a release). */
+import type { Flow, FlowType } from './flows.js';
+import type { Targeting } from './targeting.js';
+
+/** Only `published` guides are shown to people. A `paused` guide keeps its live version for when it is resumed. */
+export type GuideStage = 'draft' | 'published' | 'paused' | 'archived';
+
+/**
+ * What an editor changes. People see it only after it is published.
+ *
+ * It has the shape of a live flow but may be unfinished: an empty text, no steps yet, half an address, or an element
+ * with no selectors and the grade `missing`. So do not open an address from a draft without checking it.
+ */
+export interface GuideDraft<T extends FlowType = FlowType> {
+  targeting: Targeting;
+  content: Extract<Flow, { type: T }>['content'];
+}
+
+export interface GuideSummary {
+  id: string;
+  name: string;
+  type: FlowType;
+  stage: GuideStage;
+  folderId: string | null;
+  /** The draft was saved after the live version was made. Always false without a live version. */
+  hasUnpublishedChanges: boolean;
+  createdAt: string;
+  savedAt: string;
+  /** Name of the person who saved the draft last. Null when their account is gone. */
+  savedBy: string | null;
+}
+
+export type Guide = {
+  [T in FlowType]: GuideSummary & {
+    type: T;
+    draft: GuideDraft<T>;
+    /** Goes up with every save. Send it back with the next one. */
+    revision: number;
+  };
+}[FlowType];
+
+/** A published version. It never changes. */
+export interface GuideVersion {
+  number: number;
+  /** The version people see, or will see again when the guide is resumed. */
+  isLive: boolean;
+  publishedAt: string;
+  publishedBy: string | null;
+}
+
+/** What publishing would change, as sentences to show. Empty when nothing would. */
+export interface GuideChanges {
+  changes: string[];
+}
+
+export interface Folder {
+  id: string;
+  name: string;
+}
+
+export interface GuideFilters {
+  /** Part of the name. */
+  search?: string;
+  type?: FlowType;
+  stage?: GuideStage;
+  /** A folder's id, or `none` for guides outside folders. */
+  folder?: string;
+}
+
+export interface CreateGuide {
+  type: FlowType;
+  name: string;
+  folderId?: string | null;
+}
+
+export interface UpdateGuide {
+  name?: string;
+  /** Null: no folder. */
+  folderId?: string | null;
+}
+
+/** Refused with 409 when `revision` is not the latest, so nobody overwrites a teammate. */
+export interface SaveGuideDraft {
+  revision: number;
+  /** Checked against the type of the guide. */
+  draft: Record<string, unknown>;
+}
+
+export interface RestoreGuideVersion {
+  /** Of the draft that is replaced. */
+  revision: number;
+}
+
+export interface SaveFolder {
+  name: string;
+}

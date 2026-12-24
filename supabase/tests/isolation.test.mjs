@@ -54,9 +54,12 @@ function pointAtOtherProject({ name, child, parent, columns, targets }) {
   const moved = columns.map((column, i) => [column, targets[i]]).filter(([c]) => c !== own && !(child === 'content_items' && c === 'id'));
   const overrides = moved.map(([column, target]) => `'${column}', theirs -> '${target}'`).join(', ');
   const sameKind = columns.includes('kind') ? `and kind = (select kind from ${child} limit 1)` : '';
+  // A table that points at itself keeps its rows, or the target would be gone and any foreign key would refuse.
+  const toItself = child === parent;
   const attempt =
-    child === 'projects' || child === 'content_items'
-      ? `update ${child} set ${moved.map(([c, t]) => `${c} = (theirs ->> '${t}')::uuid`).join(', ')} where ${own} = '${A}';`
+    child === 'projects' || child === 'content_items' || toItself
+      ? `update ${child} set ${moved.map(([c, t]) => `${c} = (theirs ->> '${t}')::uuid`).join(', ')}
+         where ${own} = '${A}' ${toItself ? moved.map(([c]) => `and ${c} is not null`).join(' ') : ''};`
       : `select to_jsonb(t) into strict ours from ${child} t
            where project_id = '${A}' and ${moved.map(([c]) => `${c} is not null`).join(' and ')} limit 1;
          delete from ${child} where project_id in ('${A}', '${B}');
@@ -80,6 +83,7 @@ test('no row can point at another project', () => {
     `${TWO_PROJECTS} create temporary table results (name text, refused_by text);
      update content_items set stage = 'draft', live_version_id = null where live_version_id is not null and project_id in ('${A}', '${B}');
      alter table content_versions disable trigger user;
+     insert into end_users (project_id, anonymous_id, merged_into) select project_id, 'browser', id from end_users where project_id in ('${A}', '${B}');
      ${composite.map(pointAtOtherProject).join('\n')}`,
   );
   assert.equal(results.length, composite.length);

@@ -105,3 +105,65 @@ test('two calls at once make a month once', async () => {
     sql(`begin; alter table events detach partition ${name}; insert into events select * from ${name}; drop table ${name}; commit;`);
   }
 });
+
+/** Makes the partition of a month that is over. */
+const oldMonth = (months) => `
+  do $$ declare starts timestamp := ${month(-months)}; begin
+    execute format('create table public.%I partition of public.events for values from (%L) to (%L)',
+      'events_' || to_char(starts, 'YYYY_MM'), starts at time zone 'utc', (starts + interval '1 month') at time zone 'utc');
+  end $$;`;
+
+test('old months go as whole partitions, and the months to keep stay', () => {
+  const days = [`${month(-3)} + interval '10 days'`, `${month(-2)}`, `${month(-2)} - interval '1 second'`, `${month(-9)}`];
+  const left = rows(
+    `select occurred_at at time zone 'utc' >= ${month(-2)} as recent, count(*)::int as count,
+       to_regclass('public.' || ${partition(-2)}) is not null as kept, to_regclass('public.' || ${partition(-3)}) is null as dropped
+     from events where project_id = '${A}' and type = 'custom' group by 1`,
+    `${oldMonth(2)} ${oldMonth(3)} ${TWO_PROJECTS}
+     ${days.map((day, i) => send(ID.slice(0, -1) + i, `(${day}) at time zone 'utc'`)).join('')}
+     select public.drop_old_event_partitions(2);`,
+  );
+  // The last one had no partition and was waiting in `events_default`.
+  assert.deepEqual(left, [{ recent: true, count: 1, kept: true, dropped: true }]);
+});
+
+test('old months are never deleted by accident', () => {
+  for (const months of ['0', '-1', 'null']) assert.throws(() => rows('select 1', `select public.drop_old_event_partitions(${months})`), /22023/);
+});
+
+/** Runs the command of the nightly job, and says which of two old months are still there. */
+const afterTheJob = (change) =>
+  rows(
+    `select to_regclass('public.' || ${partition(-2)}) is not null as two, to_regclass('public.' || ${partition(-14)}) is not null as fourteen`,
+    `${oldMonth(2)} ${oldMonth(14)} ${change}
+     do $$ begin execute (select command from cron.job where jobname = 'drop-old-event-partitions'); end $$;`,
+  )[0];
+
+test('a job deletes old events every night, and keeps as many months as the setting says', () => {
+  assert.deepEqual(rows(`select schedule, active from cron.job where jobname = 'drop-old-event-partitions'`), [{ schedule: '47 2 * * *', active: true }]);
+  assert.deepEqual(afterTheJob(''), { two: true, fourteen: false }, '13 unless changed');
+  assert.deepEqual(afterTheJob('update settings set event_months_kept = 24;'), { two: true, fourteen: true });
+  assert.deepEqual(afterTheJob('update settings set event_months_kept = 1;'), { two: false, fourteen: false });
+  assert.deepEqual(afterTheJob('update settings set event_months_kept = null;'), { two: true, fourteen: true }, 'null keeps everything');
+  assert.deepEqual(afterTheJob('delete from settings;'), { two: true, fourteen: true }, 'a missing row deletes nothing');
+});
+
+test('there is one row of settings, and it takes no period below a month', () => {
+  assert.throws(() => rows('select 1', 'insert into settings (only_row) values (true);'), /23505/);
+  assert.throws(() => rows('select 1', 'insert into settings (only_row) values (false);'), /23514/);
+  assert.throws(() => rows('select 1', 'update settings set event_months_kept = 0;'), /23514/);
+});
+
+test('deleting old months gives way to a transaction that writes', async () => {
+  const [{ name }] = rows(`select ${partition(-3)} as name`);
+  sql(oldMonth(3));
+  try {
+    const writer = sqlAsync(`begin; ${TWO_PROJECTS} ${send(ID, 'now()')} select pg_sleep(3); update flows set folder_id = null; rollback;`);
+    await waitForSleeper();
+    const job = sqlAsync(`begin; select public.drop_old_event_partitions(2); select to_regclass('public.${name}') is null; rollback;`);
+    const [, dropped] = await Promise.all([writer, job]);
+    assert.match(dropped, /t$/);
+  } finally {
+    sql(`drop table if exists ${name}`);
+  }
+});

@@ -4,6 +4,16 @@ import { ApiError } from './api-error.js';
 
 z.config({ customError: (issue) => (issue.code === 'invalid_type' && issue.input === undefined ? 'This is required' : undefined) });
 
+/** For a check that needs more than a schema. A path starts at the top of the body. */
+export function invalidInput(issues: readonly { path?: readonly (PropertyKey | { key: PropertyKey })[]; message: string }[]): ApiError {
+  return new ApiError('invalid_input', undefined, {
+    fields: issues.map(({ path = [], message }) => ({
+      path: path.map((part) => String(typeof part === 'object' ? part.key : part)).join('.'),
+      message,
+    })),
+  });
+}
+
 /**
  * Checks what comes in against the schema of the parameter: `@Body({ schema })`, `@Query({ schema })`,
  * `@Param('id', { schema })`. A parameter without a schema fails every request, so it cannot be forgotten.
@@ -11,15 +21,7 @@ z.config({ customError: (issue) => (issue.code === 'invalid_type' && issue.input
 @Injectable()
 export class InputPipe extends StandardSchemaValidationPipe {
   constructor() {
-    super({
-      exceptionFactory: (issues) =>
-        new ApiError('invalid_input', undefined, {
-          fields: issues.map(({ path = [], message }) => ({
-            path: path.map((part) => String(typeof part === 'object' ? part.key : part)).join('.'),
-            message,
-          })),
-        }),
-    });
+    super({ exceptionFactory: (issues) => invalidInput(issues) });
   }
 
   override async transform<T>(value: T, metadata: ArgumentMetadata): Promise<T> {

@@ -58,7 +58,7 @@ const replace = async (kind: string, keepOldForDays: number) =>
 
 /** What the SDK does. */
 const send = async (projectKey: string | null, origin = SITE, api = call) =>
-  (await api('/sdk/events', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ projectKey }) })).status;
+  (await api('/sdk/test', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ projectKey }) })).status;
 const turnedAway = async (count: number) =>
   vi.waitFor(async () => {
     const list = (await websites()).turnedAway;

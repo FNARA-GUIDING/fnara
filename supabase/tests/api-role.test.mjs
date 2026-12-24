@@ -17,7 +17,7 @@ test('the API role has no special rights and belongs to no other role', () => {
   );
 });
 
-test('it reads and writes rows in every table, but touches event partitions only through `events`', () => {
+test('it reads and writes rows in every table except `settings`, but touches event partitions only through `events`', () => {
   const tables = rows(`
     select c.relname as name, c.relispartition as is_partition,
       array(select p from unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
@@ -25,7 +25,7 @@ test('it reads and writes rows in every table, but touches event partitions only
     from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')`);
   assert.ok(tables.length > 30);
   for (const { name, is_partition, rights } of tables) {
-    const expected = is_partition ? [] : name === 'accounts' ? ['select', 'update'] : ['select', 'insert', 'update', 'delete'];
+    const expected = is_partition || name === 'settings' ? [] : name === 'accounts' ? ['select', 'update'] : ['select', 'insert', 'update', 'delete'];
     assert.deepEqual(rights, expected, `${name}: a migration that adds a table must grant select, insert, update, delete on it to fnara_api`);
   }
 });
@@ -38,6 +38,7 @@ test('it creates, changes and drops nothing', () => {
   refused('drop table public.folders');
   refused('truncate public.events');
   refused('select public.create_event_partitions()');
+  refused('select public.drop_old_event_partitions(13)');
 });
 
 test('it opens no schema but `public`', () => {
