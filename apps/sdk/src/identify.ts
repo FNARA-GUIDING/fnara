@@ -102,7 +102,8 @@ export function createIdentity({ projectKey, api, person, progress, events, chan
       storage.set(slowKey, `${Date.now()}`);
     } else {
       storage.remove(slowKey);
-      retry.succeeded();
+      if (answer.result === 'refused') retry.failed();
+      else retry.succeeded();
       if (pending === request) pending = undefined;
       if (given) accept(request, given, askedAt);
     }

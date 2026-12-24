@@ -35,6 +35,10 @@ let shown: string[];
 let contexts: Record<string, PlayerContext>;
 const undo: (() => void)[] = [];
 let visibility: 'visible' | 'hidden';
+/** Goes up with each page load. */
+let pageNo = 0;
+/** The requests that may outlive their page. */
+let leavings: RequestInit[];
 
 const player: Player = (flow, context) => {
   shown.push(flow.id);
@@ -54,11 +58,18 @@ async function fakeFetch(url: string, init: RequestInit = {}): Promise<Response>
   if (url === '/pointer.json') return Response.json({ release: 12, url: '/release.json' });
   if (url === '/release.json') return Response.json({ ...fixture, flows });
   const request: Request = { path: url.slice(`${API}/sdk/`.length) as Request['path'], body: JSON.parse(init.body as string), init, at: Date.now() };
-  requests.push(request);
   check(request.path, request.body);
+  const page = pageNo;
+  if (init.keepalive) {
+    // What a page sends as it goes. It hears an answer only if it is still there.
+    beacons.push({ path: request.path, body: request.body });
+    leavings.push(init);
+    await Promise.resolve();
+    if (page !== pageNo) return new Promise(() => {});
+  } else requests.push(request);
   const result = await answer(request);
   if (result === 'offline') throw new TypeError('offline');
-  if (result === 'silent') return new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(new Error('aborted'))));
+  if (result === 'silent') return new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new Error('aborted'))));
   return typeof result === 'number' ? new Response('{}', { status: result }) : Response.json(result);
 }
 
@@ -85,6 +96,7 @@ async function load({ apiUrl = API, settle = true }: { apiUrl?: string | undefin
   return core;
 }
 function leave(): void {
+  pageNo++;
   Object.assign(history, { pushState, replaceState });
   for (const run of undo.splice(0)) run();
 }
@@ -105,6 +117,7 @@ beforeEach(() => {
   history.replaceState(null, '', '/home');
   requests = [];
   beacons = [];
+  leavings = [];
   invalid = [];
   answer = ok;
   shown = [];
@@ -324,7 +337,7 @@ describe('over a page load', () => {
 });
 
 describe('leaving', () => {
-  it('sends what waits with a beacon, and keeps no copy when the API was just there', async () => {
+  it('sends what waits with a beacon, and keeps no copy once the API answers', async () => {
     const core = await load();
     core.track('one');
     await wait(5000);
@@ -333,6 +346,7 @@ describe('leaving', () => {
     dispatchEvent(new PageTransitionEvent('pagehide'));
     expect(beacons.map(({ path }) => path)).toEqual(['events']);
     expect(names(beacons)).toEqual(['two']);
+    await wait();
     expect(stored()).toEqual([]);
   });
 
@@ -641,6 +655,7 @@ describe('a finished tour that the server did not confirm', () => {
 
   it('stays finished when the completion went by beacon only', async () => {
     await finishAfterStart(() => {
+      answer = () => 'silent';
       hide();
       visibility = 'visible';
     });
@@ -936,6 +951,7 @@ describe('a reset on the dashboard', () => {
   it('forgets a completion by beacon that a later answer confirmed', async () => {
     await finishThenReset(
       () => {
+        answer = () => 'silent';
         hide();
         visibility = 'visible';
       },
@@ -958,5 +974,217 @@ describe('another person without `reset`', () => {
     answerFirst({ progress: [progressEntry(TOUR, 'completed')] });
     await wait(1);
     expect(progressOf()).toBeUndefined();
+  });
+});
+
+describe('what a page sends as it goes', () => {
+  it('goes by a fetch that outlives the page, and the copy stays until the API answers', async () => {
+    const core = await load();
+    core.track('one');
+    await wait(5000);
+    const beacon = vi.spyOn(navigator, 'sendBeacon');
+    core.track('two');
+    hide();
+    expect(leavings).toEqual([expect.objectContaining({ method: 'POST', keepalive: true, credentials: 'omit', body: expect.any(String) })]);
+    expect(beacon).not.toHaveBeenCalled();
+    expect(stored()).toHaveLength(1);
+    await wait();
+    expect(stored()).toEqual([]);
+  });
+
+  it.each([
+    ['refuses it', () => 403],
+    ['is away', () => 'offline' as const],
+  ])('stays stored when the API %s', async (_, failure) => {
+    const core = await load();
+    core.track('one');
+    await wait(5000);
+    answer = failure;
+    core.track('two');
+    hide();
+    await wait();
+    expect(stored()).toHaveLength(1);
+  });
+
+  it('is sent again by the next page when this one was gone before the answer', async () => {
+    const core = await load();
+    core.track('one');
+    await wait(5000);
+    core.track('two');
+    hide();
+    requests = [];
+    await load();
+    await wait();
+    expect(names(sent('events'))).toEqual(['two']);
+    expect(sent('events')[0]!.body.events).toEqual(beacons[0]!.body.events);
+    expect(stored()).toEqual([]);
+  });
+
+  it('keeps its copy when the browser only has `sendBeacon`', async () => {
+    vi.stubGlobal('Request', class {});
+    const core = await load();
+    core.track('one');
+    await wait(5000);
+    core.track('two');
+    hide();
+    await wait();
+    expect(leavings).toEqual([]);
+    expect(names(beacons)).toEqual(['two']);
+    expect(stored()).toHaveLength(1);
+  });
+
+  it('stays within what the browser lets outlive a page', async () => {
+    const core = await load();
+    answer = () => 'silent';
+    for (let i = 0; i < 500; i++) core.track(`${i}`.padEnd(100, 'x'));
+    hide();
+    const bytes = leavings.reduce((sum, { body }) => sum + new TextEncoder().encode(body as string).length, 0);
+    expect(leavings.length).toBeGreaterThan(0);
+    expect(bytes).toBeLessThanOrEqual(64_000);
+    expect(stored()).toHaveLength(500);
+  });
+});
+
+describe('several people without a good signature', () => {
+  it.each([2, 3])('%i of them on one page cost a few requests, not an endless row', async (people) => {
+    // Stops a row without end, so that the test ends.
+    answer = () => (requests.length > 50 ? 'silent' : 403);
+    const core = await load();
+    for (let i = 0; i < people; i++) {
+      core.identify(`u${i}`);
+      core.track(`of ${i}`);
+    }
+    await wait(5 * MINUTE);
+    expect(requests.length).toBeLessThanOrEqual(2 * people);
+  });
+
+  it('get through once their hash comes', async () => {
+    answer = (request) => (request.body.person.hash ? ok(request) : 403);
+    const core = await load();
+    core.identify('u1');
+    core.track('early');
+    await wait(MINUTE);
+    requests = [];
+    core.identify('u1', {}, { hash: HASH });
+    core.track('late');
+    await wait(MINUTE);
+    expect(sent('identify')).toHaveLength(1);
+    expect(sent('events').map(({ body }) => [body.person.hash, names([{ body }])])).toEqual([[HASH, ['early', 'late']]]);
+    expect(stored()).toEqual([]);
+  });
+});
+
+describe('a completion that the server did not answer for', () => {
+  const entry = () => JSON.parse(localStorage.getItem(PROGRESS)!).flows[TOUR];
+
+  async function finishUnanswered(): Promise<void> {
+    const core = await load();
+    core.identify('u1');
+    await wait();
+    core.start(TOUR);
+    await wait(5000);
+    answer = () => 'silent';
+    finish();
+    hide();
+    visibility = 'visible';
+    await wait();
+    answer = ok;
+  }
+  const nextPage = async () => {
+    const core = await load();
+    core.identify('u1');
+    await wait(100);
+  };
+
+  it('is confirmed by the next page, which sends it again', async () => {
+    await finishUnanswered();
+    await nextPage();
+    expect(entry().unconfirmed).toBeUndefined();
+  });
+
+  it('is asked about when its stored event is gone', async () => {
+    await finishUnanswered();
+    for (const key of stored()) localStorage.removeItem(key);
+    requests = [];
+    answer = () => ({ progress: [progressEntry(TOUR, 'completed')] });
+    await nextPage();
+    expect(sent('identify')).toHaveLength(1);
+    expect(entry().unconfirmed).toBeUndefined();
+  });
+
+  it('is not asked about on every page for ever', async () => {
+    await finishUnanswered();
+    for (const key of stored()) localStorage.removeItem(key);
+    requests = [];
+    answer = () => ({ progress: [progressEntry(TOUR, 'started')] });
+    for (let i = 0; i < 6; i++) await nextPage();
+    expect(sent('identify')).toHaveLength(3);
+    expect(progressOf()).toBe('completed');
+  });
+});
+
+describe('a time later than now', () => {
+  it('of the last answer counts as unknown', async () => {
+    (await load()).identify('u1');
+    await wait();
+    requests = [];
+    vi.setSystemTime(Date.now() - HOUR);
+    (await load()).identify('u1');
+    await wait();
+    expect(sent('identify')).toHaveLength(1);
+  });
+
+  it('of the last answer lets guides wait again', async () => {
+    flows[0]!.targeting.trigger = { type: 'page_load' };
+    (await load()).identify('u1');
+    await wait();
+    vi.setSystemTime(Date.now() - HOUR);
+    localStorage.removeItem('fnara:demo:release');
+    answer = () => 'silent';
+    shown = [];
+    (await load({ settle: false })).identify('u1');
+    await wait(500);
+    expect(shown).toEqual([]);
+  });
+
+  it('of the last sending does not keep a reset from being followed', () => {
+    const local = { [TOUR]: { state: 'completed' as const, shownAt: 1, synced: true, sentAt: Date.now() + HOUR } };
+    expect(mergeFlows(local, [], new Set(), Date.now())).toEqual({});
+  });
+});
+
+describe('traits that a page gives in two calls', () => {
+  async function page(first: object, second: object): Promise<number> {
+    const before = sent('identify').length;
+    const core = await load();
+    core.identify('u1', first as Record<string, unknown>);
+    await wait(100);
+    core.identify('u1', second as Record<string, unknown>);
+    await wait(100);
+    return sent('identify').length - before;
+  }
+
+  it('are sent once, then only when a value changes, also back', async () => {
+    await page({ plan: 'pro' }, { seats: 3 });
+    expect(await page({ plan: 'pro' }, { seats: 3 })).toBe(0);
+    expect(await page({ plan: 'free' }, { seats: 3 })).toBeGreaterThan(0);
+    expect(await page({ plan: 'free' }, { seats: 3 })).toBe(0);
+    expect(await page({ plan: 'pro' }, { seats: 3 })).toBeGreaterThan(0);
+    expect(await page({ plan: 'pro' }, { seats: 4 })).toBeGreaterThan(0);
+    await page({ plan: 'pro' }, { seats: 4 });
+    expect(await page({ plan: 'pro' }, { seats: 4 })).toBe(0);
+  });
+});
+
+describe('a tour that ended after its place was saved', () => {
+  it('does not go on, and the place is forgotten', async () => {
+    const at = Date.now();
+    // As in a duplicated tab: its place is from before the other tab finished.
+    sessionStorage.setItem('fnara:demo:tour', JSON.stringify({ flowId: TOUR, steps: ['hello'], isOpen: true, at }));
+    localStorage.setItem(PROGRESS, JSON.stringify({ visitAt: at, seenAt: at, flows: { [TOUR]: { state: 'completed', shownAt: at, endedAt: at + 1 } } }));
+    await load();
+    await wait();
+    expect(shown).toEqual([]);
+    expect(sessionStorage.getItem('fnara:demo:tour')).toBeNull();
   });
 });

@@ -93,20 +93,24 @@ Each app also gets its own `.env.example` or env notes.
 
 ## SDK: sending and remembering
 
-- **Events** go to `apiUrl` in batches of one person, every 5 seconds, at 50, and by `sendBeacon` when the page is hidden or left.
+- **Events** go to `apiUrl` in batches of one person, every 5 seconds, at 50, and at once when the page is hidden or left.
   The body is a plain string, so there is no CORS preflight. Without `apiUrl` nothing is sent or stored.
 - **Failures.** Network errors, timeouts, 429 and 5xx: back-off up to 5 minutes. 400 and 413: the batch is dropped.
   A 401 or 403 that the page can read stops it, for a signed person only that person. A bad key or a website that is not listed
   gets an answer without CORS headers, which looks like a network error: the back-off covers it. At most 500 events, for 7 days.
-- **Beacons.** A sent event keeps its stored copy unless the API answered within the last minute and nothing is waiting for an answer.
+- **Leaving.** `fetch` with `keepalive`, not `sendBeacon`: a beacon says `Origin: null` under a strict referrer policy, which the API
+  refuses. At most 64 KB can be under way. `sendBeacon` only where `keepalive` is missing.
+- **Stored copies** go only when the API has answered. A page that is gone hears no answer, so the next one sends again: the same id
+  counts once, and a lost event does not come back.
 - **Storage.** One `localStorage` key for each unsent event, so tabs lose nothing. A known person is stored pseudonymously, as a
   fingerprint without id or hash, and their events wait for the same person to be identified again.
 - **Limits.** What the contract would refuse is cut or left out before it is sent: long or surplus traits, and a hash that is not 64 hex digits.
-- **Identify** once in a visit, or when the person or a trait changed. Only when this browser has no progress of the person do guides wait, at most 1 second.
+- **Identify** once in a visit, or when the person or a trait changed, or (at most 3 times) while the server has not confirmed an ending. Only when this browser has no progress of the person do guides wait, at most 1 second.
   After an `identify` that failed or took longer, pages do not wait for 5 minutes.
 - **Progress.** The furthest state wins. But once the server had an entry and nothing of the flow is on the way, its answer rules,
   so "Reset guide" works. A finished or dismissed guide that the server never confirmed stays so.
-  An answer counts from the next page or event. Not for people who never sign in.
+  A reset is followed from the person's next visit (30 minutes without activity), not from the next page: only then is the
+  server asked again, and its answer counts from the next page or event. Not for people who never sign in.
 - **Tabs.** A Web Lock keeps a guide that is open in one tab out of the others. Plain HTTP pages have no locks.
 
 ## Database

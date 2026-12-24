@@ -22,6 +22,8 @@ export interface EventQueue {
   readonly entries: QueuedEvent[];
   add(input: EventInput, person: EventPerson): void;
   setRelease(number: number): void;
+  /** Was it made before this page? Not told by time, as a clock can be set back. */
+  isFromBefore(id: string): boolean;
   /** Makes the stored events of this person ready, and gives all of theirs the hash they have now. */
   identify(person: EventPerson): void;
   /** The server has them, or never will. */
@@ -37,6 +39,7 @@ export function createEventQueue(outbox?: Outbox, changed: () => void = () => {}
   const entries: QueuedEvent[] = [];
   let waiting: WaitingEvent[] = [];
   let release = 0;
+  const madeHere = new Set<string>();
   for (const entry of outbox?.load() ?? []) {
     if ('owner' in entry) waiting.push(entry);
     else entries.push(entry);
@@ -69,6 +72,7 @@ export function createEventQueue(outbox?: Outbox, changed: () => void = () => {}
     entries,
     add(input, person) {
       const entry = { person, event: { ...input, id: uuid(), at: Date.now(), release } };
+      madeHere.add(entry.event.id);
       entries.push(entry);
       outbox?.save(entry);
       trim();
@@ -83,6 +87,7 @@ export function createEventQueue(outbox?: Outbox, changed: () => void = () => {}
       }
       changed();
     },
+    isFromBefore: (id) => !madeHere.has(id),
     identify(person) {
       if (person.type !== 'known') return;
       const owner = fingerprint(person.id);

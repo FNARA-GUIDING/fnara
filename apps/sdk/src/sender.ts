@@ -1,12 +1,12 @@
 import type { EventPerson } from '@fnara/contracts';
-import type { Api } from './api.js';
+import type { Answer, Api } from './api.js';
 import { createBackoff } from './backoff.js';
 import type { EventQueue, QueuedEvent } from './events.js';
 import { guard } from './guard.js';
 
 const EVERY_MS = 5000;
 const MAX_BATCH = 50;
-/** A browser takes about 64 KB of beacons. */
+/** A browser takes about 64 KB of requests from a page that goes. */
 const MAX_BYTES = 60_000;
 
 interface SenderParts {
@@ -36,16 +36,16 @@ function batchOf(entries: QueuedEvent[]) {
 const bodyOf = ({ person, entries }: NonNullable<ReturnType<typeof batchOf>>) => ({ person, events: entries.map(({ event }) => event) });
 
 /**
- * Sends the queue in batches: every few seconds, at once when a batch is full, and with a beacon when the page is
- * hidden or left. Call `plan` when there may be something new to send.
+ * Sends the queue in batches: every few seconds, at once when a batch is full, and when the page is hidden or left.
+ * A stored event goes only when the API has answered for it. A page that is gone hears no answer, so the next one
+ * sends the event again: the same id counts once, and a lost event does not come back.
+ * Call `plan` when there may be something new to send.
  */
 export function createSender({ api, events, holds, sent }: SenderParts) {
   const retry = createBackoff();
-  /** These waited since a page before this one: they do not wait again. Not told by time, as a clock can be set back. */
-  const old = new Set(events.entries.map(({ event }) => event.id));
   let timer: ReturnType<typeof setTimeout> | undefined;
   let busy = false;
-  /** Beaconed, but kept: not sent by beacon again while the page stays hidden. */
+  /** Sent as the page went: not sent that way again while it stays hidden. */
   const left = new Set<string>();
   const ready = () => events.entries.filter(({ person, event }) => event.release && !holds(person) && !api.refuses(person));
 
@@ -55,7 +55,8 @@ export function createSender({ api, events, holds, sent }: SenderParts) {
     const waiting = ready();
     if (!waiting.length) return;
     const { at } = waiting[0]!.event;
-    const isDue = waiting.length >= MAX_BATCH || old.has(waiting[0]!.event.id);
+    // What waited since a page before this one does not wait again.
+    const isDue = waiting.length >= MAX_BATCH || events.isFromBefore(waiting[0]!.event.id);
     const due = isDue ? 0 : Math.min(EVERY_MS, Math.max(0, at + EVERY_MS - Date.now()));
     timer = setTimeout(guard(send), Math.max(due, retry.wait()));
   }
@@ -67,13 +68,22 @@ export function createSender({ api, events, holds, sent }: SenderParts) {
     busy = true;
     const answer = await api.post('events', bodyOf(batch));
     busy = false;
-    if (answer.result === 'later') retry.failed();
-    else if (answer.result !== 'refused') {
-      retry.succeeded();
-      // An invalid batch goes too: it must not block the ones after it.
-      events.remove(batch.entries);
-      if (answer.result === 'ok') sent(batch.entries, !(answer.body as { refused?: number } | null)?.refused);
-    }
+    take(batch.entries, answer);
+    plan();
+  }
+
+  function take(entries: QueuedEvent[], answer: Answer): void {
+    // Refused too: the events of the next person must not go in a row without a pause.
+    if (answer.result === 'later' || answer.result === 'refused') return retry.failed();
+    retry.succeeded();
+    // An invalid batch goes too: it must not block the ones after it.
+    events.remove(entries);
+    if (answer.result === 'ok') sent(entries, !(answer.body as { refused?: number } | null)?.refused);
+  }
+
+  /** The answer for what was sent as the page went, when the page is still there. */
+  async function takeLate(entries: QueuedEvent[], request: Promise<Answer>): Promise<void> {
+    take(entries, await request);
     plan();
   }
 
@@ -82,11 +92,11 @@ export function createSender({ api, events, holds, sent }: SenderParts) {
     events.expire();
     for (;;) {
       const batch = batchOf(events.entries.filter(({ person, event }) => event.release && !left.has(event.id) && !api.refuses(person)));
-      if (!batch || !api.beacon('events', bodyOf(batch))) return;
+      const request = batch && api.leave('events', bodyOf(batch));
+      if (!batch || !request) return;
+      for (const { event } of batch.entries) left.add(event.id);
       sent(batch.entries, false);
-      // Without a sign that the API is there, a copy stays. The same id counts once.
-      if (api.reachable) events.remove(batch.entries);
-      else for (const { event } of batch.entries) left.add(event.id);
+      if (request !== 'unanswered') guard(takeLate)(batch.entries, request);
     }
   }
 

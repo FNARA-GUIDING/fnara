@@ -54,13 +54,15 @@ const progressOf = (page: Page) =>
 const unsent = (page: Page) =>
   page.evaluate((prefix) => Object.keys(localStorage).filter((key) => key.startsWith(prefix)).length, `${PROJECT}:event:`);
 /**
- * No request reaches the API. A route cannot stop a beacon of a page that goes, so the browser is made to take
- * beacons and lose them, as it does when nobody answers.
+ * No request reaches the API. A route cannot stop what a page sends as it goes, so the browser is made to take
+ * that and lose it, as it does when nobody answers.
  */
 async function apiOff(context: BrowserContext) {
   await context.addInitScript(() => {
     const send = navigator.sendBeacon.bind(navigator);
     navigator.sendBeacon = (url, body) => !!localStorage.getItem('test:api-off') || send(url, body);
+    const get = window.fetch.bind(window);
+    window.fetch = (url, init) => (init?.keepalive && localStorage.getItem('test:api-off') ? new Promise(() => {}) : get(url, init));
   });
   await context.route('**/sdk/**', (route) => route.abort());
 }
@@ -93,6 +95,42 @@ test('closing the tab right after the last step still delivers that the tour was
   await expect.poll(() => eventsOf(request, baseURL!, person)).toContain('guide_completed');
   const types = (await received(request, baseURL!)).filter(({ body }) => body.person.id === person).map(({ type }) => type);
   expect(types).toEqual(['text/plain;charset=UTF-8']);
+});
+
+for (const policy of ['no-referrer', 'same-origin']) {
+  test(`with the referrer policy ${policy}, closing the tab after the last step still delivers it`, async ({ page, context, request, baseURL }) => {
+    await serve(context);
+    await open(page, `/home?referrer=${policy}`);
+    await sdk(page, 'start', 'welcome-tour');
+    await press(page, 'one', 'Next');
+    await expect(card(page, 'two')).toBeVisible();
+    const person = await anonymousId(page);
+    expect(await eventsOf(request, baseURL!, person)).toEqual([]);
+    await press(page, 'two', 'Done');
+    await page.close();
+    await expect.poll(() => eventsOf(request, baseURL!, person)).toContain('guide_completed');
+  });
+}
+
+test('a tour that was finished does not come back in a copy of the tab', async ({ page, context }) => {
+  await serve(context);
+  await open(page);
+  await sdk(page, 'start', 'welcome-tour');
+  await press(page, 'one', 'Next');
+  await expect(card(page, 'two')).toBeVisible();
+  // `window.open` copies the session storage, and with it the place in the tour.
+  const [copy] = await Promise.all([context.waitForEvent('page'), page.evaluate(() => void window.open('/home'))]);
+  // At first the new window has no document of the site yet.
+  await copy.waitForFunction(() => {
+    const { Fnara } = window as unknown as { Fnara?: object };
+    return !!Fnara && !('q' in Fnara);
+  });
+  await press(page, 'two', 'Done');
+  await copy.waitForTimeout(1000);
+  await expect(copy.locator('#fnara-overlay-root')).toHaveCount(0);
+  await copy.reload();
+  await copy.waitForTimeout(1000);
+  await expect(copy.locator('#fnara-overlay-root')).toHaveCount(0);
 });
 
 test('with the API off the SDK works fully, and sends later', async ({ page, context, request, baseURL }) => {

@@ -140,6 +140,8 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     const ifMine = <A extends unknown[]>(run: (...args: A) => void | Promise<void>) =>
       guard((...args: A) => (mine === session ? run(...args) : undefined));
     const place = cause && placeInTour.read();
+    /** It ended since the place was saved, as when another tab with a copy of the place finished it. */
+    const isOver = () => !!resumes && !!place && (progress.read().flows[id]?.endedAt ?? 0) >= place.at;
     const context: PlayerContext = {
       release,
       root: () => ensureShadowRoot(OVERLAY_ROOT_ID),
@@ -171,6 +173,8 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
         if (!release || active.get(id) !== slot) return release?.();
         slot.release = release;
       }
+      // Asked after the lock: the other tab may have finished while this one waited for it.
+      if (isOver()) return placeInTour.clear();
       slot.stillFits = undefined;
       slot.playing = player?.(flow, context);
     } finally {

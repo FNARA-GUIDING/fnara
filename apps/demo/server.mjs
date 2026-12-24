@@ -39,7 +39,8 @@ const strictPolicy = (nonce) =>
     `connect-src ${CDN}`,
   ].join('; ');
 
-async function page(path) {
+/** `?referrer=no-referrer` gives a page that referrer policy, for the tests. */
+async function page(path, referrer) {
   const nonce = randomBytes(16).toString('base64');
   const snippet = (await readFile(resolve('@fnara/sdk/snippet.html'), 'utf8'))
     .replace('SDK_URL', `${CDN}/fnara.js`)
@@ -49,7 +50,10 @@ async function page(path) {
   const html = await readFile(siteFile(pages[path]), 'utf8');
   return {
     body: html.replace('<!-- fnara snippet -->', () => snippet).replaceAll('<script', `<script nonce="${nonce}"`),
-    headers: path === '/strict' ? { 'content-security-policy': strictPolicy(nonce) } : {},
+    headers: {
+      ...(path === '/strict' && { 'content-security-policy': strictPolicy(nonce) }),
+      ...(referrer && { 'referrer-policy': referrer }),
+    },
   };
 }
 
@@ -65,13 +69,17 @@ async function cdnFile(path) {
 }
 
 /**
- * A stand-in for `/sdk/*` of the API: it takes everything and knows nobody's progress. `GET /received` shows the
- * tests what arrived. The body is `text/plain`, so the browser asks no permission first.
+ * A stand-in for `/sdk/*` of the API: it takes everything from the website and knows nobody's progress. Like the API,
+ * it turns away any other `Origin`, also `null`. `GET /received` shows the tests what arrived. The body is
+ * `text/plain`, so the browser asks no permission first.
  */
 async function api(request, path) {
-  const headers = { 'access-control-allow-origin': '*', 'content-type': 'application/json' };
-  if (path === '/received') return { headers, body: JSON.stringify(received) };
+  const json = { 'content-type': 'application/json' };
+  if (path === '/received') return { headers: { ...json, 'access-control-allow-origin': '*' }, body: JSON.stringify(received) };
   if (request.method !== 'POST' || (path !== '/sdk/events' && path !== '/sdk/identify')) return;
+  // Without CORS headers, as the API answers a website that it does not know.
+  if (request.headers.origin !== SITE) return { status: 403, headers: json, body: '{}' };
+  const headers = { ...json, 'access-control-allow-origin': SITE };
   let text = '';
   for await (const chunk of request.setEncoding('utf8')) text += chunk;
   const body = JSON.parse(text);
@@ -81,7 +89,7 @@ async function api(request, path) {
   return { status: 202, headers, body: JSON.stringify({ accepted: body.events.length, refused: 0 }) };
 }
 
-async function answer(request, path) {
+async function answer(request, path, query) {
   const { host } = request.headers;
   if (host === new URL(CDN).host) {
     const fromApi = await api(request, path);
@@ -90,7 +98,10 @@ async function answer(request, path) {
     return body && { body, headers: { 'access-control-allow-origin': '*' } };
   }
   if (path === '/') return { status: 302, headers: { location: '/home' } };
-  if (Object.hasOwn(pages, path)) return page(path);
+  if (Object.hasOwn(pages, path)) {
+    const referrer = query.get('referrer');
+    return page(path, ['no-referrer', 'same-origin'].includes(referrer) ? referrer : undefined);
+  }
   if (path === '/app.js' || path === '/style.css') return { body: await readFile(siteFile(path.slice(1))) };
 }
 
@@ -99,8 +110,8 @@ createServer(async (request, response) => {
     // An address such as `//` cannot be parsed, and an error outside this `try` would stop the server.
     const url = URL.parse(request.url ?? '/', SITE);
     if (!url) return void response.writeHead(400, { 'content-type': 'text/plain' }).end('Bad address');
-    const { pathname } = url;
-    const { status = 200, headers = {}, body } = (await answer(request, pathname)) ?? { status: 404, body: 'Not found' };
+    const { pathname, searchParams } = url;
+    const { status = 200, headers = {}, body } = (await answer(request, pathname, searchParams)) ?? { status: 404, body: 'Not found' };
     const type = status === 404 ? 'text/plain' : (TYPES[extname(pathname)] ?? 'text/html');
     // Not `no-store`: then the browser never keeps a page for its back button, which most sites allow.
     response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-cache', ...headers }).end(body);
