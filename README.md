@@ -56,6 +56,7 @@ The dev account exists only in local databases. You can also sign up with any em
 | Check everything before a PR (same as CI) | `pnpm verify` |
 | Test the database: rights, isolation, migrations (needs `pnpm dev:db`) | `pnpm test:db` |
 | Test the API with real sign-ins (needs `pnpm dev:db`) | `pnpm test:api` |
+| Test the dashboard in Chromium: look, keyboard, accessibility | `pnpm test:browser` |
 | Run one check | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
 | Work on one package only | `pnpm turbo run test --filter=@fnara/dashboard` |
 

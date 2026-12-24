@@ -18,6 +18,7 @@ The Release workflow folds Unreleased into a dated version entry.
 - Database: old events are deleted every night. The setting `event_months_kept` says how many months to keep, 13 unless changed (docs/env.md).
 
 ### Changed
+- Dashboard: new violet look with its own fonts. Sign up asks for a name, and for the password once.
 - Database: `flows` and `flow_versions` are now content items with versions, and `events` replaces `telemetry_events`. The service-role key no longer opens the tables.
 
 ### Fixed

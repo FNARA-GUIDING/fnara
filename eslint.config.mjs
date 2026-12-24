@@ -14,7 +14,7 @@ const onlyImports = (...names) => ({
 });
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/.angular/**', '**/node_modules/**', '**/coverage/**'] },
+  { ignores: ['**/dist/**', '**/.angular/**', '**/node_modules/**', '**/coverage/**', '**/test-results/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   { languageOptions: { globals: { ...globals.node } } },

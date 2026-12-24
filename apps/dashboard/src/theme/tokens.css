@@ -1,0 +1,76 @@
+/*
+ * Every color of the dashboard. Nothing outside this folder may hold a color value (scripts/check-colors.mjs checks it).
+ * Tailwind (tailwind.css) and PrimeNG (app/theme.ts) both read these variables, so a dark theme only has to set them again.
+ */
+:root {
+  --violet-50: #f5f3fe;
+  --violet-100: #e8e3fb;
+  --violet-200: #d3caff;
+  --violet-300: #b3a2ff;
+  --violet-400: #8f78e8;
+  --violet-500: #6144dc;
+  --violet-600: #5236c4;
+  --violet-700: #4229a6;
+  --violet-800: #352187;
+  --violet-900: #281968;
+  --violet-950: #1d1145;
+
+  --gray-0: #ffffff;
+  --gray-50: #f3f2f8;
+  --gray-100: #e9e7f2;
+  --gray-200: #dbd8e8;
+  --gray-300: #cfcbe0;
+  --gray-400: #858099;
+  --gray-500: #67627f;
+  --gray-600: #565170;
+  --gray-700: #433e5c;
+  --gray-800: #302b49;
+  --gray-900: #1e1a35;
+  --gray-950: #120f22;
+
+  /* Page and surfaces */
+  --ground: var(--gray-50);
+  --surface: var(--gray-0);
+  --surface-sunken: var(--gray-100);
+  --ink: var(--gray-900);
+  --ink-muted: var(--gray-600);
+  --ink-subtle: var(--gray-500);
+  --line: var(--gray-200);
+  --line-strong: var(--gray-400);
+
+  --primary: var(--violet-600);
+  --primary-hover: var(--violet-700);
+  --primary-active: var(--violet-800);
+  --on-primary: #ffffff;
+  --primary-tint: var(--violet-100);
+  --primary-ink: var(--violet-700);
+  --focus: var(--violet-500);
+
+  /* Signal yellow: only for changes that wait to be published. The logo and the picture on the sign-in page have it too. */
+  --beacon: #ffc62e;
+  --beacon-hover: #f2b50f;
+  --on-beacon: #241a00;
+  --beacon-tint: #fff3cf;
+  --beacon-ink: #6b4e00;
+
+  --success: #1f7a4d;
+  --success-tint: #def1e6;
+  --success-ink: #14593a;
+  --warning: #b8401a;
+  --warning-tint: #fbded3;
+  --warning-ink: #8a2c10;
+  --danger: #b3243f;
+  --danger-hover: #951b33;
+  --on-danger: #ffffff;
+  --danger-tint: #f9dbe6;
+  --danger-ink: #851539;
+
+  --scrim: rgba(20, 14, 44, 0.52);
+  --shadow-overlay: 0 2px 6px rgba(30, 20, 70, 0.1), 0 18px 44px rgba(30, 20, 70, 0.18);
+
+  --control-height: 40px;
+  --control-height-small: 32px;
+
+  --font-display: 'Overpass', 'IBM Plex Sans Arabic', 'Noto Sans Arabic', system-ui, sans-serif;
+  --font-body: 'Fnara Figures', 'Atkinson Hyperlegible Next', 'IBM Plex Sans Arabic', 'Noto Sans Arabic', system-ui, sans-serif;
+}

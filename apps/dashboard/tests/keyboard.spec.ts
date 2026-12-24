@@ -1,0 +1,97 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const press = async (page: Page, ...keys: string[]) => {
+  for (const key of keys) await page.keyboard.press(key);
+};
+
+test('every control on the sample page can be reached and shows a focus ring', async ({ page }) => {
+  await page.goto('/samples');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  const total = await page.locator('main :is(a[href], button:not(:disabled), input, select, textarea)').count();
+  expect(total).toBeGreaterThan(15);
+
+  for (let i = 0; i < total; i++) {
+    await press(page, 'Tab');
+    const focused = await page.evaluate(() => {
+      const el = document.activeElement!;
+      return { inMain: !!el.closest('main'), html: el.outerHTML.slice(0, 120) };
+    });
+    expect(focused.inMain, `stop ${i + 1}: ${focused.html}`).toBe(true);
+    // The button's outline color fades in.
+    await expect
+      .poll(() => page.evaluate(() => {
+        const { outlineWidth, outlineStyle, outlineColor } = getComputedStyle(document.activeElement!);
+        return `${outlineWidth} ${outlineStyle} ${outlineColor}`;
+      }), { message: focused.html })
+      .toBe('2px solid rgb(97, 68, 220)');
+  }
+});
+
+test('the confirm dialog keeps the focus, closes on Escape and gives the focus back', async ({ page }) => {
+  await page.goto('/samples');
+  const opener = page.getByRole('button', { name: 'Delete workspace' });
+  await opener.focus();
+  await press(page, 'Enter');
+
+  const dialog = page.getByRole('alertdialog', { name: 'Delete this workspace?' });
+  const agree = dialog.getByRole('button', { name: 'Delete workspace' });
+  await expect(dialog.getByLabel('Type Tidemark to confirm')).toBeFocused();
+  await expect(agree).toBeDisabled();
+  // Enter in the field must not agree before the word is right.
+  await press(page, 'Enter');
+  await expect(dialog).toBeVisible();
+
+  await press(page, 'Escape');
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+
+  // Asking again starts empty, and works.
+  await press(page, 'Enter');
+  await expect(dialog.getByLabel('Type Tidemark to confirm')).toHaveValue('');
+  await page.keyboard.type('Tidemark');
+  await expect(agree).toBeEnabled();
+  await press(page, 'Enter');
+  await expect(page.getByRole('status')).toContainText('Workspace deleted');
+  await expect(dialog).toBeHidden();
+});
+
+test('a press beside the confirm dialog closes it', async ({ page }) => {
+  await page.goto('/samples');
+  await page.getByRole('button', { name: 'Delete workspace' }).click();
+  await page.getByRole('alertdialog').getByText('Its guides').click();
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  await page.mouse.click(5, 5);
+  await expect(page.getByRole('alertdialog')).toBeHidden();
+});
+
+test('blocks are added, moved and removed by keyboard, and Undo brings one back', async ({ page }) => {
+  await page.goto('/samples');
+  const editor = page.locator('app-block-editor');
+  const rows = editor.locator('li > button');
+
+  await editor.getByRole('button', { name: 'Add block' }).focus();
+  await press(page, 'Enter');
+  await expect(page.getByRole('menu')).toBeVisible();
+  await press(page, 'ArrowDown', 'ArrowDown', 'Enter');
+  await expect(rows).toHaveCount(4);
+  await expect(editor.getByLabel('Text', { exact: true })).toBeFocused();
+  await page.keyboard.type('One more thing');
+  await expect(rows.last()).toContainText('One more thing');
+
+  // The arrow keeps the focus, until it cannot be used any more.
+  await editor.getByRole('button', { name: 'Move block up' }).focus();
+  await press(page, 'Enter');
+  await expect(rows.nth(2)).toContainText('One more thing');
+  await expect(editor.getByRole('button', { name: 'Move block up' })).toBeFocused();
+  await press(page, 'Enter', 'Enter');
+  await expect(rows.first()).toContainText('One more thing');
+  await expect(editor.getByRole('button', { name: 'Move block down' })).toBeFocused();
+
+  await editor.getByRole('button', { name: 'Remove' }).focus();
+  await press(page, 'Enter');
+  await expect(rows).toHaveCount(3);
+  await page.getByRole('status').getByRole('button', { name: 'Undo' }).focus();
+  await press(page, 'Enter');
+  await expect(rows).toHaveCount(4);
+  await expect(rows.first()).toContainText('One more thing');
+});

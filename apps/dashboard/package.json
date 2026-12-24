@@ -6,8 +6,9 @@
     "start": "ng serve",
     "build": "ng build",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
-    "lint": "eslint src",
+    "lint": "eslint src tests && node ../../scripts/check-colors.mjs",
     "test": "ng test",
+    "test:browser": "playwright test",
     "dev": "ng serve",
     "build:deploy": "node ../../scripts/write-dashboard-env.mjs && ng build --configuration deploy"
   },
@@ -28,10 +29,12 @@
     "tslib": "^2.3.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.11.0",
     "@angular/build": "^21.2.34",
     "@angular/cli": "^21.2.34",
     "@angular/compiler-cli": "^21.2.0",
     "@fnara/tsconfig": "workspace:*",
+    "@playwright/test": "1.63.0",
     "@tailwindcss/postcss": "^4.3.5",
     "jsdom": "^28.0.0",
     "postcss": "^8.5.0",

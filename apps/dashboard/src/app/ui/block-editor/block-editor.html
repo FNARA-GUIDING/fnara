@@ -1,0 +1,132 @@
+@if (blocks().length === 0) {
+  <p class="hint">Nothing here yet. Add the first block.</p>
+}
+<ul class="grid grid-cols-[minmax(0,1fr)] gap-1.5">
+  @for (block of blocks(); track block.id; let first = $first; let last = $last) {
+    @let id = 'block-' + block.id;
+    @let open = openId() === block.id;
+    <li class="rounded-md border border-line-strong" [class]="open ? 'border-primary ring-1 ring-primary ring-inset' : ''">
+      <button
+        type="button"
+        class="flex min-h-10 w-full min-w-0 items-center gap-2.5 px-3 text-start"
+        [id]="id"
+        [attr.aria-expanded]="open"
+        (click)="openId.set(open ? null : block.id)"
+      >
+        <app-icon [name]="kinds[block.type].icon" [size]="16" />
+        <span class="sr-only">{{ kinds[block.type].label }}:</span>
+        <span class="min-w-0 flex-1 truncate">{{ summary(block) || kinds[block.type].label }}</span>
+        <app-icon [name]="open ? 'chevronUp' : 'chevronDown'" [size]="16" />
+      </button>
+      @if (open) {
+        <div class="grid gap-4 px-3 pt-1 pb-3" [id]="id + '-fields'">
+          @switch (block.type) {
+            @case ('heading') {
+              <div class="field">
+                <label [for]="id + '-text'">Title</label>
+                <input pInputText [id]="id + '-text'" maxlength="200" [value]="block.text" (input)="edit(block, { text: $any($event.target).value })" />
+              </div>
+            }
+            @case ('text') {
+              <div class="field">
+                <label [for]="id + '-text'">Text</label>
+                <textarea pTextarea class="min-h-21" [id]="id + '-text'" maxlength="4000" [value]="block.text" (input)="edit(block, { text: $any($event.target).value })"></textarea>
+              </div>
+            }
+            @case ('image') {
+              @if (block.url) {
+                <img class="max-h-40 justify-self-start rounded-sm" [src]="block.url" [alt]="block.alt" />
+              }
+              <div class="field">
+                <label [for]="id + '-alt'">Description for screen readers</label>
+                <input pInputText [id]="id + '-alt'" maxlength="200" [value]="block.alt" [attr.aria-describedby]="id + '-alt-hint'" (input)="edit(block, { alt: $any($event.target).value })" />
+                <p class="hint" [id]="id + '-alt-hint'">Leave it empty when the picture is only decoration.</p>
+              </div>
+              @if (choosePicture()) {
+                <div>
+                  <p-button size="small" severity="secondary" [label]="block.url ? 'Replace picture' : 'Choose picture'" (onClick)="replacePicture(block)" />
+                </div>
+              }
+            }
+            @case ('video') {
+              @let wrong = block.url !== '' && !isYoutube(block.url);
+              <div class="field">
+                <label [for]="id + '-url'">YouTube address</label>
+                <input pInputText [id]="id + '-url'" maxlength="500" placeholder="https://www.youtube.com/watch?v=" [value]="block.url" [attr.aria-invalid]="wrong || null" [attr.aria-describedby]="id + '-url-hint'" (input)="edit(block, { url: $any($event.target).value.trim() })" />
+                <p [class]="wrong ? 'field-error' : 'hint'" [id]="id + '-url-hint'">{{ wrong ? 'Only YouTube addresses work here.' : 'Paste the address of a YouTube video.' }}</p>
+              </div>
+            }
+            @case ('button') {
+              <div class="field">
+                <label [for]="id + '-label'">Label</label>
+                <input pInputText [id]="id + '-label'" maxlength="60" [value]="block.label" (input)="edit(block, { label: $any($event.target).value })" />
+              </div>
+              <div class="field">
+                <label [for]="id + '-style'">Look</label>
+                <select class="select" [id]="id + '-style'" (change)="edit(block, { style: $any($event.target).value })">
+                  <option value="primary" [selected]="block.style === 'primary'">Filled</option>
+                  <option value="secondary" [selected]="block.style === 'secondary'">Outline</option>
+                </select>
+              </div>
+              <div class="field">
+                <label [for]="id + '-action'">When pressed</label>
+                <select class="select" [id]="id + '-action'" (change)="edit(block, { action: newAction($any($event.target).value) })">
+                  @for (action of actions(); track action.type) {
+                    <option [value]="action.type" [selected]="block.action.type === action.type">{{ action.label }}</option>
+                  }
+                </select>
+              </div>
+              @if (block.action.type === 'open_page') {
+                @let wrong = block.action.url !== '' && !isLink(block.action.url);
+                <div class="field">
+                  <label [for]="id + '-page'">Page</label>
+                  <input pInputText [id]="id + '-page'" maxlength="2000" placeholder="/bookings" [value]="block.action.url" [attr.aria-invalid]="wrong || null" [attr.aria-describedby]="wrong ? id + '-page-error' : null" (input)="editPage(block, { url: $any($event.target).value.trim() })" />
+                  @if (wrong) {
+                    <p class="field-error" [id]="id + '-page-error'">Use a path like /bookings or an address that starts with https://</p>
+                  }
+                </div>
+                <label class="flex items-center gap-2.5">
+                  <input type="checkbox" class="size-5 accent-primary" [checked]="block.action.newTab" (change)="editPage(block, { newTab: $any($event.target).checked })" />
+                  Open in a new tab
+                </label>
+              }
+              @if (block.action.type === 'start_flow') {
+                <div class="field">
+                  <label [for]="id + '-guide'">Guide</label>
+                  <select class="select" [id]="id + '-guide'" (change)="edit(block, { action: { type: 'start_flow', flowId: $any($event.target).value } })">
+                    <option value="" [selected]="!block.action.flowId">Choose a guide</option>
+                    @for (guide of guides(); track guide.id) {
+                      <option [value]="guide.id" [selected]="block.action.flowId === guide.id">{{ guide.name }}</option>
+                    }
+                  </select>
+                </div>
+              }
+            }
+          }
+          <div class="flex items-center">
+            <p-button [id]="id + '-up'" size="small" severity="secondary" [text]="true" ariaLabel="Move block up" [disabled]="first" (onClick)="move(block, -1)">
+              <app-icon name="arrowUp" [size]="16" />
+            </p-button>
+            <p-button [id]="id + '-down'" size="small" severity="secondary" [text]="true" ariaLabel="Move block down" [disabled]="last" (onClick)="move(block, 1)">
+              <app-icon name="arrowDown" [size]="16" />
+            </p-button>
+            <p-button class="ms-auto" size="small" severity="danger" [text]="true" (onClick)="remove(block)">
+              <app-icon name="trash" [size]="16" />Remove
+            </p-button>
+          </div>
+        </div>
+      }
+    </li>
+  }
+</ul>
+<div>
+  <p-button size="small" severity="secondary" aria-haspopup="menu" [disabled]="blocks().length >= maxBlocks" (onClick)="menu.toggle($event)">
+    <app-icon name="plus" [size]="16" />Add block
+  </p-button>
+  <p-menu #menu [model]="menuItems()" [popup]="true" appendTo="body">
+    <ng-template #item let-item>
+      <!-- A link, because that is what the menu presses on Enter. -->
+      <a class="p-menu-item-link text-ink no-underline" tabindex="-1"><app-icon [name]="item.icon" [size]="16" />{{ item.label }}</a>
+    </ng-template>
+  </p-menu>
+</div>
