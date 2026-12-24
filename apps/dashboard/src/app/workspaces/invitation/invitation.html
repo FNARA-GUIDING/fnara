@@ -18,6 +18,9 @@
             <p-button type="button" label="Accept invitation" [loading]="joining()" (onClick)="accept(token()!)" />
             <p-button type="button" severity="secondary" label="Use another account" [disabled]="joining()" (onClick)="auth.signOut({ comeBack: true })" />
           </div>
+          @if (problem()) {
+            <p>Joined already? <a routerLink="/workspaces">Go to your workspaces</a></p>
+          }
         } @else {
           <p>Use the email address that received the invitation.</p>
           <div class="flex flex-wrap gap-2">

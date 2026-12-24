@@ -64,6 +64,8 @@ export class InvitationPage {
       this.toasts.show(`You joined ${name}`);
     } catch (error) {
       this.problem.set(failureMessage(error));
+      // An answer can get lost after they joined, and then the invitation is used.
+      this.workspaces.mine.reload();
       this.joining.set(false);
     }
   }

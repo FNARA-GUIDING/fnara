@@ -29,9 +29,9 @@ export class ForgotPassword {
     this.error.set(this.email.invalid ? 'Enter your email.' : null);
     if (this.email.invalid) return;
     this.loading.set(true);
-    const answered = await this.auth.sendPasswordLink(this.email.value);
+    const { error } = await this.auth.sendPasswordLink(this.email.value);
     this.loading.set(false);
-    if (answered) this.sent.set(true);
-    else this.error.set('We could not reach the server. Check your connection and try again.');
+    this.error.set(error);
+    this.sent.set(!error);
   }
 }
