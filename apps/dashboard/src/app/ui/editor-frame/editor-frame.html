@@ -1,5 +1,31 @@
-<div class="flex flex-col gap-5 @min-[640px]:flex-row @min-[640px]:flex-wrap @min-[640px]:items-start">
-  <div class="min-w-0 @min-[640px]:w-64 @min-[640px]:shrink-0"><ng-content select="[frameList]" /></div>
-  <div class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 @min-[640px]:flex-1"><ng-content /></div>
-  <div class="min-w-0 empty:hidden @min-[640px]:w-full @min-[960px]:w-80 @min-[960px]:shrink-0"><ng-content select="[frameSide]" /></div>
+<!-- The list is beside everything else, so that it can stay in view without covering what wraps below the middle. -->
+<div #row class="flex flex-col gap-5 @min-[640px]:flex-row @min-[640px]:items-start">
+  <div
+    #list
+    cdkScrollable
+    data-frame-list
+    class="min-w-0 @min-[640px]:sticky @min-[640px]:top-19 @min-[640px]:max-h-[calc(100dvh-5.75rem)] @min-[640px]:w-64 @min-[640px]:shrink-0 @min-[640px]:overflow-y-auto"
+  >
+    <ng-content select="[frameList]" />
+  </div>
+  <div class="flex min-w-0 flex-col gap-5 @min-[640px]:flex-1 @min-[960px]:flex-row @min-[960px]:items-start">
+    <div
+      #content
+      data-frame-content
+      class="min-w-0 scroll-mt-19 rounded-lg @min-[960px]:flex-1"
+      tabindex="-1"
+      [attr.role]="contentName() ? 'group' : null"
+      [attr.aria-label]="contentName()"
+    >
+      @if (contentName()) {
+        <div class="sticky top-15 z-5 bg-ground py-2 @min-[640px]:hidden">
+          <button type="button" class="flex min-h-8 items-center gap-1.5 font-medium text-primary-ink" (click)="showList()">
+            <app-icon name="arrowUp" [size]="16" />Back to the {{ listName() }}
+          </button>
+        </div>
+      }
+      <div class="grid grid-cols-[minmax(0,1fr)] gap-5 [&_:is(input,textarea,select,button)]:scroll-mt-32"><ng-content /></div>
+    </div>
+    <div class="min-w-0 empty:hidden @min-[960px]:w-80 @min-[960px]:shrink-0"><ng-content select="[frameSide]" /></div>
+  </div>
 </div>

@@ -1,6 +1,6 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { type CdkDragDrop, DragDropModule } from '@angular/cdk/drag-drop';
-import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, linkedSignal, resource } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, linkedSignal, resource, viewChild } from '@angular/core';
 import type { Block, GuideDraft, GuideListItem, TourStep } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { Api } from '../../core/api/api';
@@ -57,6 +57,9 @@ export class TourEditor {
     this.guideList.hasValue() ? this.guideList.value().filter(({ id, stage }) => id !== this.editor.guide()!.id && stage !== 'archived') : [],
   );
 
+  protected readonly guidesState = computed(() => (this.guideList.isLoading() ? 'loading' : this.guideList.error() ? 'failed' : 'ready'));
+  private readonly frame = viewChild.required(EditorFrame);
+
   /** The last step that was deleted, and the toast that can bring it back. */
   private deleted?: { id: string; toast: Toast };
 
@@ -73,16 +76,29 @@ export class TourEditor {
     });
   }
 
-  protected select(id: string): void {
-    this.selectedId.set(id);
+  /** By the person, in the list. Its editor comes into view. */
+  protected choose(id: string): void {
+    this.select(id);
+    this.afterRender(() => this.frame().showContent());
   }
 
+  /** On a narrow screen the focus goes on to the editor of the new step. Beside the list, it goes to its row. */
   protected add(): void {
-    this.insert(this.steps().length, newStep());
+    const index = this.steps().length;
+    this.insert(index, newStep());
+    this.afterRender(() => {
+      if (!this.frame().showContent()) this.focusStepNow(index);
+    });
   }
 
   protected duplicate(): void {
-    this.insert(this.index() + 1, copyStep(this.selected()!));
+    const index = this.index() + 1;
+    this.insert(index, copyStep(this.selected()!));
+    this.focusStep(index);
+  }
+
+  protected retryGuides(): void {
+    this.guideList.reload();
   }
 
   protected remove(): void {
@@ -90,7 +106,10 @@ export class TourEditor {
     const index = this.index();
     this.setSteps((steps) => steps.filter(({ id }) => id !== step.id));
     this.focusStep(Math.min(index, this.steps().length - 1));
-    const toast = this.toasts.show(`Step ${index + 1} deleted`, () => this.insert(index, step));
+    const toast = this.toasts.show(`Step ${index + 1} deleted`, () => {
+      this.insert(index, step);
+      this.focusStep(index);
+    });
     this.deleted = { id: step.id, toast };
   }
 
@@ -120,7 +139,10 @@ export class TourEditor {
   private insert(index: number, step: TourStep): void {
     this.setSteps((steps) => insertStep(steps, index, step));
     this.select(step.id);
-    this.focusStep(index);
+  }
+
+  private select(id: string): void {
+    this.selectedId.set(id);
   }
 
   private reorder(from: number, to: number): void {
@@ -140,11 +162,19 @@ export class TourEditor {
   }
 
   private focusStep(index: number): void {
-    this.focus('[data-step]', index);
+    this.afterRender(() => this.focusStepNow(index));
+  }
+
+  private focusStepNow(index: number): void {
+    this.host.querySelectorAll<HTMLElement>('[data-step]')[index]?.focus();
+  }
+
+  private focus(selector: string): void {
+    this.afterRender(() => this.host.querySelector<HTMLElement>(selector)?.focus());
   }
 
   /** Once the change is on the page. */
-  private focus(selector: string, index = 0): void {
-    afterNextRender(() => this.host.querySelectorAll<HTMLElement>(selector)[index]?.focus(), { injector: this.injector });
+  private afterRender(run: () => void): void {
+    afterNextRender(run, { injector: this.injector });
   }
 }

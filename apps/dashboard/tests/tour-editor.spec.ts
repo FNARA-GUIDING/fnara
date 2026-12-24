@@ -205,7 +205,7 @@ test('typing keeps the focus and the cursor when a save comes back', async ({ pa
   await expect.poll(() => backend.titles()[0]).toBe('Oh, so Welcome aboard');
 });
 
-test('a teammate version selects a neighbour of a step it does not have, and takes Undo away', async ({ page }) => {
+test('a teammate version selects a neighbour of a step it does not have', async ({ page }) => {
   const backend = await open(page);
   // A teammate saved a tour of one step in the meantime.
   Object.assign(backend.guides[0]!, { revision: 2, draft: { targeting, content: { ...three(), steps: [plain('step-one', 'Hello')] } } });
@@ -283,6 +283,151 @@ test('other types of guide have no editor yet', async ({ page }) => {
   await page.goto(at(tidemark, 'guides/00000000-0000-0000-0000-0000000000a3'));
   await expect(page.getByText('You will edit this guide here.')).toBeVisible();
   await expect(page.locator('app-tour-editor')).toHaveCount(0);
+});
+
+const forty = () => ({ ...three(), steps: Array.from({ length: 40 }, (_, i) => plain(`s${i + 1}`, `Number ${i + 1}`)) });
+const stepHeading = (page: Page, text: string) => page.getByRole('heading', { name: text, exact: true });
+
+test('the step that is dragged is solid and has no list dot', async ({ page }) => {
+  await open(page);
+  const grip = (await page.locator('[data-grip]').nth(2).boundingBox())!;
+  const first = (await rows(page).first().boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + 40, first.y + 30, { steps: 10 });
+  const preview = page.locator('.cdk-drag-preview');
+  await expect(preview).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(preview).toHaveCSS('list-style-type', 'none');
+  await expect(preview).toHaveCSS('border-top-width', '1px');
+  await page.screenshot({ path: 'test-results/tour-editor-drag.png' });
+  await page.mouse.up();
+});
+
+test('in a long tour on a wide screen the list scrolls by itself, and the editor stays in view', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page, forty());
+  await rows(page).nth(34).click();
+  await expect(stepHeading(page, 'Step 35 of 40')).toBeInViewport();
+  await expect(rows(page).nth(34)).toBeInViewport();
+  await expect(rows(page).nth(34)).toBeFocused();
+
+  await button(page, 'Add step').click();
+  await expect(rows(page).nth(40)).toBeFocused();
+  await expect(rows(page).nth(40)).toBeInViewport();
+  await expect(stepHeading(page, 'Step 41 of 41')).toBeInViewport();
+
+  // From far down the page, choosing a step still shows its editor.
+  await rows(page).nth(34).click();
+  await blocks(page).first().click();
+  await page.addStyleTag({ content: 'app-block-editor { min-height: 1600px }' });
+  await page.mouse.wheel(0, 0);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(stepHeading(page, 'Step 35 of 41')).not.toBeInViewport();
+  await expect(rows(page).nth(34)).toBeInViewport();
+  await rows(page).nth(33).click();
+  await expect(stepHeading(page, 'Step 34 of 41')).toBeInViewport();
+});
+
+test('dragging a step to the edge of the list scrolls it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page, forty());
+  const list = page.locator('app-editor-frame [data-frame-list]');
+  await page.evaluate(() => window.scrollTo(0, 200));
+  const grip = (await page.locator('[data-grip]').nth(1).boundingBox())!;
+  const box = (await list.boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2, Math.min(box.y + box.height, 800) - 10, { steps: 20 });
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(300);
+  await page.mouse.up();
+});
+
+test('on a narrow screen choosing a step shows its editor, with a way back to the list', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, forty());
+  const editor = page.locator('app-editor-frame [data-frame-content]');
+  const back = button(page, 'Back to the steps');
+  await rows(page).nth(34).press('Enter');
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveAccessibleName('Step 35 of 40');
+  await expect(stepHeading(page, 'Step 35 of 40')).toBeInViewport();
+
+  await back.press('Enter');
+  await expect(rows(page).nth(34)).toBeFocused();
+  await expect(rows(page).nth(34)).toBeInViewport();
+
+  await button(page, 'Add step').click();
+  await expect(editor).toBeFocused();
+  await expect(stepHeading(page, 'Step 41 of 41')).toBeInViewport();
+  // It stays at hand at the end of a long step.
+  await blocks(page).last().click();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(back).toBeInViewport();
+  await back.click();
+  await expect(rows(page).nth(40)).toBeFocused();
+});
+
+test('the guides to start are loading, could not be loaded, or are none', async ({ page }) => {
+  const start: TourStep = { ...plain('a', 'One'), blocks: [{ type: 'button', id: 'go', label: 'Go', style: 'primary', action: { type: 'start_flow', flowId: '00000000-0000-0000-0000-0000000000a2' } }] };
+  let answer: 'hold' | 'fail' | 'none' | 'all' = 'hold';
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const backend = await new TourBackend().signIn(page);
+  backend.guides = guides();
+  backend.guides[0]!.draft = { targeting, content: { ...three(), steps: [start] } } as Record<string, unknown>;
+  await page.route(/\/v1\/projects\/[^/]+\/guides$/, async (route) => {
+    if (answer === 'hold') await held;
+    if (answer === 'fail') return route.fulfill({ status: 500, json: { code: 'internal', message: 'No.', fields: [], requestId: 'r' } });
+    if (answer === 'none') return route.fulfill({ json: [] });
+    return route.fallback();
+  });
+  await page.goto(at(tidemark, `guides/${tour}`));
+  await blocks(page).first().click();
+  const select = page.getByLabel('Guide', { exact: true });
+  const empty = page.getByText('There is no other guide to start yet.');
+  await expect(page.getByText('Loading your guides')).toBeVisible();
+  await expect(empty).toHaveCount(0);
+  await expect(select).toHaveValue('00000000-0000-0000-0000-0000000000a2');
+
+  answer = 'fail';
+  release();
+  await expect(page.getByText('Your guides could not be loaded.')).toBeVisible();
+  await expect(empty).toHaveCount(0);
+  await expect(select).toHaveValue('00000000-0000-0000-0000-0000000000a2');
+
+  answer = 'all';
+  await button(page, 'Try again').press('Enter');
+  await expect(select.getByRole('option', { name: 'Get started' })).toHaveCount(1);
+  await expect(select).toHaveValue('00000000-0000-0000-0000-0000000000a2');
+  await expect(select).toBeFocused();
+  await expect(page.getByText(/could not be loaded|Loading your guides/)).toHaveCount(0);
+
+  answer = 'none';
+  await page.reload();
+  await blocks(page).first().click();
+  await expect(empty).toBeVisible();
+  await expect(select).toHaveValue('00000000-0000-0000-0000-0000000000a2');
+  expect(backend.steps()[0]).toEqual(start);
+});
+
+test('text that is written from right to left reads that way', async ({ page }) => {
+  const step: TourStep = {
+    ...plain('a', 'مرحبا بكم'),
+    blocks: [
+      { type: 'heading', id: 'h', text: 'مرحبا بكم' },
+      { type: 'text', id: 't', text: 'اختر قاربا' },
+      { type: 'button', id: 'b', label: 'التالي', style: 'primary', action: { type: 'next' } },
+      { type: 'image', id: 'i', url: 'http://localhost:3000/v1/boat.png', alt: 'قارب' },
+    ],
+  };
+  await open(page, { ...three(), steps: [step] });
+  const rtl = (locator: ReturnType<Page['locator']>) => expect(locator).toHaveCSS('direction', 'rtl');
+  await rtl(rows(page).getByText('مرحبا بكم'));
+  for (const [row, field] of [[0, 'Title'], [1, 'Text'], [2, 'Label'], [3, 'Description for screen readers']] as const) {
+    await rtl(blocks(page).nth(row).locator('[dir=auto]'));
+    await blocks(page).nth(row).click();
+    await rtl(page.getByLabel(field, { exact: true }));
+  }
 });
 
 for (const width of [390, 1280]) {

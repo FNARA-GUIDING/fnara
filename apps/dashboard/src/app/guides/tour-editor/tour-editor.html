@@ -1,11 +1,11 @@
-<app-editor-frame>
+<app-editor-frame listName="steps" [contentName]="selected() ? 'Step ' + (index() + 1) + ' of ' + steps().length : null">
   <app-panel frameList heading="Steps" flush>
     @if (steps().length) {
       <ol class="grid grid-cols-[minmax(0,1fr)] gap-1.5 p-2" cdkDropList (cdkDropListDropped)="drop($event)">
         @for (step of steps(); track step.id; let number = $index; let first = $first; let last = $last) {
           @let current = step.id === selected()?.id;
           <li
-            class="rounded-md border bg-surface [&.cdk-drag-placeholder]:opacity-40 [&.cdk-drag-preview]:shadow-overlay [.cdk-drop-list-dragging_&]:transition-transform"
+            class="list-none rounded-md border bg-surface [&.cdk-drag-placeholder]:opacity-40 [&.cdk-drag-preview]:shadow-overlay [.cdk-drop-list-dragging_&]:transition-transform"
             [class]="current ? 'border-primary ring-1 ring-primary ring-inset' : 'border-line-strong'"
             cdkDrag
             cdkDragLockAxis="y"
@@ -14,10 +14,10 @@
               <span class="flex min-h-10 shrink-0 cursor-grab items-center ps-2 pe-1 text-ink-muted" cdkDragHandle aria-hidden="true" data-grip>
                 <app-icon name="grip" [size]="16" />
               </span>
-              <button type="button" class="flex min-h-10 min-w-0 flex-1 items-center gap-2 pe-3 text-start" data-step [attr.aria-current]="current ? 'step' : null" (click)="select(step.id)">
+              <button type="button" class="flex min-h-10 min-w-0 flex-1 items-center gap-2 pe-3 text-start" data-step [attr.aria-current]="current ? 'step' : null" (click)="choose(step.id)">
                 <span class="shrink-0 font-semibold" aria-hidden="true">{{ number + 1 }}</span>
                 <span class="sr-only">Step {{ number + 1 }}:</span>
-                <span class="min-w-0 flex-1 truncate">{{ stepName(step) }}</span>
+                <span class="min-w-0 flex-1 truncate" dir="auto">{{ stepName(step) }}</span>
               </button>
             </div>
             @if (current) {
@@ -56,7 +56,7 @@
 
   @if (selected(); as step) {
     <app-panel [heading]="'Step ' + (index() + 1) + ' of ' + steps().length">
-      <app-block-editor tour [message]="step.id + ' ' + editor.draftReplaced()" [blocks]="blocks()" [guides]="otherGuides()" (blocksChange)="setBlocks(step.id, $event)" />
+      <app-block-editor tour [message]="step.id + ' ' + editor.draftReplaced()" [blocks]="blocks()" [guides]="otherGuides()" [guidesState]="guidesState()" (retryGuides)="retryGuides()" (blocksChange)="setBlocks(step.id, $event)" />
     </app-panel>
   }
 </app-editor-frame>

@@ -1,5 +1,5 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, booleanAttribute, computed, effect, inject, input, model, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, booleanAttribute, computed, effect, inject, input, model, output, signal } from '@angular/core';
 import type { Block, ButtonAction, OpenPageAction } from '@fnara/contracts';
 import { linkUrlSchema, youtubeUrlSchema } from '@fnara/contracts/schemas';
 import { ButtonModule } from 'primeng/button';
@@ -52,6 +52,10 @@ export class BlockEditor {
   readonly tour = input(false, { transform: booleanAttribute });
   /** What a button can start. */
   readonly guides = input<{ id: string; name: string }[]>([]);
+  /** Whether `guides` is all there is, still on its way, or could not be loaded. */
+  readonly guidesState = input<'ready' | 'loading' | 'failed'>('ready');
+  /** The person asks to load `guides` again. */
+  readonly retryGuides = output<void>();
   /**
    * Asks for a picture and gives its address, or null when the person changes their mind. When it rejects, the block
    * says that it failed. Without it, no pictures can be added.
@@ -117,6 +121,12 @@ export class BlockEditor {
 
   protected editPage(block: BlockOf<'button'>, changes: Partial<OpenPageAction>): void {
     this.edit(block, { action: { ...(block.action as OpenPageAction), ...changes } });
+  }
+
+  protected retry(selectId: string): void {
+    // The button goes while the list loads.
+    this.host.querySelector<HTMLElement>(`#${selectId}`)?.focus();
+    this.retryGuides.emit();
   }
 
   protected newAction(type: ButtonAction['type']): ButtonAction {
