@@ -83,7 +83,7 @@ export class PersonPage {
     const agreed = await this.confirm.ask({
       title: `Reset “${guide.name}” for ${this.name()}?`,
       text:
-        'We forget how far they got, so it counts as never seen. Their events and answers stay in the results. ' +
+        'We forget how far they got, so for them it counts as never seen. They stay counted, and their events and answers stay in the results. ' +
         'A browser that already showed it still remembers, so there it may not come up again.',
       action: 'Reset guide',
     });
