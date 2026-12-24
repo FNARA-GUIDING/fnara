@@ -52,11 +52,12 @@ declare global {
   var FnaraParts: { [T in FlowType]?: { play: PlayerOf<T> } } | undefined;
 }
 
-/** Players inside the core file: tour, and later announcement. */
+/** Players inside the core file. */
 const builtIn: { [T in FlowType]?: PlayerOf<T> } = { tour: playTour };
 
 /** Players in a file of their own. */
 const separate: { [T in FlowType]?: string } = {
+  announcement: 'fnara-announcement.js',
   checklist: 'fnara-checklist.js',
   hotspot: 'fnara-hotspot.js',
   survey: 'fnara-survey.js',

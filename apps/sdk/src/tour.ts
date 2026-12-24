@@ -4,7 +4,7 @@ import { openPage, opensHere, renderBlocks } from './blocks.js';
 import { button, el } from './dom.js';
 import { isVisible } from './finder.js';
 import { focused, moveTo, rectOf, viewRect, zoomOf } from './geometry.js';
-import { createLayer, mountLayer, removeLayer } from './layer.js';
+import { createLayer, isTaken, mountLayer, removeLayer } from './layer.js';
 import { createReader } from './language.js';
 import { isOtherPage, watchLeaving } from './leaving.js';
 import { locate, sleep } from './locate.js';
@@ -49,13 +49,14 @@ function topDialog(): Element | null | undefined {
 let closeOpenTour: (() => void) | undefined;
 
 export const playTour: Player<TourFlow> = (flow, context) => {
-  if (closeOpenTour && !context.asked) return undefined;
+  if (!context.asked && (closeOpenTour || isTaken())) return undefined;
   closeOpenTour?.();
 
   const { steps, showBack, showProgress } = flow.content;
   const reader = createReader(context.release);
   const { words } = reader;
   const layer = createLayer(context.release.theme, reader.language);
+  layer.classList.add('solo');
   /** Says the steps that do not take the focus. */
   const status = el('div', 'status');
   status.setAttribute('role', 'status');

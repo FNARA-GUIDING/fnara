@@ -1,5 +1,5 @@
 import type { Language, Theme } from '@fnara/contracts';
-import { addStyles } from '@fnara/ui-primitives';
+import { addStyles, OVERLAY_ROOT_ID } from '@fnara/ui-primitives';
 import { el } from './dom.js';
 
 /**
@@ -73,6 +73,12 @@ export function mountLayer(root: ShadowRoot, layer: HTMLElement): void {
   addStyles(root, CSS);
   root.append(layer);
 }
+
+/**
+ * Guides that want the person for themselves: a tour and a message in the center. They have the class `solo`.
+ * One that comes by itself does not start over another. A new page load or an event gives it another chance.
+ */
+export const isTaken = (): boolean => !!document.getElementById(OVERLAY_ROOT_ID)?.shadowRoot?.querySelector('.solo');
 
 /** Leaves nothing on the page once the last guide is gone. */
 export function removeLayer(layer: HTMLElement): void {

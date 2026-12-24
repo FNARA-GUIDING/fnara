@@ -15,6 +15,7 @@ afterEach(() => {
 describe('loadPlayer', () => {
   it.each([
     ['survey', 'fnara-survey.js'],
+    ['announcement', 'fnara-announcement.js'],
     ['checklist', 'fnara-checklist.js'],
     ['hotspot', 'fnara-hotspot.js'],
     ['resource_center', 'fnara-resource-center.js'],
