@@ -154,6 +154,8 @@ test('a survey and a tour do not start over each other, and an asked tour takes 
   await page.waitForTimeout(2500);
   await expect(card(page)).toHaveCount(1);
   await page.evaluate(() => (window as unknown as { Fnara: { start(id: string): void } }).Fnara.start('welcome-tour'));
+  // The survey looks a few times a second whether something else took its place, so for a moment both are there.
+  await expect(card(page).and(page.getByRole('dialog', { name: 'How likely are you to recommend us?' }))).toHaveCount(0);
   await expect(card(page)).toHaveAccessibleName('Welcome to User Guider');
   await page.reload();
   await expect(card(page)).toHaveAccessibleName('Welcome to User Guider');
