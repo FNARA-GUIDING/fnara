@@ -1,0 +1,35 @@
+<header class="mb-8"><p class="flex items-center gap-2 font-display text-title-3 font-semibold"><app-logo />Fnara</p></header>
+<main>
+  @if (!ready()) {
+    <p class="animate-[appear_0s_0.4s_both] py-8 text-center text-ink-muted" role="status">Loading…</p>
+  } @else if (!token()) {
+    <app-page-header heading="This invitation link is not complete" text="Open the link from the email again, or copy all of it." />
+    <p><a routerLink="/">Go to Fnara</a></p>
+  } @else {
+    <app-page-header heading="You are invited to a workspace" text="Join your team on Fnara." />
+    <app-panel>
+      <div class="grid gap-4">
+        @if (problem(); as problem) {
+          <app-callout tone="danger">{{ problem }}</app-callout>
+        }
+        @if (auth.isAuthenticated()) {
+          <p class="wrap-anywhere">You are signed in as <b>{{ auth.account()?.email }}</b>. The invitation only works for the address that received it.</p>
+          <div class="flex flex-wrap gap-2">
+            <p-button type="button" label="Accept invitation" [loading]="joining()" (onClick)="accept(token()!)" />
+            <p-button type="button" severity="secondary" label="Use another account" [disabled]="joining()" (onClick)="auth.signOut({ comeBack: true })" />
+          </div>
+          @if (problem()) {
+            <p>Joined already? <a routerLink="/workspaces">Go to your workspaces</a></p>
+          }
+        } @else {
+          <p>Use the email address that received the invitation.</p>
+          <div class="flex flex-wrap gap-2">
+            <a pButton routerLink="/signup" [queryParams]="comeBack">Create an account</a>
+            <a pButton severity="secondary" routerLink="/signin" [queryParams]="comeBack">Sign in</a>
+          </div>
+          <p class="hint">If we ask you to confirm your email first, open the invitation link again after that.</p>
+        }
+      </div>
+    </app-panel>
+  }
+</main>

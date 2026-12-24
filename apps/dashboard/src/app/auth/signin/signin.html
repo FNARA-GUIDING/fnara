@@ -25,6 +25,7 @@
         autocomplete="current-password"
         [attr.aria-invalid]="isWrong('password') || null"
       />
+      <p class="text-small"><a routerLink="/forgot-password">Forgot your password?</a></p>
     </div>
     <p-button type="submit" label="Sign in" [fluid]="true" [loading]="loading()" />
     <p class="text-ink-muted">New here? <a routerLink="/signup" queryParamsHandling="preserve">Create an account</a></p>

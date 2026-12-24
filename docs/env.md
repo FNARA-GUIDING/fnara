@@ -83,6 +83,8 @@ Set `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `API_URL` as variables in each GitHu
 The API must list the dashboard's address in `API_CORS_ORIGINS`, or the dashboard says that it cannot reach the server.
 The staging Supabase project must also allow the preview URLs under Authentication, URL configuration
 (redirect URLs), or email confirmation links from previews will be rejected.
+Every hosted project, production too, needs `<dashboard address>/reset-password` in that list as well. Without it, the link of
+"Forgot your password?" opens the Site URL: people are signed in, but not asked for a new password.
 
 To try a deploy build locally:
 

@@ -174,6 +174,7 @@ test('sign out, and the next person starts at the beginning', async ({ page }) =
   await page.getByRole('button', { name: 'Account: Lina Haddad' }).press('Enter');
   await expect(page.getByRole('menu')).toContainText('Sign out');
   await expect(page.getByText('lina@tidemark.example')).toBeVisible();
+  await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL('/signin');
   await page.goto(at(tidemark));
