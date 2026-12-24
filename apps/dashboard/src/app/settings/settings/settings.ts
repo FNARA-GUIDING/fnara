@@ -15,6 +15,9 @@ export class Settings {
   protected readonly tabs = [
     { path: 'settings', label: 'General' },
     { path: 'settings/websites', label: 'Allowed websites' },
+    { path: 'settings/appearance', label: 'Appearance' },
+    { path: 'settings/languages', label: 'Languages' },
+    { path: 'settings/limits', label: 'Frequency limits' },
     { path: 'settings/team', label: 'Team' },
     { path: 'settings/keys', label: 'Keys' },
   ];

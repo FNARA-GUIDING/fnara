@@ -1,0 +1,104 @@
+@if (store.problem(); as problem) {
+  <app-callout tone="danger">{{ problem }}</app-callout>
+}
+@if (typed(); as theme) {
+  <app-panel heading="Appearance" flush>
+    <form #form novalidate (submit)="$event.preventDefault(); save(form)">
+      <div class="grid gap-6 p-5 min-[861px]:grid-cols-2">
+        <div class="grid content-start gap-4">
+          <div class="field">
+            <label for="theme-color">Color</label>
+            <div class="flex gap-2">
+              <input
+                class="h-10 w-12 flex-none rounded-md border border-line-strong bg-surface p-1"
+                type="color"
+                aria-label="Pick a color"
+                [value]="shown()!.accentColor"
+                (input)="change({ accentColor: $any($event.target).value })"
+              />
+              <input
+                pInputText
+                class="font-mono"
+                id="theme-color"
+                maxlength="7"
+                autocomplete="off"
+                spellcheck="false"
+                aria-describedby="theme-color-hint"
+                [value]="theme.accentColor"
+                [attr.aria-invalid]="wrong().has('accentColor') || null"
+                (input)="change({ accentColor: $any($event.target).value.trim() })"
+              />
+            </div>
+            <p [class]="wrong().has('accentColor') ? 'field-error' : 'hint'" id="theme-color-hint">
+              {{ wrong().has('accentColor') ? 'Write a color as # and six digits or letters from a to f.' : 'For buttons and progress. Text on it is black or white, whichever reads best.' }}
+            </p>
+          </div>
+          <div class="field">
+            <label for="theme-font">Font</label>
+            <input
+              pInputText
+              id="theme-font"
+              list="theme-fonts"
+              maxlength="200"
+              autocomplete="off"
+              spellcheck="false"
+              aria-describedby="theme-font-hint"
+              [value]="theme.fontFamily"
+              [attr.aria-invalid]="wrong().has('fontFamily') || null"
+              (input)="change({ fontFamily: $any($event.target).value.trim() })"
+            />
+            <datalist id="theme-fonts">
+              @for (font of fonts; track font) {
+                <option [value]="font"></option>
+              }
+            </datalist>
+            <p [class]="wrong().has('fontFamily') ? 'field-error' : 'hint'" id="theme-font-hint">
+              {{ wrong().has('fontFamily') ? 'Write font names with commas between them, like Inter, sans-serif.' : 'Fnara does not load fonts. Use one that your site loads, then a common one for when it is missing.' }}
+            </p>
+          </div>
+          <div class="field">
+            <label for="theme-radius">Rounded corners: {{ theme.radius }} pixels</label>
+            <input class="h-10 w-full accent-primary" id="theme-radius" type="range" min="0" max="24" step="1" [value]="theme.radius" (input)="change({ radius: +$any($event.target).value })" />
+          </div>
+        </div>
+        @if (shown(); as look) {
+          <div class="grid content-start gap-3">
+            <p class="field-label">Example</p>
+            <div class="grid place-items-center rounded-md bg-surface-sunken px-4 py-8">
+              <div
+                class="grid w-full max-w-[300px] gap-2.5 bg-surface p-[18px] text-ink shadow-overlay"
+                data-testid="example"
+                [style.font-family]="look.fontFamily"
+                [style.border-radius.px]="look.radius"
+              >
+                <p class="text-[17px] leading-[23px] font-bold">Create your first project</p>
+                <p>Everything you make lives in a project. Start with a small one.</p>
+                <div class="mt-1 flex items-center justify-between gap-2">
+                  <span class="flex gap-1.5" aria-hidden="true">
+                    @for (dot of [1, 2, 3]; track dot) {
+                      <span class="size-[9px] rounded-full border-2" [style.border-color]="look.accentColor" [style.background-color]="dot === 1 ? look.accentColor : null"></span>
+                    }
+                  </span>
+                  <span
+                    class="inline-flex min-h-[38px] items-center px-4 font-semibold"
+                    data-testid="example-button"
+                    [style.background-color]="look.accentColor"
+                    [style.color]="textColor()"
+                    [style.border-radius.px]="look.radius * 0.6"
+                    >Next</span
+                  >
+                </div>
+              </div>
+            </div>
+            @if (hardToSee()) {
+              <app-callout tone="warning">This color is hard to see on the white card. Some people will miss the button. Choose a darker one.</app-callout>
+            }
+          </div>
+        }
+      </div>
+      <footer class="flex justify-end border-t border-line px-5 py-4"><p-button type="submit" label="Save look" [loading]="store.saving()" /></footer>
+    </form>
+  </app-panel>
+} @else {
+  <app-load-state [of]="store.settings" />
+}

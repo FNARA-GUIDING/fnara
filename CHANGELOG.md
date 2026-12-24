@@ -28,6 +28,7 @@ The Release workflow folds Unreleased into a dated version entry.
 - Dashboard: sidebar, workspace switcher, account menu, and a top bar that says how many changes wait to be published. The search box (Ctrl K) jumps to pages, guides, articles and people. New accounts name their first workspace. The workspace is part of the address, so links can be shared. Deploy builds need the new variable `API_URL` (docs/env.md).
 - Dashboard: forgot password, a page that accepts the invitation from an email, and an account page to change your name and password.
 - Dashboard: workspace settings. Rename or delete the workspace, choose the allowed websites and see which were turned away, manage members and invitations, and replace the public key or signing secret. Removing or replacing something says what stops working.
+- Dashboard: settings for the look of guides, with an example and a warning for colors that are hard to see, for languages, and for how often guides may start by themselves.
 - Dashboard: users. A list with search, tabs, filters by attribute and CSV export, and a page for each person with attributes, guides, survey answers and activity. "Check a guide" says for every rule whether this person passes, and with which value. Reset a guide for one person, or delete a person.
 
 ### Changed
