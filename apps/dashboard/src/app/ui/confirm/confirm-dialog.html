@@ -16,7 +16,7 @@
         </p-button>
       </header>
       <div class="grid gap-4 px-5 pt-4 pb-5">
-        <p id="confirm-text">{{ question.text }}</p>
+        <p id="confirm-text" class="whitespace-pre-line wrap-anywhere">{{ question.text }}</p>
         @if (question.typeToConfirm; as word) {
           <div class="field">
             <label for="confirm-word">Type <b>{{ word }}</b> to confirm</label>

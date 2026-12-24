@@ -1,0 +1,2 @@
+<input #field pInputText readonly class="flex-1 font-mono" [attr.aria-label]="label()" [value]="value()" (focus)="field.select()" />
+<p-button type="button" severity="secondary" label="Copy" [ariaLabel]="'Copy ' + label()" (onClick)="copy()" />

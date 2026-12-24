@@ -1,0 +1,64 @@
+@if (problem(); as problem) {
+  <app-callout tone="danger">{{ problem }}</app-callout>
+}
+
+@if (turnedAway().length) {
+  <app-panel heading="Turned away" flush>
+    <p class="border-b border-line px-5 py-4 text-ink-muted">These websites have your snippet, but are not allowed. We store nothing from them. Allow the ones that are yours.</p>
+    <ul>
+      @for (website of turnedAway(); track website.origin) {
+        <li
+          appListRow
+          class="wrap-anywhere"
+          icon="alert"
+          tone="warning"
+          [heading]="websiteName(website.origin)"
+          [text]="website.count + (website.count === 1 ? ' request' : ' requests') + ' refused, last on ' + (website.lastSeenAt | date: 'd MMM y, HH:mm')"
+        >
+          <p-button size="small" label="Allow" [ariaLabel]="'Allow ' + websiteName(website.origin)" [disabled]="busy()" (onClick)="allow(website.origin)" />
+          <p-button size="small" severity="secondary" label="Ignore" [ariaLabel]="'Ignore ' + websiteName(website.origin)" [disabled]="busy()" (onClick)="ignore(website.origin)" />
+        </li>
+      }
+    </ul>
+  </app-panel>
+}
+
+<app-panel heading="Allowed websites" flush>
+  <form class="border-b border-line p-5" novalidate (submit)="$event.preventDefault(); addTyped()">
+    <div class="field">
+      <label for="settings-website">Add a website</label>
+      <div class="flex flex-wrap gap-2">
+        <input
+          #website
+          pInputText
+          class="!w-auto flex-[1_1_220px]"
+          id="settings-website"
+          type="text"
+          inputmode="url"
+          maxlength="2000"
+          placeholder="app.acme.com"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          aria-describedby="settings-website-hint"
+          [attr.aria-invalid]="wrong() ? true : null"
+        />
+        <p-button type="submit" label="Allow website" [loading]="busy()" />
+      </div>
+      <p [class]="wrong() ? 'field-error' : 'hint'" id="settings-website-hint">{{ wrong() ?? 'Use *.acme.com for every subdomain. Your own computer counts too, like localhost:4200.' }}</p>
+    </div>
+  </form>
+  @if (websites.hasValue()) {
+    <ul>
+      @for (website of allowed(); track website.origin) {
+        <li appListRow class="wrap-anywhere" icon="window" [heading]="websiteName(website.origin)" [text]="'Added on ' + (website.createdAt | date: 'd MMM y')">
+          <p-button size="small" severity="secondary" label="Remove" [ariaLabel]="'Remove ' + websiteName(website.origin)" [disabled]="busy()" (onClick)="remove(website.origin)" />
+        </li>
+      } @empty {
+        <li class="p-5 text-ink-muted">No website is allowed, so we store no results and recognize nobody. Add the address of your app.</li>
+      }
+    </ul>
+  } @else {
+    <div class="px-5"><app-load-state [of]="websites" /></div>
+  }
+</app-panel>
