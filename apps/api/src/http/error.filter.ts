@@ -26,5 +26,7 @@ function toApiError(error: unknown): ApiError {
   if (error instanceof Error && 'statusCode' in error && typeof error.statusCode === 'number') return errorForStatus(error.statusCode);
   // A NUL character, which Postgres cannot store: in text, and in JSON.
   if (error instanceof DatabaseError && (error.code === '22021' || error.code === '22P05')) return errorForStatus(400);
+  // Another request holds what this one needs for longer than `lock_timeout`, such as the deletion of a large workspace.
+  if (error instanceof DatabaseError && error.code === '55P03') return new ApiError('unavailable', 'Another change is still running. Try again in a moment.');
   return new ApiError('internal');
 }

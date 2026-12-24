@@ -32,13 +32,13 @@ export class AuthService {
     return { error: error?.message ?? null };
   }
 
-  async signUp(email: string, password: string): Promise<AuthResult> {
+  async signUp(name: string, email: string, password: string): Promise<AuthResult> {
     // The confirmation link returns to the app the user signed up from (previews, staging, local),
     // instead of the project's fixed Site URL. The origin must be in Supabase's Redirect URLs list.
     const { data, error } = await this.client.auth.signUp({
       email,
       password,
-      options: { emailRedirectTo: window.location.origin },
+      options: { emailRedirectTo: window.location.origin, data: { name } },
     });
     if (error) return { error: error.message };
     return { error: null, needsConfirmation: data.session === null };

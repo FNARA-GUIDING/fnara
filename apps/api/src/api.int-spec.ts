@@ -83,8 +83,8 @@ describe('GET /v1/me', () => {
 
 describe('a project', () => {
   it('opens for its members, with their role', async () => {
-    expect(await (await call(`/v1/projects/${project}`, withToken(owner.token))).json()).toEqual({ id: project, role: 'owner' });
-    expect(await (await call(`/v1/projects/${project.toUpperCase()}`, withToken(editor.token))).json()).toEqual({ id: project, role: 'editor' });
+    expect(await (await call(`/v1/projects/${project}`, withToken(owner.token))).json()).toEqual({ id: project, name: run, role: 'owner' });
+    expect(await (await call(`/v1/projects/${project.toUpperCase()}`, withToken(editor.token))).json()).toEqual({ id: project, name: run, role: 'editor' });
   });
 
   it("answers the same 404 for someone else's, an unknown and a wrong id", async () => {
@@ -225,6 +225,13 @@ describe('the database', () => {
         await tx.query('select pg_sleep(5)');
       }),
     ).rejects.toMatchObject({ code: '57014' });
+  });
+
+  it('gives a transaction more time when it asks, and only that one', async () => {
+    const timeout = `select current_setting('statement_timeout') as value`;
+    expect(await db.transaction((tx) => tx.query(timeout), { seconds: 600 })).toEqual([{ value: '10min' }]);
+    // More than the pool holds, so the same connection is among them.
+    expect(new Set((await Promise.all(Array.from({ length: 30 }, () => db.query<{ value: string }>(timeout)))).map(([row]) => row!.value))).toEqual(new Set(['15s']));
   });
 
   it.each(['create table public.mine (id int)', 'select * from auth.users', 'set role postgres', 'truncate public.folders'])('refuses the API: %s', async (statement) => {

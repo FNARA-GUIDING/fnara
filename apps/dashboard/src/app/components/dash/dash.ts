@@ -2,11 +2,12 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { Router } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { AuthService } from '../../core/auth/auth.service';
+import { PageHeader } from '../../ui/page-header/page-header';
 
 @Component({
   selector: 'app-dash',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonModule],
+  imports: [ButtonModule, PageHeader],
   templateUrl: './dash.html',
 })
 export class Dash {

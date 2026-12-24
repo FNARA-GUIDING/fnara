@@ -68,7 +68,10 @@ export class ReleaseWorker implements OnApplicationBootstrap, BeforeApplicationS
     await this.running;
   }
 
-  /** Builds until nothing waits. */
+  /**
+   * Builds until nothing waits. Only deleting a project locks out `key share`. That can take minutes, so its releases
+   * are left out as if it were gone: waiting would hold up the releases of every other project.
+   */
   async run(): Promise<void> {
     await this.giveUpLost();
     for (let build = await this.next(); build; build = this.stopping ? undefined : await this.next()) await this.build(build);
@@ -76,7 +79,8 @@ export class ReleaseWorker implements OnApplicationBootstrap, BeforeApplicationS
 
   private async giveUpLost(): Promise<void> {
     const lost = await this.db.query<Build>(
-      `select id, project_id as "projectId", number, attempts from releases where state = 'building' and started_at < now() - ${LOST_AFTER}`,
+      `select r.id, r.project_id as "projectId", r.number, r.attempts from releases r join projects p on p.id = r.project_id
+       where r.state = 'building' and r.started_at < now() - ${LOST_AFTER} for key share of p skip locked`,
     );
     for (const build of lost) await this.failed(build, 'The build stopped halfway.', true);
   }
@@ -85,10 +89,10 @@ export class ReleaseWorker implements OnApplicationBootstrap, BeforeApplicationS
     const [build] = await this.db.query<Build>(
       `update releases set state = 'building', attempts = attempts + 1, started_at = now()
        where id = (
-         select r.id from releases r
+         select r.id from releases r join projects p on p.id = r.project_id
          where r.state = 'queued' and (r.attempts = 0 or r.started_at + make_interval(secs => ${RETRY_SECONDS}) <= now())
            and not exists (select from releases b where b.project_id = r.project_id and b.state = 'building')
-         order by r.created_at limit 1 for update skip locked
+         order by r.created_at limit 1 for update of r skip locked for key share of p skip locked
        ) returning id, project_id as "projectId", number, attempts`,
     );
     return build;

@@ -1,0 +1,7 @@
+<div class="min-w-0 flex-[1_1_280px]">
+  <h1 class="font-display text-title-1 font-bold">{{ heading() }}</h1>
+  @if (text()) {
+    <p class="mt-1 max-w-[68ch] text-ink-muted">{{ text() }}</p>
+  }
+</div>
+<div class="flex flex-wrap items-center gap-2"><ng-content /></div>

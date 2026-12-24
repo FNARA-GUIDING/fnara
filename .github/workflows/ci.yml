@@ -33,7 +33,7 @@ jobs:
       - run: pnpm turbo run build --filter=@fnara/sdk --cache-dir=.turbo
       - run: pnpm check:size
 
-  # The built SDK on the demo site, in a real browser. Kept out of `pnpm verify`, which needs no browser.
+  # The dashboard, and the built SDK on the demo site, in a real browser. Kept out of `pnpm verify`, which needs no browser.
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -45,5 +45,6 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Both apps use the same Playwright version, so one install serves both.
       - run: pnpm --filter @fnara/demo exec playwright install --with-deps chromium
       - run: pnpm test:browser

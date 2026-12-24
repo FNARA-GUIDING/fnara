@@ -124,14 +124,19 @@ Each app also gets its own `.env.example` or env notes.
   For ids use `z.guid()`: `z.uuid()` refuses the ids in the seed.
 - **One error shape,** `ApiErrorBody` in the contracts. Throw `ApiError`: any other error is answered with a general message.
 - **Logs** carry the request id, and the route's pattern instead of the address. No tokens, bodies, queries or values from database errors.
-- **Database.** `Database.query` and `Database.transaction`, with `$1` parameters. Statements stop after 15 seconds.
-  A connection that breaks or stops answering is closed, and the request gets 503.
+- **Database.** `Database.query` and `Database.transaction`, with `$1` parameters. Statements stop after 15 seconds, or after `{ seconds }` in a transaction.
+  A connection that breaks or stops answering is closed, and the request gets 503. So does one that waits more than 5 seconds for a lock.
+- **Members.** Everything that changes who belongs to a workspace runs in `changeMembers` or `changeMembersAsOwner`
+  (`apps/api/src/workspaces/member-changes.ts`). They lock the project, so the last owner stays even with two requests at once.
+- **Email.** `Mailer` (`apps/api/src/email/mailer.ts`) is one method, `send`. With `API_EMAIL=log` (development) it writes to the log. Otherwise it
+  fails until a provider is chosen, because invitation links let people in and must not be in a log. Call `EmailLimits.allow` before sending
+  to an address that someone typed. Like the `/sdk` limits, it counts in memory.
 - **CORS.** `/v1` for `API_CORS_ORIGINS`, `/sdk` for the allowed websites of the project. A `/sdk` preflight always gets a yes: it has no
   key to look at, and refusing it would hide the website from the turned-away list.
 - **`/sdk/*`.** `SdkGuard` checks every route there: `projectKey` in the body, then the `Origin`, then the limits (`person` in the body, address, key).
   A route adds `@Public()` and gets its project from `@SdkProjectId()`. Keys and websites are kept in memory for 30 seconds, so a removal
   reaches every instance within a minute. Limits are counted in memory too: each instance of the API has its own.
-- **Keys.** A new project needs `ProjectKeys.create(tx, projectId, 'public')`. `signingSecrets(projectId)` gives every secret to check a signature with.
+- **Keys.** A new project gets its public key from `ProjectKeys.create(tx, projectId, 'public')`. `signingSecrets(projectId)` gives every secret to check a signature with.
 - **Pictures** (`apps/api/src/assets`). The browser uploads to the private `uploads` bucket with a signed address. `POST .../assets/:assetId/check`
   reads the real type, refuses what is not a picture or an SVG that can run scripts, and writes a new file without hidden data, plus smaller copies, to `assets`.
   Only then does anyone get an address. It holds the asset's id: triggers find the id in drafts and versions.
@@ -160,6 +165,16 @@ Publishing (`apps/api/src/releases`, for users of the API: `docs/publishing.md`)
 - Translations are published with the item, under the keys of `Translation` in the contracts. An outdated line is still used.
 
 `pnpm test` runs without Docker. `*.int-spec.ts` runs against the local stack with `pnpm test:api`.
+
+## Dashboard
+
+- **Colors** live only in `apps/dashboard/src/theme/tokens.css`. Tailwind (`theme/tailwind.css`, without its default palette) and PrimeNG
+  (`app/theme.ts`) read them. `scripts/check-colors.mjs`, part of `pnpm lint`, refuses a color value anywhere else.
+- **Yellow** (`beacon`, the tone `waiting`, `severity="warn"` on a button) only marks changes that wait to be published.
+- **Shared parts** are in `apps/dashboard/src/app/ui`: use them before a PrimeNG component of the same kind. In development, `/samples` shows them all.
+  Ask before something that cannot be undone with `Confirm.ask()`. For the rest, do it and offer Undo with `Toasts.show(text, undo)`.
+- **Browser tests** (`apps/dashboard/tests`) check the pages at 390 and 1280 px, by keyboard, and with axe for contrast. `pnpm test:browser` runs them,
+  on port 4200 or `DASHBOARD_PORT`. They need Chromium once: `pnpm --filter @fnara/dashboard exec playwright install chromium`.
 
 ## Local Supabase
 
@@ -202,7 +217,7 @@ instance that the operator supplies. It contains no dev keys.
 - No Vercel. A self-hosted remote cache server can be added later through `TURBO_API`,
   `TURBO_TOKEN` and `TURBO_TEAM`, with no code change.
 - `ci.yml`: boundary check, then lint, typecheck, test and build for affected packages,
-  then size check. A second job runs the browser tests of `apps/demo`.
+  then size check. A second job runs `pnpm test:browser`: the dashboard and the built SDK on `apps/demo`.
 - `database.yml`: starts the local stack and runs `pnpm test:db` and `pnpm test:api` when the database, the API, the contracts or the scripts change.
 - `release.yml`: manual. Picks patch/minor/major, folds `CHANGELOG.md` (`scripts/release.mjs`), runs `pnpm verify`, publishes the dashboard to Netlify, then commits, tags and creates a GitHub Release.
 - `deploy-dashboard.yml`: PR previews on Netlify. Merging to `main` does not publish.

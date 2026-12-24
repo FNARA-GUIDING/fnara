@@ -57,7 +57,7 @@ The dev account exists only in local databases. You can also sign up with any em
 | Check everything before a PR (same as CI) | `pnpm verify` |
 | Test the database: rights, isolation, migrations (needs `pnpm dev:db`) | `pnpm test:db` |
 | Test the API with real sign-ins (needs `pnpm dev:db`) | `pnpm test:api` |
-| Test the built SDK in a real browser (first time: `pnpm --filter @fnara/demo exec playwright install chromium`) | `pnpm test:browser` |
+| Test the dashboard and the built SDK in Chromium (first time: `pnpm --filter @fnara/demo exec playwright install chromium`) | `pnpm test:browser` |
 | Run one check | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
 | Work on one package only | `pnpm turbo run test --filter=@fnara/dashboard` |
 

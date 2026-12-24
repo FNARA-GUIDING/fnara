@@ -1,10 +1,11 @@
-import { Component } from '@angular/core';
-import { CardModule } from 'primeng/card';
-import { TagModule } from 'primeng/tag';
+import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { Badge } from '../../ui/badge/badge';
+import { Panel } from '../../ui/panel/panel';
 
 @Component({
   selector: 'app-health',
-  imports: [CardModule, TagModule],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Badge, Panel],
   templateUrl: './health.html',
 })
-export class Health { }
+export class Health {}

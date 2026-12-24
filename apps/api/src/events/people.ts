@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { FlowProgress, Traits } from '@fnara/contracts';
 import { MAX_TRAITS } from '@fnara/contracts/schemas';
 import { Database, type Queryable } from '../database.js';
+import { ApiError } from '../http/api-error.js';
 import { cleanText } from './clean-text.js';
 import { saveTraitNames } from './names.js';
 import { moveProgress, readProgress } from './progress.js';
@@ -16,6 +17,9 @@ export class People {
     // Names are not cleaned while the body is read.
     const traits = Object.fromEntries(Object.entries(given).map(([name, value]) => [cleanText(name), value]));
     const progress = await this.db.transaction(async (tx) => {
+      // Only deleting the project locks out `key share`. That can take minutes: visitors who wait for it would use up the connections of every other project.
+      const [project] = await tx.query('select id from projects where id = $1 for key share skip locked', [projectId]);
+      if (!project) throw new ApiError('not_found', 'This workspace was deleted.');
       // Anonymous first, like `saveEvents`. Made when it does not exist yet, so that its late events find the known person.
       const anonymous = anonymousId === undefined ? undefined : await this.lock(tx, 'anonymous_id', projectId, anonymousId);
       const person = await this.lock(tx, 'external_id', projectId, externalId);

@@ -11,6 +11,7 @@ The Release workflow folds Unreleased into a dated version entry.
 - SDK: decides which guides start by themselves, from the page and person rules, triggers, repeat, delay, dates, priority and limits in the release, and remembers in the browser what the person already saw.
 - Database: tables for members, guides, articles, updates, people, results and releases, closed to browsers. `pnpm test:db` checks them.
 - API: sign-in with the Supabase access token, access per project and role, one error shape, a request id, and `GET /v1/me`. It needs the new `API_DATABASE_URL` (docs/env.md).
+- API: create, rename and delete a workspace, invite people by email, change roles, remove members and leave. The last owner always stays. Emails go to the log with the new setting `API_EMAIL=log`, which `pnpm dev` uses; production needs a provider first.
 - Element finder: finds the element a guide points at, says how far the match can be trusted, and never picks between two equal matches.
 - API: guides and folders. Drafts are saved apart from the live version and never overwrite a teammate's, with history, restore, pause, archive, duplicate and a list of what publishing would change.
 - API: upload pictures up to 20 MB straight to storage. The file itself is checked before it gets an address, smaller copies are made, and pictures that nothing uses are removed after a week. It needs `SUPABASE_SERVICE_ROLE_KEY` (docs/env.md).
@@ -22,6 +23,7 @@ The Release workflow folds Unreleased into a dated version entry.
 - SDK: plays tours. A card beside the element or in the center, a dark page around the bright element, steps that move on with a button, a click, a hover or typed text, YouTube videos, right-to-left layout, keyboard and screen reader support, and it goes on after a page change or reload. A site with a content security policy has to allow the guide pictures in `img-src`, and `https://www.youtube-nocookie.com` in `frame-src` for videos.
 
 ### Changed
+- Dashboard: new violet look with its own fonts. Sign up asks for a name, and for the password once.
 - Database: `flows` and `flow_versions` are now content items with versions, and `events` replaces `telemetry_events`. The service-role key no longer opens the tables.
 
 ### Fixed

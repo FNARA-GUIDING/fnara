@@ -349,6 +349,29 @@ describe('a build that fails', () => {
     await worker.run();
     expect(await titles()).toEqual(['New']);
   });
+
+  // Deleting a large workspace holds this lock for minutes.
+  it('holds up no other project while its own is being deleted', async () => {
+    const deleting = project;
+    await publish(await saveTitle(await create('tour'), 'Hello'));
+    await admin.query(`update releases set state = 'building', attempts = 1, started_at = now() - interval '1 hour' where project_id = $1`, [deleting]);
+    await admin.query(`insert into releases (project_id, number) values ($1, 2)`, [deleting]);
+    project = await newProject();
+    await publish(await saveTitle(await create('tour'), 'Other'));
+
+    await admin.query('begin');
+    try {
+      await admin.query('select from projects where id = $1 for update', [deleting]);
+      await worker.run();
+      expect(await titles()).toEqual(['Other']);
+    } finally {
+      await admin.query('rollback');
+    }
+    // The deletion failed in the end: its releases go on.
+    project = deleting;
+    await worker.run();
+    expect(await titles()).toEqual(['Hello']);
+  });
 });
 
 describe('at the same time', () => {
