@@ -15,6 +15,7 @@ afterEach(() => {
 describe('loadPlayer', () => {
   it.each([
     ['survey', 'fnara-survey.js'],
+    ['announcement', 'fnara-announcement.js'],
     ['checklist', 'fnara-checklist.js'],
     ['resource_center', 'fnara-resource-center.js'],
   ] as const)('loads the file of a %s when it is needed, once', async (type, file) => {
