@@ -4,10 +4,13 @@ import type { Request } from 'express';
 import { AccessGuard } from './access/access.guard.js';
 import { AccessTokens } from './access/access-tokens.js';
 import { Database } from './database.js';
+import { DEFAULT_EMAIL_LIMITS, EMAIL_LIMITS, EmailLimits } from './email/email-limits.js';
+import { LogMailer, Mailer, MissingMailer } from './email/mailer.js';
 import { ENV, type Env } from './env.js';
 import { WEBSITE_CHECK, type WebsiteCheck } from './http/cors.js';
 import { ErrorFilter } from './http/error.filter.js';
 import { InputPipe } from './http/input.pipe.js';
+import { ProjectKeys } from './keys/project-keys.js';
 import { KnownKeys } from './sdk/known-keys.js';
 import { DEFAULT_LIMITS, LIMITS, RateLimits } from './sdk/rate-limits.js';
 import { SdkAccess } from './sdk/sdk-access.js';
@@ -24,7 +27,7 @@ const websiteCheck =
   async (_origin: string, request: Request) =>
     request.method === 'OPTIONS' || (await sdk.check(request)).websiteAllowed;
 
-/** What every feature relies on: sign-in, input checks, errors, the database and storage. */
+/** What every feature relies on: sign-in, input checks, errors, the database, storage, keys and email. */
 @Global()
 @Module({})
 export class CoreModule {
@@ -39,15 +42,19 @@ export class CoreModule {
         { provide: APP_GUARD, useClass: SdkGuard },
         { provide: APP_PIPE, useClass: InputPipe },
         { provide: APP_FILTER, useClass: ErrorFilter },
+        { provide: Mailer, useClass: env.API_EMAIL === 'log' ? LogMailer : MissingMailer },
+        { provide: EMAIL_LIMITS, useValue: DEFAULT_EMAIL_LIMITS },
         AccessTokens,
         Database,
+        EmailLimits,
         KnownKeys,
+        ProjectKeys,
         RateLimits,
         SdkAccess,
         Storage,
         TurnedAway,
       ],
-      exports: [ENV, Database, KnownKeys, Storage],
+      exports: [ENV, Database, EmailLimits, KnownKeys, Mailer, ProjectKeys, Storage],
     };
   }
 }

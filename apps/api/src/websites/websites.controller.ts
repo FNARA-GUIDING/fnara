@@ -1,11 +1,12 @@
 import { Body, Controller, Delete, Get, HttpCode, Post, Query } from '@nestjs/common';
 import type { AllowedWebsite, Websites } from '@fnara/contracts';
+import { websiteSchema } from '@fnara/contracts/schemas';
 import type { z } from 'zod';
 import { CurrentProjectId } from '../access/access.js';
 import { Database } from '../database.js';
 import { ApiError } from '../http/api-error.js';
 import { KnownKeys } from '../sdk/known-keys.js';
-import { covers, websiteSchema } from './origins.js';
+import { covers } from './origins.js';
 
 const MAX_WEBSITES = 100;
 type Website = z.infer<typeof websiteSchema>;

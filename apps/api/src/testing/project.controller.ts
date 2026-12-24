@@ -1,8 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
-import type { MemberRole } from '@fnara/contracts';
 import { z } from 'zod';
 import { Database } from '../database.js';
-import { CurrentProjectId, CurrentRole, OwnerOnly, Public } from '../access/access.js';
+import { OwnerOnly, Public } from '../access/access.js';
 
 const guideSchema = z.object({ name: z.string().min(1), steps: z.array(z.object({ title: z.string() })) });
 
@@ -10,11 +9,6 @@ const guideSchema = z.object({ name: z.string().min(1), steps: z.array(z.object(
 @Controller('v1/projects/:projectId')
 export class ProjectController {
   constructor(private readonly db: Database) {}
-
-  @Get()
-  open(@CurrentProjectId() id: string, @CurrentRole() role: MemberRole) {
-    return { id, role };
-  }
 
   @OwnerOnly()
   @Post('owners')
