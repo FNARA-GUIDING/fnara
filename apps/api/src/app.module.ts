@@ -15,9 +15,10 @@ import { corsPolicies, WEBSITE_CHECK } from './http/cors.js';
 import { withRequestContext } from './http/request-context.js';
 import { KeysController } from './keys/keys.controller.js';
 import { MeController } from './me.controller.js';
-import { WorkspacesModule } from './workspaces/workspaces.module.js';
+import { ReleasesModule } from './releases/releases.module.js';
 import { isSdkPath } from './sdk/sdk-access.js';
 import { WebsitesController } from './websites/websites.controller.js';
+import { WorkspacesModule } from './workspaces/workspaces.module.js';
 
 /** `sendBeacon` sends JSON as text, because that needs no preflight. */
 const readSdkBody = express.json({ type: ['application/json', 'text/plain'], reviver: (_, value: unknown) => (typeof value === 'string' ? cleanText(value) : value) });
@@ -28,7 +29,7 @@ const readSdkBody = express.json({ type: ['application/json', 'text/plain'], rev
 })
 export class AppModule {
   static with(env: Env): DynamicModule {
-    return { module: AppModule, imports: [CoreModule.with(env), WorkspacesModule, AssetsModule, GuidesModule] };
+    return { module: AppModule, imports: [CoreModule.with(env), WorkspacesModule, AssetsModule, GuidesModule, ReleasesModule] };
   }
 }
 

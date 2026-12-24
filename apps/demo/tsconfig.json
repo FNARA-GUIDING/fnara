@@ -1,0 +1,5 @@
+{
+  "extends": "@fnara/tsconfig/app.json",
+  "compilerOptions": { "lib": ["ES2022", "DOM", "DOM.Iterable"], "types": ["node"], "noEmit": true, "declaration": false },
+  "include": ["tests", "playwright.config.ts"]
+}

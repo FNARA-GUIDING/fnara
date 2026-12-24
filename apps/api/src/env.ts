@@ -52,7 +52,7 @@ const envSchema = z.object({
   SUPABASE_URL: z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),
   /** Set only when Supabase Auth signs tokens with a shared secret (HS256). Unset: its public keys are used. */
   SUPABASE_JWT_SECRET: z.string().min(32).optional(),
-  /** Opens storage. Unset: the API starts, and refuses pictures. */
+  /** Opens storage. Unset: the API starts, and refuses pictures and publishing. */
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
 });
 

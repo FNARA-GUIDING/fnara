@@ -1,0 +1,74 @@
+// A small website that uses the SDK the way a customer does: the real snippet, with the SDK and the release
+// on another origin. `localhost` is the website and `127.0.0.1` stands in for the CDN, on the same port.
+import { createHash, randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const PORT = Number(process.env.DEMO_PORT ?? 4300);
+const SITE = `http://localhost:${PORT}`;
+const CDN = `http://127.0.0.1:${PORT}`;
+const PROJECT_KEY = 'pk_demo_local';
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+
+/** Pages of the single-page app. Each has a template in `index.html`. */
+const APP_PAGES = ['/home', '/projects', '/calendar', '/settings/team', '/settings/look'];
+const pages = { ...Object.fromEntries(APP_PAGES.map((path) => [path, 'index.html'])), '/ar': 'arabic.html', '/strict': 'strict.html' };
+
+const resolve = (specifier) => fileURLToPath(import.meta.resolve(specifier));
+const siteFile = (name) => fileURLToPath(new URL(`site/${name}`, import.meta.url));
+
+/** All that a site with a strict policy has to allow for the SDK: the nonce on the snippet, and reading from the CDN. */
+const strictPolicy = (nonce) =>
+  ["default-src 'none'", "base-uri 'none'", "img-src 'self'", "style-src 'self'", `script-src 'nonce-${nonce}'`, `connect-src ${CDN}`].join('; ');
+
+async function page(path) {
+  const nonce = randomBytes(16).toString('base64');
+  const snippet = (await readFile(resolve('@fnara/sdk/snippet.html'), 'utf8'))
+    .replace('SDK_URL', `${CDN}/fnara.js`)
+    .replace('PROJECT_KEY', PROJECT_KEY)
+    .replace('POINTER_URL', `${CDN}/pointer.json`);
+  const html = await readFile(siteFile(pages[path]), 'utf8');
+  return {
+    body: html.replace('<!-- fnara snippet -->', () => snippet).replaceAll('<script', `<script nonce="${nonce}"`),
+    headers: path === '/strict' ? { 'content-security-policy': strictPolicy(nonce) } : {},
+  };
+}
+
+async function cdnFile(path) {
+  if (path === '/pointer.json' || path === '/release.json') {
+    const text = await readFile(resolve('@fnara/contracts/fixtures/release.json'), 'utf8');
+    if (path === '/release.json') return text;
+    // The SDK keeps a release by its address, so an edited fixture needs a new one.
+    const version = createHash('sha256').update(text).digest('hex').slice(0, 12);
+    return JSON.stringify({ release: JSON.parse(text).number, url: `${CDN}/release.json?v=${version}` });
+  }
+  if (/^\/fnara[\w-]*\.js$/.test(path)) return readFile(resolve(`@fnara/sdk/dist${path}`));
+}
+
+async function answer(host, path) {
+  if (host === new URL(CDN).host) {
+    const body = await cdnFile(path);
+    return body && { body, headers: { 'access-control-allow-origin': '*' } };
+  }
+  if (path === '/') return { status: 302, headers: { location: '/home' } };
+  if (Object.hasOwn(pages, path)) return page(path);
+  if (path === '/app.js' || path === '/style.css') return { body: await readFile(siteFile(path.slice(1))) };
+}
+
+createServer(async (request, response) => {
+  try {
+    // An address such as `//` cannot be parsed, and an error outside this `try` would stop the server.
+    const url = URL.parse(request.url ?? '/', SITE);
+    if (!url) return void response.writeHead(400, { 'content-type': 'text/plain' }).end('Bad address');
+    const { pathname } = url;
+    const { status = 200, headers = {}, body } = (await answer(request.headers.host, pathname)) ?? { status: 404, body: 'Not found' };
+    const type = status === 404 ? 'text/plain' : (TYPES[extname(pathname)] ?? 'text/html');
+    response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', ...headers }).end(body);
+  } catch (error) {
+    console.error(error);
+    response.writeHead(500, { 'content-type': 'text/plain' }).end('The demo site failed. Is the SDK built?');
+  }
+}).listen(PORT, '127.0.0.1', () => console.log(`Demo site: ${SITE}`));

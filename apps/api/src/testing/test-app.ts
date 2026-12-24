@@ -8,6 +8,7 @@ import { EMAIL_LIMITS, type EmailLimitValues } from '../email/email-limits.js';
 import type { Env } from '../env.js';
 import { AppLogger } from '../http/app-logger.js';
 import { type WebsiteCheck, WEBSITE_CHECK } from '../http/cors.js';
+import { RELEASE_POLL_MS } from '../releases/release-worker.js';
 import { type Limits, LIMITS } from '../sdk/rate-limits.js';
 
 interface Options {
@@ -17,11 +18,16 @@ interface Options {
   mayCallSdk?: WebsiteCheck;
   limits?: Limits;
   emailLimits?: EmailLimitValues;
+  /** Builds releases by itself. Otherwise a test calls `ReleaseWorker.run`. */
+  releasePollMs?: number;
 }
 
 /** The real application on a free port, with extra controllers. */
-export async function startApp(env: Env, { controllers = [], database, mayCallSdk, limits, emailLimits }: Options = {}) {
-  const builder = Test.createTestingModule({ imports: [AppModule.with(env)], controllers });
+export async function startApp(
+  env: Env,
+  { controllers = [], database, mayCallSdk, limits, emailLimits, releasePollMs = 0 }: Options = {},
+) {
+  const builder = Test.createTestingModule({ imports: [AppModule.with(env)], controllers }).overrideProvider(RELEASE_POLL_MS).useValue(releasePollMs);
   if (database) builder.overrideProvider(Database).useValue(database);
   if (mayCallSdk) builder.overrideProvider(WEBSITE_CHECK).useValue(mayCallSdk);
   if (limits) builder.overrideProvider(LIMITS).useValue(limits);
