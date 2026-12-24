@@ -7,7 +7,7 @@
   }
   <ng-template #item let-item>
     <!-- A link, because that is what the menu presses on Enter. -->
-    <a class="p-menu-item-link text-ink no-underline" tabindex="-1">
+    <a class="p-menu-item-link no-underline" [class]="item.danger ? 'text-danger-ink' : 'text-ink'" tabindex="-1">
       <app-icon [name]="item.icon" [size]="16" />
       <span class="min-w-0 flex-1 truncate">{{ item.text }}</span>
       @if (item.current) {

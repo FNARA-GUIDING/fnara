@@ -1,0 +1,26 @@
+<app-dialog heading="Folders" (closed)="closed.emit()">
+  <div #list class="grid max-h-[60dvh] gap-3 overflow-y-auto px-5 pt-4 pb-5">
+    <p class="text-ink-muted">Folders keep the list tidy for your team. People on your site never see them.</p>
+    @if (folders.hasValue()) {
+      <ul class="grid gap-2 empty:hidden">
+        @for (folder of folders.value(); track folder.id) {
+          <li class="flex items-center gap-2">
+            <input #name pInputText [attr.autofocus]="$first ? '' : null" [id]="'folder-' + folder.id" [attr.aria-label]="'Folder name: ' + folder.name" maxlength="200" [value]="folder.name" (change)="rename(folder, name)" (keydown.enter)="rename(folder, name)" />
+            <p-button severity="secondary" [text]="true" [ariaLabel]="'Delete folder ' + folder.name" (onClick)="delete(folder)">
+              <app-icon name="trash" [size]="16" />
+            </p-button>
+          </li>
+        }
+      </ul>
+      <p-button severity="secondary" (onClick)="add()"><app-icon name="plus" [size]="16" />Add folder</p-button>
+    } @else {
+      <app-load-state [of]="folders" />
+    }
+    @if (failure()) {
+      <p class="field-error" role="alert">{{ failure() }}</p>
+    }
+  </div>
+  <footer class="flex justify-end border-t border-line px-5 py-4">
+    <p-button label="Done" (onClick)="close()" />
+  </footer>
+</app-dialog>

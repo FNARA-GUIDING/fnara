@@ -1,0 +1,241 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { Backend, at, guides, tidemark } from './backend';
+
+const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
+const names = (page: Page) => page.locator('tbody tr td:first-child a.font-medium');
+const tab = (page: Page, name: string) => page.getByRole('group', { name: 'Status' }).getByRole('button', { name: new RegExp(`^${name} \\d+$`) });
+const toast = (page: Page) => page.locator('app-toast');
+
+async function start(page: Page, path = 'guides'): Promise<Backend> {
+  const backend = await new Backend().signIn(page);
+  backend.guides = guides();
+  await page.goto(at(tidemark, path));
+  return backend;
+}
+const nps = guides()[2]!.id;
+const welcome = guides()[0]!.id;
+
+test('the list shows every guide with its status and numbers', async ({ page }) => {
+  await start(page);
+  await expect(names(page)).toHaveText(['Welcome to Tidemark', 'Get started', 'Quarterly NPS', 'Help center', 'Summer season pricing', 'Calendar tips']);
+  const row = (name: string) => page.getByRole('row').filter({ hasText: name });
+  await expect(row('Welcome to Tidemark')).toContainText(/Product tour, First week.*Element hard to find.*Live.*Unpublished changes.*1,284.*62%.*2 hours ago/s);
+  await expect(row('Help center')).toContainText(/3,105.*Does not apply/s);
+  await expect(row('Calendar tips')).toContainText(/Draft.*None.*No data yet/s);
+  await expect(row('Summer season pricing')).toContainText('Scheduled');
+  for (const [name, count] of [['All', 6], ['Live', 3], ['Changed', 1], ['Drafts', 1], ['Scheduled', 1], ['Archived', 1]] as const) {
+    await expect(tab(page, name)).toHaveText(`${name} ${count}`);
+  }
+  await page.getByRole('button', { name: 'Saw it' }).click();
+  await expect(names(page).first()).toHaveText('Help center');
+});
+
+test('the filters survive a reload, the back button and a visit to a guide', async ({ page }) => {
+  await start(page);
+  await tab(page, 'Live').click();
+  await page.getByLabel('Type', { exact: true }).selectOption('checklist');
+  await page.getByLabel('Folder', { exact: true }).selectOption({ label: 'First week' });
+  await page.getByLabel('Search guides').fill('start');
+  await expect(names(page)).toHaveText(['Get started']);
+  await expect(page).toHaveURL(/show=live&type=checklist&folder=.*&search=start/);
+  const filtered = async () => {
+    await expect(tab(page, 'Live')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByLabel('Type', { exact: true })).toHaveValue('checklist');
+    await expect(page.getByLabel('Folder', { exact: true })).toHaveValue(/f1$/);
+    await expect(page.getByLabel('Search guides')).toHaveValue('start');
+    await expect(names(page)).toHaveText(['Get started']);
+  };
+
+  await page.reload();
+  await filtered();
+  await names(page).first().click();
+  await expect(heading(page, 'Get started')).toBeAttached();
+  await page.goBack();
+  await filtered();
+  await names(page).first().click();
+  await page.getByRole('link', { name: 'All guides' }).click();
+  await filtered();
+
+  // Back takes away one choice at a time.
+  await page.goto(at(tidemark, 'guides'));
+  await tab(page, 'Drafts').click();
+  await tab(page, 'Archived').click();
+  await expect(names(page)).toHaveText(['Last winter']);
+  await page.goBack();
+  await expect(tab(page, 'Drafts')).toHaveAttribute('aria-pressed', 'true');
+  await expect(names(page)).toHaveText(['Calendar tips']);
+
+  await page.getByLabel('Search guides').fill('nothing like this');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(names(page)).toHaveText(['Calendar tips']);
+});
+
+test('a new guide is made by keyboard, from one of six types', async ({ page }) => {
+  await start(page);
+  await page.getByRole('button', { name: 'New guide' }).press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'New guide' });
+  await expect(dialog.getByRole('group', { name: 'Type' }).getByRole('button')).toHaveCount(6);
+  await expect(dialog.getByRole('button', { name: /^Product tour/ })).toBeFocused();
+  await expect(dialog).toContainText('NPS, ratings and short questions.');
+  await dialog.getByRole('button', { name: /^Survey/ }).press('Enter');
+  await dialog.getByLabel('Name').fill('How was it');
+  await page.keyboard.press('Enter');
+  await expect(heading(page, 'How was it')).toBeAttached();
+  await expect(toast(page)).toContainText('Guide created as a draft');
+});
+
+test('pausing asks first, and Undo in the toast brings the guide back', async ({ page }) => {
+  const backend = await start(page);
+  const actions = page.getByRole('button', { name: 'Actions for Get started' });
+  const status = page.getByRole('row').filter({ hasText: 'Get started' }).locator('app-status-badge');
+  await actions.press('Enter');
+  await page.getByRole('menuitem', { name: 'Pause' }).click();
+  const question = page.getByRole('alertdialog', { name: 'Pause “Get started”?' });
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(status).toHaveText('Live');
+  expect(backend.calls.filter((call) => call.endsWith('/pause'))).toEqual([]);
+
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'Pause' }).click();
+  await question.getByRole('button', { name: 'Pause guide' }).click();
+  await expect(status).toHaveText('Paused');
+  await toast(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(status).toHaveText('Live');
+  expect(backend.guides[1]!.stage).toBe('published');
+});
+
+test('the row menu renames, moves, archives and deletes', async ({ page }) => {
+  const backend = await start(page);
+  const choose = async (name: string, entry: string) => {
+    await page.getByRole('button', { name: `Actions for ${name}` }).click();
+    await page.getByRole('menuitem', { name: entry, exact: true }).click();
+  };
+  await choose('Calendar tips', 'Rename');
+  await page.getByRole('dialog').getByLabel('Name').fill('Calendar hints');
+  await page.keyboard.press('Enter');
+  await expect(names(page).last()).toHaveText('Calendar hints');
+
+  await choose('Calendar hints', 'Move to folder');
+  await page.getByRole('dialog').getByLabel('Folder').selectOption({ label: 'First week' });
+  await page.getByRole('dialog').getByRole('button', { name: 'Move' }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'Calendar hints' })).toContainText('Hotspots, First week');
+
+  await choose('Calendar hints', 'Archive');
+  await expect(tab(page, 'Archived')).toHaveText('Archived 2');
+  await choose('Get started', 'Delete');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete guide' }).click();
+  await expect(names(page)).not.toContainText(['Get started']);
+  expect(backend.guides.map(({ name }) => name)).not.toContain('Get started');
+});
+
+test('the guide page shows name, status, tabs, save state and what to do', async ({ page }) => {
+  await start(page, `guides/${welcome}`);
+  await expect(page.getByLabel('Guide name')).toHaveValue('Welcome to Tidemark');
+  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toHaveText('Saved 2 hours ago');
+  await expect(page.getByRole('link', { name: 'Open on your site' })).toHaveAttribute('href', tidemark.website);
+  const sections = page.getByRole('navigation', { name: 'Guide sections' });
+  await expect(sections.getByRole('link')).toHaveText(['Content', 'Audience and timing', 'Languages', 'Results', 'History']);
+  await sections.getByRole('link', { name: 'Results' }).press('Enter');
+  await expect(page).toHaveURL(at(tidemark, `guides/${welcome}/results`));
+  await expect(sections.getByRole('link', { name: 'Results' })).toHaveAttribute('aria-current', 'page');
+
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Publish changes' });
+  await expect(dialog).toContainText('Changed the guide: thank-you message');
+  await dialog.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(toast(page)).toContainText('Guide published');
+  await expect(page.getByRole('button', { name: 'Published' })).toBeDisabled();
+});
+
+test('a name typed without a network is kept, also across a reload, and saved later', async ({ page }) => {
+  const backend = await start(page, `guides/${nps}`);
+  const name = page.getByLabel('Guide name');
+  const state = page.locator('app-guide-page [role=status]');
+  await expect(name).toHaveValue('Quarterly NPS');
+  backend.down = true;
+  await name.fill('Quarterly score');
+  await expect(state).toHaveText('Not saved');
+  await expect(page.getByRole('alert')).toContainText('Your changes are kept in this browser.');
+
+  // The reload itself needs the API: the page asks again once it answers.
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  backend.down = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(name).toHaveValue('Quarterly score');
+  await expect(state).toHaveText(/^Saved/);
+  expect(backend.guides[2]!.name).toBe('Quarterly score');
+});
+
+test('a change to the draft is saved by itself, and a teammate who saved first is not overwritten', async ({ page }) => {
+  const backend = await start(page, `guides/${nps}`);
+  const state = page.locator('app-guide-page [role=status]');
+  await expect(state).toHaveText(/^Saved/);
+  // As the editor of a tab does. No tab edits the draft yet.
+  const type = (thankYou: string) =>
+    page.evaluate((text) => {
+      const { ng } = window as unknown as { ng: { getComponent(el: Element): { editor: { change(change: (draft: object) => object): void } } } };
+      ng.getComponent(document.querySelector('app-guide-page')!).editor.change((draft) => ({ ...draft, content: { questions: [], thankYou: text } }));
+    }, thankYou);
+  const saved = () => (backend.guides[2]!.draft['content'] as { thankYou: string }).thankYou;
+
+  await type('Mine');
+  await expect(state).toHaveText('Not saved');
+  await expect.poll(saved).toBe('Mine');
+  await expect(state).toHaveText(/^Saved/);
+
+  Object.assign(backend.guides[2]!, { revision: 9, draft: { ...backend.guides[2]!.draft, content: { questions: [], thankYou: 'Theirs' } } });
+  await type('Mine again');
+  await expect(page.getByRole('alert')).toContainText('Kim saved this guide after you opened it.');
+  expect(saved()).toBe('Theirs');
+  await page.getByRole('button', { name: 'Keep my changes' }).click();
+  await expect.poll(saved).toBe('Mine again');
+  await expect(state).toHaveText(/^Saved/);
+});
+
+test('the history says who published what, and restores into the draft', async ({ page }) => {
+  const backend = await start(page, `guides/${nps}/history`);
+  const versions = page.locator('app-guide-history li:has(b)');
+  await expect(versions).toHaveText([/Version 2.*Sam.*thank-you message/s, /Version 1.*Kim.*Published for the first time/s]);
+  await page.getByRole('button', { name: 'Restore to draft: version 1' }).press('Enter');
+  await expect(toast(page)).toContainText('Version 1 is now your draft');
+  await expect.poll(() => (backend.guides[2]!.draft['content'] as { thankYou: string }).thankYou).toBe('The first one');
+  await expect(versions.first()).toContainText('Draft');
+  await toast(page).getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => (backend.guides[2]!.draft['content'] as { thankYou: string }).thankYou).toBe('Thanks');
+});
+
+test('a guide that was deleted says so', async ({ page }) => {
+  await start(page, 'guides/00000000-0000-0000-0000-0000000000ff');
+  await expect(page.getByRole('heading', { name: 'This guide is gone' })).toBeVisible();
+});
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+  test(`the guides screens fit and have no accessibility problems at ${viewport.width} px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await start(page);
+    const check = async () => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+      // Toasts lie outside the landmarks.
+      const { violations } = await new AxeBuilder({ page }).disableRules(['region']).analyze();
+      expect(violations.map(({ id, nodes }) => [id, ...nodes.map((node) => node.html)])).toEqual([]);
+    };
+    await expect(names(page).first()).toBeVisible();
+    await check();
+    await page.getByRole('button', { name: 'New guide' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await check();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Folders' }).click();
+    await expect(page.getByRole('dialog').getByRole('textbox')).toBeVisible();
+    await check();
+    await page.keyboard.press('Escape');
+    await page.goto(at(tidemark, `guides/${welcome}`));
+    await expect(page.getByLabel('Guide name')).toBeVisible();
+    await check();
+    await page.goto(at(tidemark, `guides/${welcome}/history`));
+    await expect(page.getByText('Version 1')).toBeVisible();
+    await check();
+  });
+}

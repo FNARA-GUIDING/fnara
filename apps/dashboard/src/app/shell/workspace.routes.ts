@@ -12,8 +12,13 @@ const soon = (path: string, heading: string, text: string): Route => ({
 export const workspaceRoutes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'overview' },
   soon('overview', 'Overview', 'You will see here what needs a look and how your guides are doing.'),
-  soon('guides', 'Guides', 'You will make tours, checklists, announcements, hotspots and surveys here.'),
-  soon('guides/:guideId', 'Guide', 'You will edit this guide here.'),
+  { path: 'guides', title: 'Guides · Fnara', loadComponent: () => import('../guides/guide-list/guide-list').then((m) => m.GuideList) },
+  {
+    path: 'guides/:guideId',
+    data: { flush: true },
+    loadComponent: () => import('../guides/guide-page/guide-page').then((m) => m.GuidePage),
+    loadChildren: () => import('../guides/guide-page/guide-page.routes').then((m) => m.guidePageRoutes),
+  },
   soon('knowledge', 'Knowledge base', 'You will write help articles here.'),
   soon('knowledge/:articleId', 'Article', 'You will edit this article here.'),
   soon('updates', 'Product updates', 'You will tell people here what is new.'),

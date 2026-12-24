@@ -1,0 +1,125 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, resource } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import type { Guide } from '@fnara/contracts';
+import { ButtonModule } from 'primeng/button';
+import { Api } from '../../core/api/api';
+import { ApiFailure, failureMessage } from '../../core/api/api-failure';
+import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
+import { StatusBadge } from '../../ui/badge/status-badge';
+import { Callout } from '../../ui/callout/callout';
+import { EmptyState } from '../../ui/empty-state/empty-state';
+import { Icon } from '../../ui/icon/icon';
+import { IconTile } from '../../ui/icon/icon-tile';
+import { LoadState } from '../../ui/load-state/load-state';
+import { Menu } from '../../ui/menu/menu';
+import { Toasts } from '../../ui/toasts/toasts';
+import { ago } from '../ago';
+import { GuideActions } from '../guide-actions';
+import { GuideDialogs } from '../guide-dialogs/guide-dialogs';
+import { GuideEditor } from '../guide-editor';
+import { statusOf } from '../guide-status';
+import { GUIDE_TYPES } from '../guide-types';
+import { ListFilters } from '../list-filters';
+
+const TABS = [
+  { path: '', label: 'Content' },
+  { path: 'audience', label: 'Audience and timing' },
+  { path: 'languages', label: 'Languages' },
+  { path: 'results', label: 'Results' },
+  { path: 'history', label: 'History' },
+];
+
+/** The frame around one guide: its name, status and save state, the tabs, and what can be done with it. */
+@Component({
+  selector: 'app-guide-page',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ButtonModule, Callout, EmptyState, GuideDialogs, Icon, IconTile, LoadState, Menu, RouterLink, RouterLinkActive, RouterOutlet, StatusBadge],
+  providers: [GuideEditor, GuideActions],
+  templateUrl: './guide-page.html',
+  host: {
+    class: 'block',
+    '(window:online)': 'editor.flush()',
+    '(window:beforeunload)': 'warn($event)',
+  },
+})
+export class GuidePage {
+  private readonly api = inject(Api);
+  private readonly router = inject(Router);
+  private readonly toasts = inject(Toasts);
+  protected readonly current = inject(CurrentWorkspace);
+  protected readonly editor = inject(GuideEditor);
+  protected readonly actions = inject(GuideActions);
+
+  private readonly id = inject(ActivatedRoute).snapshot.paramMap.get('guideId')!;
+  private readonly path = this.current.apiPath(`/guides/${this.id}`);
+  protected readonly back = inject(ListFilters).of.get(this.current.id) ?? {};
+  protected readonly tabs = TABS;
+  protected readonly types = GUIDE_TYPES;
+
+  protected readonly loading = resource({
+    loader: async ({ abortSignal }) => {
+      this.editor.open(await this.api.get<Guide>(this.path, { signal: abortSignal }));
+      return true;
+    },
+  });
+  protected readonly gone = computed(() => {
+    const error = this.loading.error();
+    return error instanceof ApiFailure && error.code === 'not_found';
+  });
+
+  protected readonly guide = this.editor.guide;
+  protected readonly status = computed(() => statusOf(this.guide()!));
+  protected readonly changed = computed(() => this.guide()!.hasUnpublishedChanges || this.editor.draftChanged());
+  protected readonly savedText = computed(() => {
+    switch (this.editor.state()) {
+      case 'saving':
+        return 'Saving';
+      case 'unsaved':
+        return 'Not saved';
+      default:
+        return `Saved ${ago(this.guide()!.savedAt)}`;
+    }
+  });
+  /** The website of the workspace, at the first page the guide is limited to. */
+  protected readonly site = computed(() => {
+    const website = this.current.workspace()?.website;
+    if (!website) return null;
+    const rule = this.editor.draft().targeting.pages.find(({ op }) => op === 'path_is' || op === 'path_starts_with');
+    // A draft can hold half an address.
+    return rule && /^\/(?![/\\])/.test(rule.value) ? new URL(rule.value, website).href : website;
+  });
+  protected readonly menu = computed(() => {
+    const guide = this.guide();
+    return guide ? this.actions.menu(guide) : [];
+  });
+
+  constructor() {
+    this.actions.host = {
+      saveFirst: () => this.editor.flush(),
+      changed: (guide) => void (guide ? this.editor.apply(guide) : this.refresh()),
+      deleted: () => void this.router.navigate([this.current.url('guides')], { queryParams: this.back }),
+      duplicated: (copy) => void this.router.navigateByUrl(this.current.url(`guides/${copy.id}`)),
+    };
+    inject(DestroyRef).onDestroy(() => {
+      if (this.guide()) void this.editor.close();
+    });
+  }
+
+  protected async publish(): Promise<void> {
+    if (!(await this.editor.flush())) return void this.toasts.show('Your changes are not saved yet. Try again in a moment.');
+    this.actions.dialog.set({ kind: 'publish', guide: this.guide()! });
+  }
+
+  /** Only when the browser could not keep a copy: otherwise nothing is lost by leaving. */
+  protected warn(event: Event): void {
+    if (this.editor.keepFailed && this.editor.state() !== 'saved') event.preventDefault();
+  }
+
+  private async refresh(): Promise<void> {
+    try {
+      this.editor.apply(await this.api.get<Guide>(this.path));
+    } catch (error) {
+      this.toasts.show(failureMessage(error));
+    }
+  }
+}

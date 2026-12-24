@@ -1,0 +1,130 @@
+<app-page-header heading="Guides" text="Everything people see on top of your site.">
+  <p-button (onClick)="creating.set(true)"><app-icon name="plus" [size]="16" />New guide</p-button>
+</app-page-header>
+
+<div class="mb-4 flex">
+  <div class="flex max-w-full gap-0.5 overflow-x-auto rounded-md bg-surface-sunken p-[3px]" role="group" aria-label="Status">
+    @for (entry of tabs(); track entry.tab) {
+      <button
+        type="button"
+        class="inline-flex min-h-8 items-center gap-1.5 rounded-[6px] px-3 text-small font-medium whitespace-nowrap text-ink-muted -outline-offset-2 aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:ring-1 aria-pressed:ring-line-strong"
+        [attr.aria-pressed]="tab().tab === entry.tab"
+        (click)="filter({ show: entry.tab === 'all' ? null : entry.tab })"
+      >
+        {{ entry.label }} <span class="tabular-nums">{{ entry.count }}</span>
+      </button>
+    }
+  </div>
+</div>
+
+<div class="mb-4 flex flex-wrap items-center gap-3">
+  <div class="relative max-w-[340px] min-w-0 flex-[1_1_220px]">
+    <app-icon name="search" [size]="16" class="pointer-events-none absolute start-3 top-3 text-ink-muted" />
+    <input pInputText type="search" class="!ps-9" aria-label="Search guides" placeholder="Search guides" maxlength="200" [value]="text()" (input)="search($any($event.target).value)" />
+  </div>
+  <select class="select !w-auto" aria-label="Type" (change)="filter({ type: $any($event.target).value || null })">
+    <option value="" [selected]="!type()">All types</option>
+    @for (entry of typeList; track entry[0]) {
+      <option [value]="entry[0]" [selected]="type() === entry[0]">{{ entry[1].label }}</option>
+    }
+  </select>
+  <select class="select !w-auto max-w-full" aria-label="Folder" (change)="filter({ folder: $any($event.target).value || null })">
+    <option value="" [selected]="!folder()">All folders</option>
+    @for (entry of folderList(); track entry.id) {
+      <option [value]="entry.id" [selected]="folder() === entry.id">{{ entry.name }}</option>
+    }
+    <option value="none" [selected]="folder() === 'none'">No folder</option>
+  </select>
+  <p-button severity="secondary" [text]="true" (onClick)="editingFolders.set(true)"><app-icon name="folder" [size]="16" />Folders</p-button>
+</div>
+
+<app-panel flush>
+  @if (!guides.hasValue()) {
+    <div class="px-5"><app-load-state [of]="guides" /></div>
+  } @else if (rows().length) {
+    <div class="relative overflow-x-auto">
+      <table class="w-full border-collapse text-start">
+        <thead>
+          <tr class="text-small text-ink-muted [&>th]:border-b [&>th]:border-line [&>th]:px-3 [&>th]:py-2.5 [&>th]:text-start [&>th]:font-normal [&>th]:whitespace-nowrap [&>th:first-child]:ps-5 [&>th:last-child]:pe-5">
+            <th scope="col">Guide</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="!text-end" [attr.aria-sort]="bySeen() ? 'descending' : null">
+              <button type="button" class="inline-flex min-h-6 items-center gap-1" (click)="filter({ sort: bySeen() ? null : 'seen' })">
+                Saw it
+                @if (bySeen()) {
+                  <app-icon name="arrowDown" [size]="14" />
+                }
+              </button>
+            </th>
+            <th scope="col" class="min-w-[150px]">Completion</th>
+            <th scope="col">Edited</th>
+            <th scope="col"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (guide of rows(); track guide.id) {
+            <tr class="hover:bg-primary-tint/45 [&>td]:border-b [&>td]:border-line [&>td]:p-3 last:[&>td]:border-b-0 [&>td:first-child]:ps-5 [&>td:last-child]:pe-5">
+              <td class="min-w-[250px]">
+                <div class="flex items-center gap-3">
+                  <app-icon-tile [name]="types[guide.type].icon" />
+                  <div class="min-w-0">
+                    <a class="font-medium break-words text-ink no-underline hover:text-primary hover:underline" [routerLink]="current.url('guides/' + guide.id)">{{ guide.name }}</a>
+                    <p class="text-small text-ink-muted">{{ types[guide.type].label }}{{ folderName(guide) ? ', ' + folderName(guide) : '' }}</p>
+                    @if (guide.hardToFind) {
+                      <a class="flex items-center gap-1 text-small text-warning-ink" [routerLink]="current.url('guides/' + guide.id)"><app-icon name="alert" [size]="16" />Element hard to find</a>
+                    }
+                  </div>
+                </div>
+              </td>
+              <td><app-status-badge class="max-w-[210px]" [status]="statusOf(guide)" [changed]="guide.stage === 'published' && guide.hasUnpublishedChanges" /></td>
+              <td class="text-end tabular-nums">
+                @if (guide.seen) {
+                  {{ guide.seen.toLocaleString('en') }}
+                } @else {
+                  <span class="text-ink-muted">None</span>
+                }
+              </td>
+              <td>
+                @if (guide.type === 'resource_center') {
+                  <span class="whitespace-nowrap text-ink-muted">Does not apply</span>
+                } @else if (!guide.seen) {
+                  <span class="whitespace-nowrap text-ink-muted">No data yet</span>
+                } @else {
+                  <span class="flex items-center gap-2">
+                    <span class="block h-2 min-w-14 flex-1 overflow-hidden rounded-sm bg-line" aria-hidden="true">
+                      <span class="block h-full bg-primary" [style.width.%]="completion(guide)"></span>
+                    </span>
+                    <span class="min-w-[38px] text-end tabular-nums">{{ completion(guide) }}%</span>
+                  </span>
+                }
+              </td>
+              <td class="whitespace-nowrap text-ink-muted">{{ ago(guide.savedAt) }}</td>
+              <td class="text-end">
+                <button pButton type="button" size="small" severity="secondary" [text]="true" aria-haspopup="menu" [attr.aria-label]="'Actions for ' + guide.name" (click)="openMenu(guide, $event)">
+                  <app-icon name="more" [size]="16" />
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else if (filtered()) {
+    <app-empty-state icon="search" heading="No guide matches" text="Try another word, or clear the filters.">
+      <p-button severity="secondary" label="Clear filters" (onClick)="clear()" />
+    </app-empty-state>
+  } @else {
+    <app-empty-state icon="guides" [heading]="tab().empty" [text]="tab().tab === 'all' ? 'Start with a welcome tour.' : 'Guides in this state show up here.'">
+      <p-button (onClick)="creating.set(true)"><app-icon name="plus" [size]="16" />New guide</p-button>
+    </app-empty-state>
+  }
+</app-panel>
+
+<app-menu [groups]="menu()" />
+<app-guide-dialogs />
+@if (creating()) {
+  <app-new-guide [folders]="folderList()" (closed)="creating.set(false)" />
+}
+@if (editingFolders()) {
+  <app-folders (closed)="foldersClosed()" />
+}

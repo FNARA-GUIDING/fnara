@@ -43,6 +43,8 @@ export class Shell {
   protected readonly docs = DOCS;
   protected readonly websiteName = websiteName;
   protected readonly drawerOpen = signal(false);
+  /** A page with `data: { flush: true }` reaches the edges and pads itself. */
+  protected readonly flush = signal(false);
   protected readonly searching = signal(false);
   protected readonly creating = signal(false);
   protected readonly name = computed(() => this.auth.account()?.name ?? '');
@@ -76,6 +78,9 @@ export class Shell {
       .subscribe(() => {
         this.drawerOpen.set(false);
         this.searching.set(false);
+        let route = this.router.routerState.snapshot.root;
+        while (route.firstChild && !route.data['flush']) route = route.firstChild;
+        this.flush.set(!!route.data['flush']);
         // A teammate may have changed something too.
         this.current.waiting.reload();
       });
