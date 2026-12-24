@@ -2,7 +2,6 @@ import type { Flow, FlowType, Release } from '@fnara/contracts';
 import type { FlowEventInput } from './events.js';
 import { loadScript, origin } from './files.js';
 import type { FindElement, waitForElement } from './finder.js';
-import { playTour } from './tour.js';
 
 /** What a player gets from the core. */
 export interface PlayerContext {
@@ -52,11 +51,9 @@ declare global {
   var FnaraParts: { [T in FlowType]?: { play: PlayerOf<T> } } | undefined;
 }
 
-/** Players inside the core file. */
-const builtIn: { [T in FlowType]?: PlayerOf<T> } = { tour: playTour };
-
-/** Players in a file of their own. */
+/** Players are each in a file of their own, so the core stays small. */
 const separate: { [T in FlowType]?: string } = {
+  tour: 'fnara-tour.js',
   announcement: 'fnara-announcement.js',
   checklist: 'fnara-checklist.js',
   hotspot: 'fnara-hotspot.js',
@@ -77,5 +74,10 @@ export const loadPlayer: LoadPlayer = async (type, filesUrl = origin.filesUrl) =
     }
     await loading.get(type);
   }
-  return (builtIn[type] ?? globalThis.FnaraParts?.[type]?.play) as Player | undefined;
+  return globalThis.FnaraParts?.[type]?.play as Player | undefined;
 };
+
+/** Fetches a file before it is needed, so its guides show without a wait. A failed one is loaded again when needed. */
+export function preloadPlayer(type: FlowType, filesUrl?: string): void {
+  loadPlayer(type, filesUrl).catch(() => {});
+}
