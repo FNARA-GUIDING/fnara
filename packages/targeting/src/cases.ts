@@ -2,8 +2,8 @@
  * Inputs with the answer they must give. The tests of this package, the SDK and the API all run them.
  * Test data: never import it from code that ships.
  */
-import type { Flow, FrequencyLimits, PageRule, PersonRule, Release, Repeat, Targeting, Traits, TraitValue } from '@fnara/contracts';
-import type { Cause, Decision, FlowHistory, Situation } from './decide.js';
+import type { Flow, FlowHistory, FrequencyLimits, PageRule, PersonRule, Release, Repeat, Targeting, Traits, TraitValue } from '@fnara/contracts';
+import type { Cause, Decision, Situation } from './decide.js';
 
 export interface TargetingCase {
   name: string;

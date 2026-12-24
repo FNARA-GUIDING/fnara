@@ -41,18 +41,24 @@ export async function needsLook(tx: Queryable, { projectId, now, liveFrom, until
      where i.project_id = $1 and i.stage = 'published' order by i.name, i.id`,
     [projectId, now, liveFrom, until],
   );
+  // Since the exact time of the live version, which may have repaired it. The summaries only know days, so the day of publishing comes from `events`.
   const lost = await tx.query<{ guideId: string; partId: string; people: number }>(
     `select g.id as "guideId", p.part_id as "partId", count(*)::int as people
      from (
-       select i.project_id, i.id, v.created_at, daterange(greatest(lower($2::daterange), (v.created_at at time zone 'utc')::date), upper($2::daterange)) as days
-       from content_items i join content_versions v on v.id = i.live_version_id where i.project_id = $1 and i.stage = 'published'
+       select i.project_id, i.id, greatest(v.created_at, lower($2::daterange)::timestamp at time zone 'utc') as since, d.next_day,
+         daterange(least(greatest(lower($2::daterange), d.next_day), upper($2::daterange)), upper($2::daterange)) as days
+       from content_items i join content_versions v on v.id = i.live_version_id, lateral (select (v.created_at at time zone 'utc')::date + 1 as next_day) d
+       where i.project_id = $1 and i.stage = 'published'
      ) g, lateral (
        select d.part_id, d.end_user_id from guide_person_days d
        where d.project_id = g.project_id and d.flow_id = g.id and d.type = 'guide_lost' and d.days && g.days
        union
        select e.part_id, e.end_user_id from events e
-       where e.project_id = g.project_id and e.flow_id = g.id and e.type = 'guide_lost' and e.occurred_at < $4
-         and e.occurred_at >= greatest($3::timestamptz, lower(g.days)::timestamp at time zone 'utc')
+       where e.project_id = g.project_id and e.flow_id = g.id and e.type = 'guide_lost' and e.occurred_at >= greatest($3::timestamptz, g.since) and e.occurred_at < $4
+       union
+       select e.part_id, e.end_user_id from events e
+       where e.project_id = g.project_id and e.flow_id = g.id and e.type = 'guide_lost' and e.occurred_at >= g.since
+         and e.occurred_at < least(g.next_day::timestamp at time zone 'utc', $4)
      ) p group by 1, 2 order by 3 desc, 1, 2`,
     [projectId, now, liveFrom, until],
   );

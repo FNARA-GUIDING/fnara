@@ -363,6 +363,22 @@ describe('guides that need a look', () => {
     expect(await look()).toEqual(expected.slice(0, 1));
   });
 
+  it('are not those that were repaired on the day people got lost', async () => {
+    const midnight = Math.floor(Date.now() / DAY) * DAY;
+    // Published yesterday at noon, whose day is in the summaries after the job, and just now, whose day is not over.
+    for (const [name, published, distance] of [['Yesterday', Date.now() - (midnight - DAY / 2), 3_600_000], ['Now', 120_000, 60_000]] as const) {
+      const spots = await guide('hotspot', { name, age: published / DAY });
+      const lost = (person: string, stepId: string, ago: number) => event(person, ago, 'guide_lost', { flowId: spots, stepId });
+      await save(event('ann', 0, 'guide_shown', { flowId: spots }));
+      await save(lost('ann', 'left', published + distance), lost('ann', 'right', published + distance), lost('bob', 'right', published - distance));
+    }
+    const expected = [['Now', 'missing_element', ['right', 1]], ['Yesterday', 'missing_element', ['right', 1]]];
+    const sorted = async () => (await look()).sort(([a], [b]) => (a! < b! ? -1 : 1));
+    expect(await sorted()).toEqual(expected);
+    await summarize();
+    expect(await sorted()).toEqual(expected);
+  });
+
   it('are those that nobody saw, once they are a week old', async () => {
     const [old] = [await guide('tour', { name: 'Old', age: 60 }), await guide('tour', { name: 'New', age: 6 })];
     await save(event('ann', 45 * DAY, 'guide_shown', { flowId: old }));
@@ -428,11 +444,11 @@ describe('survey answers', () => {
     );
     const response = await call(`/v1/projects/${project}/guides/${survey}/replies.csv`, withToken(editor.token));
     expect([response.status, response.headers.get('content-type'), response.headers.get('content-disposition')]).toEqual([200, 'text/csv; charset=utf-8', 'attachment; filename="replies.csv"']);
-    const time = '"\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z"';
+    const time = '\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z';
     const [head, first, second, end] = Buffer.from(await response.arrayBuffer()).toString().split('\r\n');
-    expect(head).toBe('\uFEFF"Person","Started","Completed","Recommend?","\'=Which?","Why?"');
-    expect(first).toMatch(new RegExp(`^"'=cmd\\(\\)",${time},${time},"","Exports, Charts","'=HYPERLINK\\(""https://example.com"";""Click""\\)"$`));
-    expect(second).toMatch(new RegExp(`^"Anonymous [0-9a-f-]{36}",${time},"","7","",""$`));
+    expect(head).toBe(`\uFEFFPerson,Started,Completed,Recommend?,'=Which?,Why?`);
+    expect(first).toMatch(new RegExp(`^'=cmd\\(\\),${time},${time},,"Exports, Charts","'=HYPERLINK\\(""https://example.com"";""Click""\\)"$`));
+    expect(second).toMatch(new RegExp(`^Anonymous [0-9a-f-]{36},${time},,7,,$`));
     expect(end).toBe('');
   });
 

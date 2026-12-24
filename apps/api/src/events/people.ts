@@ -78,7 +78,7 @@ async function merge(tx: Queryable, projectId: string, from: string, to: string)
  * What the person's rows are about, locked before those rows change, in the order of `saveEvents`: flows, then the rest.
  * Deleting a guide, article or update locks it first and its rows after that, so the other way round would be a deadlock.
  */
-async function lockSubjects(tx: Queryable, person: string): Promise<void> {
+export async function lockSubjects(tx: Queryable, person: string): Promise<void> {
   for (const [table, column, rows] of [
     ['flows', 'flow_id', ['events', 'flow_progress', 'survey_responses', 'guide_person_days']],
     ['articles', 'article_id', ['events', 'article_feedback']],

@@ -1,5 +1,5 @@
--- Summaries of `events`, so that results do not read them. The API fills them every hour (`Summarizer`), and adds what
--- happened since to its answers. Days are in UTC. Every row is about one person, so counting rows counts people, and
+-- Summaries of `events`, so that results do not read them. Every ten minutes the API adds the
+-- events up to the last full hour (`Summarizer`). It adds what happened since to its answers. Days are in UTC. Every row is about one person, so counting rows counts people, and
 -- joining two people into one (`identify`) keeps the numbers right.
 
 -- The days on which a person did anything, saw a guide, and completed one.

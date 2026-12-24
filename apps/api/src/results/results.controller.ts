@@ -1,9 +1,10 @@
-import { Controller, Get, Header, Param, Query, StreamableFile } from '@nestjs/common';
+import { Controller, Get, Param, Query, Res } from '@nestjs/common';
 import type { GuideResults, Overview, ResultsQuery, SurveyReplies, SurveyRepliesQuery } from '@fnara/contracts';
 import { resultsQuerySchema, surveyRepliesQuerySchema } from '@fnara/contracts/schemas';
-import { Readable } from 'node:stream';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { CurrentProjectId } from '../access/access.js';
+import { sendCsv } from '../http/csv.js';
 import { ResultsService } from './results.service.js';
 import { SurveyRepliesService } from './survey-replies.js';
 
@@ -33,9 +34,7 @@ export class ResultsController {
   }
 
   @Get('guides/:guideId/replies.csv')
-  @Header('cache-control', 'no-store')
-  async csv(@CurrentProjectId() projectId: string, @GuideId() id: string): Promise<StreamableFile> {
-    const lines = Readable.from(await this.replies.csv(projectId, id), { objectMode: false });
-    return new StreamableFile(lines, { type: 'text/csv; charset=utf-8', disposition: 'attachment; filename="replies.csv"' });
+  async csv(@CurrentProjectId() projectId: string, @GuideId() id: string, @Res() response: Response): Promise<void> {
+    await sendCsv(response, 'replies.csv', await this.replies.csv(projectId, id));
   }
 }

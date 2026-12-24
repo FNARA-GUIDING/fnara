@@ -1,7 +1,6 @@
 import type { GuideDraft, SurveyQuestion } from '@fnara/contracts';
 import { STARTERS } from '../guides/starters.js';
 import { isOutdated } from './attention.js';
-import { toCsv } from './csv.js';
 import { partsOf } from './parts.js';
 import { knownQuestions } from './survey-replies.js';
 import { resultOf } from './survey-results.js';
@@ -9,20 +8,6 @@ import { resultOf } from './survey-results.js';
 const tally = (value: unknown, people: number) => ({ questionId: 'q', value, isTotal: false, people });
 const total = (people: number) => ({ questionId: 'q', value: null, isTotal: true, people });
 const base = { id: 'q', title: 'Question', required: true };
-
-describe('a cell of the file', () => {
-  it.each(['=1+1', '+1', '-1', '@SUM(A1)', '\t=1', '\r=1', '\n=1', '  =1+1', '＝1+1', '＋1', '－1', '＠a'])('cannot be a formula: %j', (value) => {
-    expect(toCsv([value])).toBe(`"'${value}"\r\n`);
-  });
-
-  it('keeps other text as it is', () => {
-    expect(toCsv(['a=b', '9', '', 'say "hi", please\nthanks', 'سلام'])).toBe('"a=b","9","","say ""hi"", please\nthanks","سلام"\r\n');
-  });
-
-  it('cannot leave its quotes to become a formula', () => {
-    expect(toCsv(['x","=1+1'])).toBe('"x"",""=1+1"\r\n');
-  });
-});
 
 describe('results of a question', () => {
   it('give the NPS score, from 9 and 10 minus 0 to 6', () => {

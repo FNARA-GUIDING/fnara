@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { FlowType, SurveyAnswer, SurveyQuestion, SurveyReplies, SurveyReply } from '@fnara/contracts';
 import { Database } from '../database.js';
 import { ApiError } from '../http/api-error.js';
-import { toCsv } from './csv.js';
+import { CSV_START, csvLine } from '../http/csv.js';
 import { named } from './parts.js';
 
 const PAGE = 50;
@@ -45,15 +45,14 @@ export class SurveyRepliesService {
   }
 
   private async *lines(projectId: string, flowId: string, questions: KnownQuestion[]): AsyncGenerator<string> {
-    // The mark tells Excel that this is UTF-8.
-    yield `\uFEFF${toCsv(['Person', 'Started', 'Completed', ...questions.map(({ title }) => title)])}`;
+    yield CSV_START + csvLine(['Person', 'Started', 'Completed', ...questions.map(({ title }) => title)]);
     let after: string | undefined;
     do {
       const rows = await this.rows(projectId, flowId, EXPORT_PAGE, after);
       const lines = rows.map((row) => {
         const { person, startedAt, completedAt, answers } = toReply(row, questions);
         const byQuestion = new Map(answers.map(({ questionId, answer }) => [questionId, answer]));
-        return toCsv([person.externalId ?? `Anonymous ${person.id}`, startedAt, completedAt ?? '', ...questions.map(({ id }) => byQuestion.get(id) ?? '')]);
+        return csvLine([person.externalId ?? `Anonymous ${person.id}`, startedAt, completedAt, ...questions.map(({ id }) => byQuestion.get(id))]);
       });
       if (lines.length) yield lines.join('');
       after = rows.length === EXPORT_PAGE ? rows.at(-1)!.cursor : undefined;

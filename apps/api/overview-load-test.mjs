@@ -32,7 +32,7 @@ if (command === 'fill') {
      insert into content_versions (id, project_id, item_id, number, body, draft_revision, created_at)
        select version, '${PROJECT}', id, 1, (select jsonb_build_object('targeting', '{}'::jsonb, 'content', jsonb_build_object('steps', jsonb_agg(
          jsonb_build_object('id', 'step-' || s, 'blocks', jsonb_build_array(jsonb_build_object('type', 'heading', 'id', 'title', 'text', 'Step ' || s)))))) from generate_series(0, 4) s),
-         1, now() - interval '390 days' from tours;
+         1, now() - n * interval '4 days' from tours; -- So that most were published in the period.
      update content_items i set stage = 'published', live_version_id = t.version, draft = v.body from tours t join content_versions v on v.id = t.version where i.id = t.id;`,
   );
   await step(`${people} people`, `insert into end_users (id, project_id, external_id) select md5('person ' || n)::uuid, '${PROJECT}', 'person-' || n from generate_series(0, ${people - 1}) n`);
