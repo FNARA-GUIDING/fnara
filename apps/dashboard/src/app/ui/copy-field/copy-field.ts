@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, inject, input, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, inject, input, output, viewChild } from '@angular/core';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { Toasts } from '../toasts/toasts';
@@ -15,6 +15,8 @@ export class CopyField {
   /** What it is: `Public key`. */
   readonly label = input.required<string>();
   readonly value = input.required<string>();
+  /** With the button or by hand. */
+  readonly copied = output<void>();
 
   private readonly toasts = inject(Toasts);
   private readonly field = viewChild.required<ElementRef<HTMLInputElement>>('field');
@@ -22,6 +24,7 @@ export class CopyField {
   protected async copy(): Promise<void> {
     try {
       await navigator.clipboard.writeText(this.value());
+      this.copied.emit();
       this.toasts.show(`${this.label()} copied`);
     } catch {
       // The browser does not allow it here. Selected, it is one key press away.

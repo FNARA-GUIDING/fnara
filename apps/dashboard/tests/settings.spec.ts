@@ -207,10 +207,77 @@ test('replacing a key says when the old one stops, and a secret is shown once', 
   await expect(dialog(page)).toContainText('Without the hash, we store nothing about them.');
   await dialog(page).getByRole('button', { name: 'Make secret' }).click();
   await expect(page.getByRole('textbox', { name: 'Signing secret' })).toHaveValue('sk_new');
+  // Copied by hand counts too.
+  await page.getByRole('textbox', { name: 'Signing secret' }).press('ControlOrMeta+c');
   await page.reload();
   await expect(button(page, 'Replace signing secret')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Signing secret' })).toHaveCount(0);
   expect(backend.sent).toEqual(['POST keys {"kind":"public","keepOldForDays":0}', 'POST keys {"kind":"signing","keepOldForDays":0}']);
+});
+
+const makeSecret = async (page: Page) => {
+  await button(page, 'Make signing secret').click();
+  await dialog(page).getByRole('button', { name: 'Make secret' }).click();
+};
+const shownSecret = (page: Page) => page.getByRole('textbox', { name: 'Signing secret' });
+
+test('a new secret is shown, also when its dialog is closed before the answer comes', async ({ page }) => {
+  const backend = await new SettingsBackend().signIn(page);
+  backend.keys = [publicKey, { ...publicKey, kind: 'signing', value: null }];
+  await page.goto(at(tidemark, 'settings/keys'));
+  let answer = () => {};
+  const waiting = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/v1/projects/*/keys', async (route) => {
+    if (route.request().method() === 'POST') await waiting;
+    return route.fallback();
+  });
+  await button(page, 'Replace signing secret').click();
+  await dialog(page).getByRole('button', { name: 'Replace secret' }).click();
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+  answer();
+  await expect(shownSecret(page)).toHaveValue('sk_new');
+});
+
+test('a new secret stays on the page when the list of keys cannot be loaded', async ({ page }) => {
+  const backend = await open(page, '/keys');
+  await page.route('**/v1/projects/*/keys', async (route) => {
+    if (route.request().method() === 'POST') await route.fallback();
+    else await route.abort();
+  });
+  await makeSecret(page);
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(shownSecret(page)).toHaveValue('sk_new');
+  expect(backend.sent).toHaveLength(1);
+});
+
+test('a secret whose answer got lost is not called missing', async ({ page }) => {
+  const backend = await open(page, '/keys');
+  await page.route('**/v1/projects/*/keys', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    backend.keys = [publicKey, { ...publicKey, kind: 'signing', value: null }];
+    return route.abort();
+  });
+  await makeSecret(page);
+  await expect(page.getByRole('alert')).toContainText('It may have been made anyway');
+  await expect(page.getByText('In use since 1 Dec 2026.')).toBeVisible();
+  await expect(button(page, 'Replace signing secret')).toBeVisible();
+});
+
+test('leaving asks first while a new secret is not copied', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await open(page, '/keys');
+  await makeSecret(page);
+  await expect(shownSecret(page)).toHaveValue('sk_new');
+  const team = page.getByRole('link', { name: 'Team', exact: true });
+  await team.click();
+  await expect(dialog(page)).toContainText('We show it only once.');
+  await page.keyboard.press('Escape');
+  await expect(shownSecret(page)).toHaveValue('sk_new');
+  await button(page, 'Copy Signing secret').click();
+  await expect(page.getByRole('status')).toContainText('Signing secret copied');
+  await team.click();
+  await expect(page).toHaveURL(at(tidemark, 'settings/team'));
 });
 
 for (const width of [390, 1280]) {
