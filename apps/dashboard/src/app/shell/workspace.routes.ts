@@ -33,7 +33,7 @@ export const workspaceRoutes: Routes = [
     loadComponent: () => import('../settings/settings/settings').then((m) => m.Settings),
     loadChildren: () => import('../settings/settings.routes').then((m) => m.settingsRoutes),
   },
-  soon('publish', 'Publish', 'You will review here what changed, and publish it.'),
+  { path: 'publish', title: 'Publish · Fnara', loadComponent: () => import('../publish/publish-page').then((m) => m.PublishPage) },
   soon('docs', 'Docs', 'You will find out here how everything works.'),
   { path: '**', redirectTo: 'overview' },
 ];

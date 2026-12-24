@@ -19,9 +19,11 @@ const STAGE_CHANGES: Record<StageAction, { from: GuideStage[]; to: string; refus
 
 /** The name to show for a row of `accounts`. */
 export const NAME = (account: string) => `coalesce(nullif(${account}.name, ''), ${account}.email)`;
+/** For `content_items i` and its live version: a draft up to this revision has nothing to publish. Null without one. */
+export const PUBLISHED_REVISION = (live: string) => `case when ${live}.id is not null then greatest(${live}.draft_revision, i.discarded_revision) end`;
 /** For `content_items i`, its live version `v` and the account `a` that saved it. */
 export const SAVED = `
-  i.stage, coalesce(i.draft_revision > v.draft_revision, false) as "hasUnpublishedChanges",
+  i.stage, coalesce(i.draft_revision > ${PUBLISHED_REVISION('v')}, false) as "hasUnpublishedChanges",
   i.created_at as "createdAt", i.draft_saved_at as "savedAt", ${NAME('a')} as "savedBy"`;
 
 export const missing = (kind: ContentKind) => new ApiError('not_found', `This ${kind} does not exist. It may have been deleted.`);
@@ -89,6 +91,22 @@ export async function listVersions(db: Queryable, projectId: string, kind: Conte
 export function changedFields<Draft extends object>(live: Draft | null, draft: Draft, words: Record<keyof Draft, string>): string[] {
   if (!live) return ['Goes live for the first time'];
   return (Object.keys(words) as (keyof Draft)[]).filter((field) => !isDeepStrictEqual(live[field], draft[field])).map((field) => `Changed the ${words[field]}`);
+}
+
+/** The number of the version that "Discard changes" puts back into the draft. On an item that is locked. */
+export async function liveNumber(tx: Queryable, projectId: string, kind: ContentKind, id: string): Promise<number> {
+  const [live] = await tx.query<{ number: number }>(
+    `select v.number from content_items i join content_versions v on v.id = i.live_version_id
+     where i.project_id = $1 and i.id = $2 and i.stage <> 'archived'`,
+    [projectId, id],
+  );
+  if (!live) throw new ApiError('conflict', `This ${kind} has no live version to go back to.`);
+  return live.number;
+}
+
+/** After the live version was put back into the draft. */
+export async function markDiscarded(tx: Queryable, projectId: string, id: string): Promise<void> {
+  await tx.query('update content_items set discarded_revision = draft_revision where project_id = $1 and id = $2', [projectId, id]);
 }
 
 /** The table is one of ours. Entries that are not named keep their place number. */

@@ -1,0 +1,378 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page, type Route } from '@playwright/test';
+import { Backend, at, guide, staging, tidemark } from './backend';
+
+const id = (n: number) => `00000000-0000-0000-0000-0000000000a${n}`;
+const HOUR = 3_600_000;
+const before = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
+
+const content = (n: number, title: string, more: Record<string, unknown> = {}) => ({
+  id: id(n),
+  title,
+  stage: 'published',
+  hasUnpublishedChanges: true,
+  savedAt: before(3),
+  savedBy: 'Kim' as string | null,
+  revision: 4,
+  ...more,
+});
+
+const release = (number: number, state: string, more: Record<string, unknown> = {}) => ({
+  number,
+  state,
+  isLive: false,
+  requestedAt: before(10 - number),
+  requestedBy: 'Sam',
+  finishedAt: null,
+  error: null,
+  ...more,
+});
+
+type Problems = Record<string, { path: string; message: string }>;
+
+/** Adds articles, updates, releases and publishing that can find problems. */
+class PublishBackend extends Backend {
+  articles = [content(3, 'Set up your calendar')];
+  updates = [content(4, 'Autumn release', { stage: 'draft', hasUnpublishedChanges: false, savedBy: null })];
+  releases = [release(2, 'ready', { isLive: true }), release(1, 'ready')];
+  /** By item. */
+  problems: Problems = {};
+  /** `publish` waits for this. */
+  held: Promise<void> | undefined;
+  /** The item of a discard waits for this. */
+  slow: Promise<void> | undefined;
+  /** The list of guides waits for this, after it was made. */
+  listed: Promise<void> | undefined;
+  /** The lists and the releases cannot be reached. */
+  broken = false;
+  readonly published: string[][] = [];
+  readonly discarded: [string, unknown][] = [];
+
+  override async signIn(page: Page): Promise<this> {
+    await super.signIn(page);
+    this.guides = [
+      guide(1, 'Welcome to Tidemark', 'tour', { hasUnpublishedChanges: true }),
+      guide(2, 'Get started', 'checklist'),
+      guide(5, 'Calendar tips', 'hotspot', { stage: 'draft' }),
+      guide(6, 'Paused survey', 'survey', { stage: 'paused', hasUnpublishedChanges: true }),
+    ];
+    this.count();
+    await page.route(/\/v1\/projects\/[^/]+\/(articles|updates|releases|publish|guides)(\/|$)/, (route) => this.publishing(route));
+    return this;
+  }
+
+  private items() {
+    return [...this.guides, ...this.articles, ...this.updates];
+  }
+
+  /** The number in the top bar. */
+  count(): void {
+    this.waiting = this.items().filter((item) => item.stage === 'published' && item.hasUnpublishedChanges).length;
+  }
+
+  private async publishing(route: Route): Promise<void> {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace(/^\/v1\/projects\/[^/]+\//, '').split('/');
+    const [part, first, action] = path;
+    const method = request.method();
+    if (this.broken) return route.abort();
+    if (this.down || (part === 'guides' && action !== 'discard' && !(method === 'GET' && first && !action))) return route.fallback();
+    this.calls.push(`${method} ${path.join('/')}`);
+
+    if (part === 'releases') {
+      if (method === 'POST') {
+        this.releases = [release(this.releases[0]!.number + 1, 'queued', { requestedBy: 'Lina Haddad' }), ...this.releases];
+        return route.fulfill({ status: 201, json: this.releases[0] });
+      }
+      return route.fulfill({ json: { pointerUrl: 'https://files.example/pointer.json', releases: this.releases } });
+    }
+    if (part === 'publish') {
+      const ids: string[] = request.postDataJSON().itemIds;
+      const found = this.items().filter((item) => ids.includes(item.id) && this.problems[item.id]);
+      const items = found.map((item) => ({ itemId: item.id, name: 'name' in item ? item.name : item.title, problems: [this.problems[item.id]] }));
+      if (first === 'check' || items.length) return route.fulfill({ json: { items, release: null } });
+      this.published.push(ids);
+      await this.held;
+      for (const item of this.items()) if (ids.includes(item.id)) Object.assign(item, { stage: 'published', hasUnpublishedChanges: false });
+      this.releases = [release(3, 'queued'), ...this.releases];
+      this.count();
+      return route.fulfill({ json: { items: [], release: this.releases[0] } });
+    }
+    const list = part === 'articles' ? this.articles : part === 'updates' ? this.updates : this.guides;
+    if (!first) {
+      const json = structuredClone(list);
+      if (part === 'guides') await this.listed;
+      return route.fulfill({ json });
+    }
+    const item = list.find((entry) => entry.id === first);
+    if (!item) return route.fulfill({ status: 404, json: { code: 'not_found', message: 'This does not exist.', fields: [] } });
+    if (action === 'changes') return route.fulfill({ json: { changes: ['Changed the title'] } });
+    if (action === 'discard') {
+      this.discarded.push([path.join('/'), request.postDataJSON()]);
+      Object.assign(item, { hasUnpublishedChanges: false });
+      this.count();
+    } else {
+      await this.slow;
+    }
+    return route.fulfill({ json: item });
+  }
+}
+
+const open = async (page: Page, change?: (backend: PublishBackend) => void, workspace = tidemark) => {
+  const backend = new PublishBackend();
+  backend.workspaces = [tidemark, staging];
+  await backend.signIn(page);
+  change?.(backend);
+  backend.count();
+  await page.goto(at(workspace, 'publish'));
+  return backend;
+};
+const main = (page: Page) => page.getByRole('main');
+const box = (page: Page, name: string) => main(page).getByRole('checkbox', { name, exact: true });
+const row = (page: Page, name: string) => main(page).getByRole('listitem').filter({ has: page.getByRole('checkbox', { name, exact: true }) });
+const publish = (page: Page) => main(page).getByRole('button', { name: /^Publish( \d+ items?)?$/ });
+const dialog = (page: Page) => page.locator('dialog[open]');
+const toast = (page: Page) => page.locator('app-toast');
+const published = (backend: PublishBackend) => backend.published.map((ids) => [...ids].sort());
+
+test('lists changes and drafts, picks the changes, and publishes them', async ({ page }) => {
+  const backend = await open(page);
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  await expect(page.getByRole('link', { name: 'Review 2 changes' })).toBeVisible();
+  await expect(row(page, 'Welcome to Tidemark')).toContainText(/Product tour, edited 2 hours ago by Lina Haddad.*Changed the guide: thank-you message/s);
+  await expect(row(page, 'Set up your calendar')).toContainText(/Article.*by Kim.*Changed the title/s);
+  await expect(row(page, 'Calendar tips')).toContainText('Goes live for the first time');
+  await expect(box(page, 'Welcome to Tidemark')).toBeChecked();
+  await expect(box(page, 'Calendar tips')).not.toBeChecked();
+  await expect(box(page, 'Autumn release')).not.toBeChecked();
+  // A paused guide is not a change that waits.
+  await expect(box(page, 'Paused survey')).toHaveCount(0);
+  await expect(box(page, 'Get started')).toHaveCount(0);
+  await expect(row(page, 'Calendar tips').getByRole('button', { name: /Discard/ })).toHaveCount(0);
+
+  await publish(page).click();
+  await expect(toast(page)).toContainText('2 items published. It reaches your site within a minute.');
+  expect(published(backend)).toEqual([[id(1), id(3)]]);
+  await expect(page.getByRole('link', { name: 'All changes are live' })).toBeVisible();
+  await expect(box(page, 'Welcome to Tidemark')).toHaveCount(0);
+  await expect(main(page).getByText('Release 3 is being prepared.').first()).toBeVisible();
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
+});
+
+test('an item with a problem is left out, and the rest can be published', async ({ page }) => {
+  const backend = await open(page, (it) => {
+    it.problems = {
+      [id(1)]: { path: 'targeting.pages', message: 'Add a page.' },
+      [id(3)]: { path: 'blocks', message: 'This is empty. Add a text, a picture or a button.' },
+    };
+  });
+  await expect(row(page, 'Welcome to Tidemark')).toContainText(/Not published until this is fixed.*Add a page\./s);
+  await expect(row(page, 'Set up your calendar')).toContainText('This is empty.');
+  // No page for articles yet.
+  await expect(row(page, 'Set up your calendar').getByRole('link')).toHaveCount(0);
+  await expect(publish(page)).toBeDisabled();
+  await box(page, 'Calendar tips').check();
+  await expect(publish(page)).toHaveText('Publish 1 item');
+  await expect(main(page).getByRole('status').filter({ hasText: '1 of 3 can be published.' })).toBeVisible();
+  await publish(page).click();
+  await expect(toast(page)).toContainText('1 item published');
+  expect(published(backend)).toEqual([[id(5)]]);
+
+  await row(page, 'Welcome to Tidemark').getByRole('link', { name: 'Fix it: Welcome to Tidemark' }).click();
+  await expect(page).toHaveURL(at(tidemark, `guides/${id(1)}/audience`));
+});
+
+test('select all, and nothing picked', async ({ page }) => {
+  await open(page);
+  const all = main(page).getByRole('checkbox', { name: 'Select all: Not published yet' });
+  await all.check();
+  await expect(publish(page)).toHaveText('Publish 4 items');
+  await all.uncheck();
+  await main(page).getByRole('checkbox', { name: 'Select all: Changes to live items' }).uncheck();
+  await expect(publish(page)).toBeDisabled();
+  await expect(main(page).getByText('Pick what to publish.')).toBeVisible();
+});
+
+test('what a teammate saved after the list was loaded is not published unseen', async ({ page }) => {
+  const backend = await open(page);
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  Object.assign(backend.articles[0]!, { savedAt: before(0), title: 'Set up calendars' });
+  await publish(page).click();
+  await expect(main(page).getByRole('alert')).toContainText('“Set up your calendar” changed since this list was loaded');
+  await expect(box(page, 'Set up calendars')).toBeChecked();
+  expect(backend.published).toEqual([]);
+});
+
+test('a second click does not publish twice', async ({ page }) => {
+  let go!: () => void;
+  const backend = await open(page, (it) => void (it.held = new Promise((resolve) => (go = resolve))));
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  await publish(page).dblclick();
+  await expect.poll(() => backend.published.length).toBe(1);
+  await expect(box(page, 'Welcome to Tidemark')).toBeDisabled();
+  go();
+  await expect(toast(page)).toContainText('published');
+  expect(backend.published).toHaveLength(1);
+});
+
+test('discarding asks first, and discards only that item', async ({ page }) => {
+  const backend = await open(page);
+  const discard = main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' });
+  await discard.press('Enter');
+  await expect(dialog(page)).toContainText('Discard changes to “Set up your calendar”?');
+  await page.keyboard.press('Escape');
+  await expect(discard).toBeFocused();
+  expect(backend.discarded).toEqual([]);
+
+  await discard.click();
+  await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(toast(page)).toContainText('Changes discarded');
+  expect(backend.discarded).toEqual([[`articles/${id(3)}/discard`, { revision: 4 }]]);
+  await expect(box(page, 'Set up your calendar')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Review 1 change', exact: true })).toBeVisible();
+  await expect(publish(page)).toHaveText('Publish 1 item');
+});
+
+test('publishing keeps what was unticked, and a picked item that was left out', async ({ page }) => {
+  const backend = await open(page, (it) => void (it.problems = { [id(5)]: { path: 'content.hotspots', message: 'Add a hotspot.' } }));
+  await box(page, 'Set up your calendar').uncheck();
+  await box(page, 'Calendar tips').check();
+  await expect(publish(page)).toHaveText('Publish 1 item');
+  await publish(page).click();
+  await expect(toast(page)).toContainText('1 item published');
+  await expect(box(page, 'Welcome to Tidemark')).toHaveCount(0);
+  await expect(box(page, 'Set up your calendar')).not.toBeChecked();
+  await expect(box(page, 'Calendar tips')).toBeChecked();
+  await expect(row(page, 'Calendar tips')).toContainText('Add a hotspot.');
+  await expect(publish(page)).toBeDisabled();
+  expect(published(backend)).toEqual([[id(1)]]);
+});
+
+test('a second discard while the list loads again is not lost', async ({ page }) => {
+  let go!: () => void;
+  const backend = await open(page);
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  // The count of the top bar is also made before the second discard, and answers after it.
+  await page.route(/\/v1\/projects\/[^/]+\/changes$/, async (route) => {
+    const count = backend.waiting;
+    await backend.listed;
+    await route.fulfill({ json: { count } });
+  });
+  backend.listed = new Promise((resolve) => (go = resolve));
+  for (const name of ['Set up your calendar', 'Welcome to Tidemark']) {
+    await main(page).getByRole('button', { name: `Discard changes to ${name}` }).click();
+    await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
+    await expect.poll(() => backend.discarded.length).toBe(name === 'Set up your calendar' ? 1 : 2);
+    await expect(toast(page)).toContainText('Changes discarded');
+  }
+  await expect(publish(page)).toBeDisabled();
+  go();
+  await expect(box(page, 'Set up your calendar')).toHaveCount(0);
+  await expect(box(page, 'Welcome to Tidemark')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'All changes are live' })).toBeVisible();
+});
+
+test('long names without spaces wrap in the messages and the question', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const name = 'Averyveryveryveryveryveryveryveryveryveryveryveryveryveryverylongname';
+  const backend = await open(page, (it) => {
+    it.articles[0]!.title = name;
+    it.updates[0]!.title = `Live${name}`;
+    it.problems = { [id(4)]: { path: '', message: 'Broken.' } };
+  });
+  const fits = (selector: string) => page.locator(selector).evaluateAll((all) => all.every((one) => one.scrollWidth <= one.clientWidth));
+  await main(page).getByRole('button', { name: `Discard changes to ${name}` }).click();
+  await expect(dialog(page)).toContainText('Translations stay as they are.');
+  expect(await fits('dialog[open], dialog[open] h2')).toBe(true);
+  await page.keyboard.press('Escape');
+
+  Object.assign(backend.articles[0]!, { savedAt: before(0) });
+  // Answers for an item that was not picked, as when the change would break it.
+  await page.route(/\/publish\/check$/, (route) => route.fulfill({ json: { items: [{ itemId: id(4), name: `Live${name}`, problems: [{ path: '', message: 'Broken.' }] }], release: null } }));
+  await main(page).getByRole('button', { name: `Discard changes to ${name}` }).click();
+  await expect(main(page).getByRole('alert').filter({ hasText: 'Nothing was discarded' })).toBeVisible();
+  await expect(main(page).getByRole('alert').filter({ hasText: 'would break' })).toBeVisible();
+  expect(await fits('app-callout, app-callout p')).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test('leaving the page answers the question with no, also before it was asked', async ({ page }) => {
+  let go!: () => void;
+  const backend = await open(page);
+  await main(page).getByRole('button', { name: 'Discard changes to Welcome to Tidemark' }).click();
+  await expect(dialog(page)).toBeVisible();
+  await page.evaluate(() => history.pushState(null, ''));
+  await page.getByRole('link', { name: 'Overview' }).dispatchEvent('click');
+  await expect(dialog(page)).toHaveCount(0);
+
+  await page.getByRole('link', { name: /^Review/ }).click();
+  backend.slow = new Promise((resolve) => (go = resolve));
+  await main(page).getByRole('button', { name: 'Discard changes to Welcome to Tidemark' }).click();
+  await page.getByRole('link', { name: 'Overview' }).click();
+  await expect(page).toHaveURL(at(tidemark, 'overview'));
+  const answered = page.waitForResponse((response) => response.url().endsWith(`/guides/${id(1)}`));
+  go();
+  await answered;
+  await page.waitForTimeout(300);
+  await expect(dialog(page)).toHaveCount(0);
+  expect(backend.discarded).toEqual([]);
+});
+
+test('a failed release says that people keep the previous one, and can be tried again', async ({ page }) => {
+  const backend = await open(page, (it) => void (it.releases = [release(3, 'failed', { error: 'The file could not be saved.' }), ...it.releases]));
+  const failed = main(page).getByRole('alert');
+  await expect(failed).toContainText(/Release 3 failed\..*People keep the previous one, release 2\..*The file could not be saved\./s);
+  const releases = main(page).getByRole('list', { name: 'Latest releases' }).getByRole('listitem');
+  await expect(releases).toHaveText([/Release 3.*by Sam.*Failed/s, /Release 2.*Live/s, /Release 1/]);
+
+  await failed.getByRole('button', { name: 'Try again' }).click();
+  await expect(main(page).getByText('People see release 2 until it is ready.')).toBeVisible();
+  await expect(failed).toHaveCount(0);
+  // It asks again by itself until the release is there.
+  backend.releases = [release(4, 'ready', { isLive: true }), release(2, 'ready')];
+  await expect(releases.first()).toContainText('Live');
+  await expect(main(page).getByText('is being prepared')).toHaveCount(0);
+  const asked = backend.calls.filter((call) => call === 'GET releases').length;
+  await page.waitForTimeout(3000);
+  expect(backend.calls.filter((call) => call === 'GET releases')).toHaveLength(asked);
+});
+
+test('nothing to publish, and nothing on the website yet', async ({ page }) => {
+  await open(
+    page,
+    (it) => {
+      it.guides = [];
+      it.articles = [];
+      it.updates = [];
+      it.releases = [];
+    },
+    staging,
+  );
+  await expect(main(page).getByRole('heading', { name: 'Nothing waits to be published' })).toBeVisible();
+  await expect(main(page).getByText('Nothing is on your website yet.')).toBeVisible();
+  await expect(publish(page)).toHaveCount(0);
+});
+
+test('says what went wrong, and loads again', async ({ page }) => {
+  const backend = await open(page, (it) => void (it.broken = true));
+  await expect(main(page).getByRole('button', { name: 'Try again' })).toHaveCount(2);
+  backend.broken = false;
+  for (const button of await main(page).getByRole('button', { name: 'Try again' }).all()) await button.click();
+  await expect(box(page, 'Welcome to Tidemark')).toBeVisible();
+  await expect(main(page).getByRole('list', { name: 'Latest releases' })).toBeVisible();
+});
+
+for (const width of [390, 1280]) {
+  test(`fits and reads well at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, (it) => {
+      it.problems = { [id(1)]: { path: 'content.steps', message: 'Add a step.' } };
+      it.releases = [release(3, 'failed'), ...it.releases];
+      it.articles[0]!.title = 'A very long title with onewordthatdoesnotendanywhereandkeepsgoingonandonforever';
+    });
+    await expect(row(page, 'Welcome to Tidemark')).toContainText('Add a step.');
+    await expect(publish(page)).toHaveText('Publish 1 item');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  });
+}

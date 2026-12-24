@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Article, ArticleDraft, ArticleFilters, ArticleSummary, CreateArticle, GuideChanges, GuideVersion, SaveGuideDraft } from '@fnara/contracts';
 import { checkDraft, finishedArticleSchema, MAX_HTML } from '@fnara/contracts/schemas';
 import { cleanHtml } from '../content/clean-html.js';
-import { changedFields, changeStage, listVersions, lockItem, missing, replaceDraft, SAVED, saveOrder, type StageAction, versionBody } from '../content/items.js';
+import { changedFields, changeStage, listVersions, liveNumber, lockItem, markDiscarded, missing, replaceDraft, SAVED, saveOrder, type StageAction, versionBody } from '../content/items.js';
 import { Database, type Queryable } from '../database.js';
 import { invalidInput } from '../http/input.pipe.js';
 import { lockProject, requestRelease } from '../releases/release-requests.js';
@@ -92,6 +92,17 @@ export class ArticlesService {
     return this.db.transaction(async (tx) => {
       await lockItem(tx, projectId, 'article', id);
       return this.replace(tx, projectId, accountId, id, revision, await versionBody<ArticleDraft>(tx, projectId, 'article', id, number));
+    });
+  }
+
+  /** Puts the live version back into the draft. */
+  discard(projectId: string, accountId: string, id: string, revision: number): Promise<Article> {
+    return this.db.transaction(async (tx) => {
+      await lockItem(tx, projectId, 'article', id);
+      const number = await liveNumber(tx, projectId, 'article', id);
+      await this.replace(tx, projectId, accountId, id, revision, await versionBody<ArticleDraft>(tx, projectId, 'article', id, number));
+      await markDiscarded(tx, projectId, id);
+      return this.one(projectId, id, tx);
     });
   }
 

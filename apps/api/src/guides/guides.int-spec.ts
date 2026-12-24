@@ -115,6 +115,7 @@ describe('a guide', () => {
     for (const [method, path, body] of [
       ['GET', ''], ['PATCH', '', { name: 'Mine' }], ['DELETE', ''], ['PUT', '/draft', save], ['POST', '/duplicate'], ['POST', '/pause'], ['POST', '/resume'],
       ['POST', '/unpublish'], ['POST', '/archive'], ['POST', '/unarchive'], ['GET', '/changes'], ['GET', '/versions'], ['POST', '/versions/1/restore', { revision: 1 }],
+      ['POST', '/discard', { revision: 1 }],
     ] as [string, string, unknown?][]) {
       const answer = await refusal(method, `/guides/${guide.id}${path}`, body, { as: kim, inside: otherProject });
       expect({ method, path, status: answer.status }).toEqual({ method, path, status: 404 });
@@ -305,6 +306,33 @@ describe('versions', () => {
     expect(restored).toMatchObject({ draft: first.draft, revision: 3, savedBy: 'Kim', hasUnpublishedChanges: true });
     expect(await live(first)).toEqual(before);
     expect(await ok('GET', `/guides/${first.id}/versions`)).toEqual(versions);
+  });
+
+  it('put back what is live, and then nothing waits', async () => {
+    const first = await create('tour');
+    expect((await refusal('POST', `/guides/${first.id}/discard`, { revision: 1 })).status).toBe(409);
+    await publish(first);
+    await save(first, 'Second');
+    const waiting = () => ok<{ count: number }>('GET', '/changes');
+    const before = (await waiting()).count;
+
+    expect((await refusal('POST', `/guides/${first.id}/discard`, { revision: 1 })).body.message).toMatch(/^Sam saved this guide/);
+    const discarded = await ok<Extract<Guide, { type: 'tour' }>>('POST', `/guides/${first.id}/discard`, { revision: 2 }, { as: kim });
+    expect(discarded).toMatchObject({ draft: first.draft, revision: 3, savedBy: 'Kim', hasUnpublishedChanges: false });
+    expect((await waiting()).count).toBe(before - 1);
+    expect(await ok('GET', `/guides/${first.id}/changes`)).toEqual({ changes: [] });
+    // The next save waits again.
+    expect(await save(discarded, 'Third')).toMatchObject({ hasUnpublishedChanges: true });
+  });
+
+  it('wait again when an old version is restored after a discard, and refuse a discard when archived', async () => {
+    const first = await create('tour');
+    await publish(first);
+    await save(first, 'Second');
+    await ok('POST', `/guides/${first.id}/discard`, { revision: 2 });
+    expect(await ok('POST', `/guides/${first.id}/versions/1/restore`, { revision: 3 })).toMatchObject({ hasUnpublishedChanges: true });
+    await ok('POST', `/guides/${first.id}/archive`);
+    expect((await refusal('POST', `/guides/${first.id}/discard`, { revision: 4 })).status).toBe(409);
   });
 
   it('say what each one changed', async () => {
