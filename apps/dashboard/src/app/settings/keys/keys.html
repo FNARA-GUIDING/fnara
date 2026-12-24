@@ -2,6 +2,14 @@
   <app-callout tone="danger">{{ problem }}</app-callout>
 }
 
+<!-- Outside the list, which can fail to load: this is the only time the secret is there. -->
+@if (newSecret(); as value) {
+  <app-callout tone="warning">
+    <p class="mb-3 font-medium">Copy your new signing secret now. We do not show it again.</p>
+    <app-copy-field label="Signing secret" [value]="value" (copied)="copied.set(true)" />
+  </app-callout>
+}
+
 @if (keys.hasValue()) {
   <app-panel heading="Public key">
     <div class="grid gap-4">
@@ -13,7 +21,7 @@
         <p class="text-small text-ink-muted">The key <span class="font-mono wrap-anywhere">{{ key.value }}</span> stops working on {{ key.validUntil | date: 'd MMM y, HH:mm' }}.</p>
       }
       @if (current.isOwner()) {
-        <div><p-button type="button" severity="secondary" label="Replace public key" (onClick)="replacing.set('public')" /></div>
+        <div><p-button type="button" severity="secondary" label="Replace public key" [loading]="making() === 'public'" [disabled]="making() !== null" (onClick)="replacing.set('public')" /></div>
       }
     </div>
   </app-panel>
@@ -21,12 +29,6 @@
   <app-panel heading="Signing secret">
     <div class="grid gap-4">
       <p class="text-ink-muted">Proves to us who a person is, so nobody can pretend to be someone else. Keep it on your server, never in a page.</p>
-      @if (newSecret(); as value) {
-        <app-callout tone="warning">
-          <p class="mb-3 font-medium">Copy this secret now. We do not show it again.</p>
-          <app-copy-field label="Signing secret" [value]="value" />
-        </app-callout>
-      }
       @if (secret(); as key) {
         <p>In use since {{ key.createdAt | date: 'd MMM y' }}.</p>
       } @else {
@@ -38,9 +40,9 @@
       @if (current.isOwner()) {
         <div>
           @if (secret()) {
-            <p-button type="button" severity="secondary" label="Replace signing secret" (onClick)="replacing.set('signing')" />
+            <p-button type="button" severity="secondary" label="Replace signing secret" [loading]="making() === 'signing'" [disabled]="making() !== null" (onClick)="replacing.set('signing')" />
           } @else {
-            <p-button type="button" severity="secondary" label="Make signing secret" [loading]="creating()" (onClick)="createSecret()" />
+            <p-button type="button" severity="secondary" label="Make signing secret" [loading]="making() === 'signing'" [disabled]="making() !== null" (onClick)="createSecret()" />
           }
         </div>
       }
@@ -54,5 +56,5 @@
 }
 
 @if (replacing(); as kind) {
-  <app-replace-key [kind]="kind" [path]="path" (replaced)="show($event)" (closed)="replacing.set(null)" />
+  <app-replace-key [kind]="kind" [make]="make" (closed)="replacing.set(null)" />
 }

@@ -1,8 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal, viewChild } from '@angular/core';
-import type { NewProjectKey, ProjectKey, ProjectKeyKind } from '@fnara/contracts';
+import { ChangeDetectionStrategy, Component, computed, input, output, signal, viewChild } from '@angular/core';
+import type { NewProjectKey, ProjectKeyKind } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
-import { Api } from '../../core/api/api';
-import { failureMessage } from '../../core/api/api-failure';
 import { Callout } from '../../ui/callout/callout';
 import { Dialog } from '../../ui/dialog/dialog';
 import { whatStops } from './key-consequences';
@@ -16,12 +14,10 @@ import { whatStops } from './key-consequences';
 })
 export class ReplaceKey {
   readonly kind = input.required<ProjectKeyKind>();
-  /** `/v1/projects/…/keys` */
-  readonly path = input.required<string>();
-  readonly replaced = output<ProjectKey>();
+  /** Makes the new key, and gives what went wrong. It goes on when this dialog is closed. */
+  readonly make = input.required<(key: NewProjectKey) => Promise<string | null>>();
   readonly closed = output<void>();
 
-  private readonly api = inject(Api);
   private readonly dialog = viewChild.required(Dialog);
   protected readonly choices = [
     { days: 0, label: 'Stop it now' },
@@ -40,13 +36,9 @@ export class ReplaceKey {
     if (this.saving()) return;
     this.problem.set(null);
     this.saving.set(true);
-    try {
-      const key = await this.api.post<ProjectKey>(this.path(), { kind: this.kind(), keepOldForDays: this.days() } satisfies NewProjectKey);
-      this.replaced.emit(key);
-      this.dialog().close();
-    } catch (error) {
-      this.problem.set(failureMessage(error));
-      this.saving.set(false);
-    }
+    const problem = await this.make()({ kind: this.kind(), keepOldForDays: this.days() });
+    if (!problem) return this.dialog().close();
+    this.problem.set(problem);
+    this.saving.set(false);
   }
 }

@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, resource, signal 
 import type { NewProjectKey, ProjectKey, ProjectKeyKind } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { Api } from '../../core/api/api';
-import { failureMessage } from '../../core/api/api-failure';
+import { ApiFailure, failureMessage } from '../../core/api/api-failure';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
 import { Callout } from '../../ui/callout/callout';
 import { Confirm } from '../../ui/confirm/confirm';
@@ -19,7 +19,7 @@ import { ReplaceKey } from '../replace-key/replace-key';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ButtonModule, Callout, CopyField, DatePipe, LoadState, Panel, ReplaceKey],
   templateUrl: './keys.html',
-  host: { class: 'contents' },
+  host: { class: 'contents', '(window:beforeunload)': 'warn($event)' },
 })
 export class KeySettings {
   private readonly api = inject(Api);
@@ -39,11 +39,13 @@ export class KeySettings {
   /** Only the answer that makes it has it, so it is gone when this page is. */
   protected readonly newSecret = signal<string | null>(null);
   protected readonly replacing = signal<ProjectKeyKind | null>(null);
-  protected readonly creating = signal(false);
+  protected readonly copied = signal(false);
+  /** What is being made now. */
+  protected readonly making = signal<ProjectKeyKind | null>(null);
   protected readonly problem = signal<string | null>(null);
 
   protected async createSecret(): Promise<void> {
-    if (this.creating()) return;
+    if (this.making()) return;
     const agreed = await this.confirm.ask({
       title: 'Make a signing secret?',
       text:
@@ -52,20 +54,56 @@ export class KeySettings {
       action: 'Make secret',
     });
     if (!agreed) return;
-    this.problem.set(null);
-    this.creating.set(true);
-    try {
-      this.show(await this.api.post<ProjectKey>(this.path, { kind: 'signing', keepOldForDays: 0 } satisfies NewProjectKey));
-    } catch (error) {
-      this.problem.set(failureMessage(error));
-    } finally {
-      this.creating.set(false);
-    }
+    const failure = await this.make({ kind: 'signing', keepOldForDays: 0 });
+    if (failure) this.problem.set(failure);
   }
 
-  protected show(key: ProjectKey): void {
-    if (key.kind === 'signing') this.newSecret.set(key.value);
-    this.toasts.show(key.kind === 'signing' ? 'The new secret is ready' : 'The new key is ready');
-    this.keys.reload();
+  /**
+   * Makes a key, and gives what went wrong. This page does it and not the dialog, which can be closed before the answer
+   * comes: a secret that nobody saw is in use all the same.
+   */
+  protected readonly make = async (key: NewProjectKey): Promise<string | null> => {
+    if (this.making()) return null;
+    this.problem.set(null);
+    this.making.set(key.kind);
+    try {
+      const { kind, value } = await this.api.post<ProjectKey>(this.path, key);
+      if (kind === 'signing') {
+        this.newSecret.set(value);
+        this.copied.set(false);
+      }
+      this.toasts.show(kind === 'signing' ? 'The new secret is ready' : 'The new key is ready');
+      return null;
+    } catch (error) {
+      const message =
+        failureMessage(error) +
+        (error instanceof ApiFailure && error.code === 'unreachable' ? ' It may have been made anyway: look below at what is in use, before you try again.' : '');
+      if (!this.replacing()) this.problem.set(message);
+      return message;
+    } finally {
+      this.making.set(null);
+      // Also after a failure: the key can be made, and only the answer lost.
+      this.keys.reload();
+    }
+  };
+
+  /** The route asks this. */
+  async canLeave(): Promise<boolean> {
+    if (!this.wouldLoseSecret()) return true;
+    return this.confirm.ask({
+      title: 'Leave without the new secret?',
+      text: 'We show it only once. Without it your server cannot make hashes, and you have to replace the secret again.',
+      action: 'Leave page',
+      danger: true,
+    });
+  }
+
+  /** Like `canLeave`, for closing and reloading. */
+  protected warn(event: Event): void {
+    if (this.wouldLoseSecret()) event.preventDefault();
+  }
+
+  private wouldLoseSecret(): boolean {
+    return this.making() === 'signing' || (this.newSecret() !== null && !this.copied());
   }
 }
