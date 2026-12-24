@@ -8,4 +8,5 @@ export * from './release.js';
 export * from './events.js';
 export * from './websites.js';
 export * from './workspaces.js';
+export * from './assets.js';
 export * from './keys.js';

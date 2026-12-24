@@ -12,6 +12,7 @@ The Release workflow folds Unreleased into a dated version entry.
 - Database: tables for members, guides, articles, updates, people, results and releases, closed to browsers. `pnpm test:db` checks them.
 - API: sign-in with the Supabase access token, access per project and role, one error shape, a request id, and `GET /v1/me`. It needs the new `API_DATABASE_URL` (docs/env.md).
 - API: create, rename and delete a workspace, invite people by email, change roles, remove members and leave. The last owner always stays. Emails go to the log with the new setting `API_EMAIL=log`, which `pnpm dev` uses; production needs a provider first.
+- API: upload pictures up to 20 MB straight to storage. The file itself is checked before it gets an address, smaller copies are made, and pictures that nothing uses are removed after a week. It needs `SUPABASE_SERVICE_ROLE_KEY` (docs/env.md).
 - API: allowed websites per workspace, with a list of websites that were turned away, public keys and signing secrets that can be replaced while the old one still works, and rate limits for `/sdk`. New settings: `API_SECRETS_KEY` and `API_PROXY_HOPS` (docs/env.md).
 
 ### Changed
