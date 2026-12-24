@@ -169,6 +169,52 @@ test('when the sign-in has ended, signing in again leads back', async ({ page })
   await expect(page).toHaveURL(at(tidemark, 'guides'));
 });
 
+/** Holds back the code of the sign-in page, as a slow network does. Call the answer to let it through. */
+const holdSigninPage = async (page: Page): Promise<() => void> => {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/*.js', async (route) => {
+    const response = await route.fetch();
+    if ((await response.text()).includes('"app-signin"')) await released;
+    await route.fulfill({ response });
+  });
+  return release;
+};
+
+for (const [how, leave, ended] of [
+  ['signing out', async (page: Page) => {
+    await page.getByRole('button', { name: 'Account: Lina Haddad' }).press('Enter');
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  }, false],
+  ['a sign-in that has ended', (page: Page) => page.getByRole('link', { name: 'Guides' }).click(), true],
+] as const) {
+  test(`${how} does not claim that there is no access while the sign-in page loads`, async ({ page }) => {
+    const backend = await new Backend().signIn(page);
+    const release = await holdSigninPage(page);
+    await page.goto(at(tidemark, 'settings'));
+    await expect(heading(page, 'Settings')).toBeVisible();
+    backend.signedOut = ended;
+    await leave(page);
+    await expect(page.getByText('Loading…')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'You have no access to this workspace' })).toHaveCount(0);
+    release();
+    await expect(heading(page, 'Sign in')).toBeVisible();
+  });
+}
+
+test('signing out opens the sign-in page without a network', async ({ page, context }) => {
+  await new Backend().signIn(page);
+  await page.goto(at(tidemark, 'settings'));
+  await expect(heading(page, 'Settings')).toBeVisible();
+  // The sign-in page is fetched ahead.
+  await page.waitForLoadState('networkidle');
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Account: Lina Haddad' }).press('Enter');
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await expect(heading(page, 'Sign in')).toBeVisible();
+  await expect(page).toHaveURL('/signin');
+});
+
 test('says when the server cannot be reached, and tries again', async ({ page }) => {
   const backend = await new Backend().signIn(page);
   backend.down = true;
@@ -286,6 +332,15 @@ test('the search box says when it finds nothing or cannot ask, and gives the foc
   await expect(page.getByText('Nothing matches “zebra”.')).toBeVisible();
   backend.down = true;
   await page.keyboard.type('s');
+  await expect(page.getByRole('alert')).toContainText('We could not reach the server.');
+  // The same text again, typed faster than the pause, asks again.
+  backend.down = false;
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('s');
+  await expect(page.getByText('Nothing matches “zebras”.')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  backend.down = true;
+  await page.keyboard.type('x');
   await expect(page.getByRole('alert')).toContainText('We could not reach the server.');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(at(tidemark));

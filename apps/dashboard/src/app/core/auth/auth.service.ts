@@ -1,8 +1,8 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import type { Account } from '@fnara/contracts';
-import { createClient, type Session } from '@supabase/supabase-js';
-import { environment } from '../../../environments/environment';
+import type { Session } from '@supabase/supabase-js';
+import { createAuthClient } from './auth-client';
 
 export interface AuthResult {
   error: string | null;
@@ -13,7 +13,7 @@ export interface AuthResult {
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly router = inject(Router);
-  private readonly client = createClient(environment.supabaseUrl, environment.supabaseAnonKey);
+  private readonly client = createAuthClient();
   private readonly _session = signal<Session | null>(null);
   private readonly _ready: Promise<void>;
 
@@ -31,13 +31,13 @@ export class AuthService {
   private comeBack = true;
 
   constructor() {
-    this.client.auth.onAuthStateChange((_event, session) => {
+    this.client.onAuthStateChange((_event, session) => {
       const wasSignedIn = this.isAuthenticated();
       this._session.set(session);
       // Here, in another tab, or because the sign-in could not be renewed.
       if (wasSignedIn && !session) void this.router.navigate(['/signin'], { queryParams: { returnUrl: this.comeBack ? this.router.url : null } });
     });
-    this._ready = this.client.auth.getSession().then(({ data }) => this._session.set(data.session));
+    this._ready = this.client.getSession().then(({ data }) => this._session.set(data.session));
   }
 
   /** Resolves once the stored session has been restored. Guards await this. */
@@ -46,14 +46,14 @@ export class AuthService {
   }
 
   async signIn(email: string, password: string): Promise<AuthResult> {
-    const { error } = await this.client.auth.signInWithPassword({ email, password });
+    const { error } = await this.client.signInWithPassword({ email, password });
     return { error: error?.message ?? null };
   }
 
   async signUp(name: string, email: string, password: string): Promise<AuthResult> {
     // The confirmation link returns to the app the user signed up from (previews, staging, local),
     // instead of the project's fixed Site URL. The origin must be in Supabase's Redirect URLs list.
-    const { data, error } = await this.client.auth.signUp({
+    const { data, error } = await this.client.signUp({
       email,
       password,
       options: { emailRedirectTo: window.location.origin, data: { name } },
@@ -64,14 +64,14 @@ export class AuthService {
 
   /** Null when the sign-in ran out and could not be renewed. */
   async accessToken(): Promise<string | null> {
-    const { data } = await this.client.auth.getSession();
+    const { data } = await this.client.getSession();
     return data.session?.access_token ?? null;
   }
 
   /** On this device only, which works without a network too. Opens the sign-in page. With `comeBack`, signing in leads back to this page. */
   async signOut({ comeBack = false } = {}): Promise<void> {
     this.comeBack = comeBack;
-    await this.client.auth.signOut({ scope: 'local' });
+    await this.client.signOut({ scope: 'local' });
     this.comeBack = true;
   }
 }

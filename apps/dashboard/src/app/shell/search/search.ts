@@ -74,7 +74,7 @@ export class Search {
   private readonly hits = computed(() => this.groups().flatMap(({ hits }) => hits));
   protected readonly chosen = signal(0);
   protected readonly problem = computed(() => {
-    const error = this.text() && this.asked() === this.text() && this.answer.error();
+    const error = this.text() && this.asked() === this.text() && !this.answer.isLoading() && this.answer.error();
     return error ? failureMessage(error) : null;
   });
   protected readonly status = computed(() => {
@@ -87,7 +87,11 @@ export class Search {
     this.text.set(value.trim());
     this.chosen.set(0);
     clearTimeout(this.pause);
-    this.pause = setTimeout(() => this.asked.set(this.text()), PAUSE_MS);
+    this.pause = setTimeout(() => {
+      // The same text again after a failure. Setting it changes nothing, so it would not be asked again.
+      if (this.asked() === this.text() && this.answer.error()) this.answer.reload();
+      this.asked.set(this.text());
+    }, PAUSE_MS);
   }
 
   protected move(event: Event, by: -1 | 1): void {

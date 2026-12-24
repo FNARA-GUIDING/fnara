@@ -97,10 +97,11 @@
   @if (creating()) {
     <app-new-workspace (closed)="creating.set(false)" />
   }
-} @else if (workspaces.mine.isLoading() || workspaces.mine.error()) {
-  <app-outside><app-load-state [of]="workspaces.mine" /></app-outside>
-} @else {
+} @else if (workspaces.mine.hasValue() && !workspaces.mine.isLoading()) {
   <app-no-access />
+} @else {
+  <!-- Also for the moment between signing out and the sign-in page, when there is no list. -->
+  <app-outside><app-load-state [of]="workspaces.mine" /></app-outside>
 }
 
 <ng-template #pageLink let-page>
