@@ -17,7 +17,7 @@ const SETTLE_MS = 1000;
 const REACT_MS = 100;
 /** After the last key in a field that is long enough. */
 const TYPING_MS = 1200;
-/** Time to read a step before a mouse that already rests on the element counts. */
+/** Time to read a step before a mouse that already rests on the element counts, and for the site to put its focus somewhere. */
 const HOVER_AFTER_MS = 500;
 /**
  * A site can take its element away each time the card shows. When that happens this often in a short time, the element
@@ -112,6 +112,8 @@ export const playTour: Player<TourFlow> = (flow, context) => {
   let spot: HTMLElement | undefined;
   let target: Element | undefined;
   let shownAt = 0;
+  /** The person moved the focus to the element, which counts as hovering. */
+  let cameByFocus = false;
   let frame = 0;
   let focusBefore: Element | null = null;
   /** The box of the site that opened around the element. The next steps may be in it too. */
@@ -236,15 +238,16 @@ export const playTour: Player<TourFlow> = (flow, context) => {
     if (signal.aborted) return;
     if (skipWhen && !again && backFrom === undefined) {
       const isThere = await look(skipWhen.element, skipWhen.is === 'absent' ? settleMs : 0);
-      await leaving.settled(signal);
+      const isSkipped = !!isThere === (skipWhen.is === 'present');
+      await leaving.settled(signal, isSkipped);
       if (signal.aborted) return;
-      if (!!isThere === (skipWhen.is === 'present')) return pass(true, acted);
+      if (isSkipped) return pass(true, acted);
     }
     let found: Element | undefined;
     if (element) {
       const patience = backFrom === undefined ? PATIENCE_MS[onMissing] : SETTLE_MS;
       if (!again || returns.length < MAX_RETURNS) found = await look(element, Math.max(patience, reveal || again ? SETTLE_MS : settleMs), reveal);
-      if (!found) await leaving.settled(signal);
+      if (!found) await leaving.settled(signal, true);
       if (signal.aborted) return;
       if (!found) {
         if (backFrom !== undefined) {
@@ -295,20 +298,22 @@ export const playTour: Player<TourFlow> = (flow, context) => {
   }
 
   /**
+   * Into the top layer: a page that moves, filters or cuts off its body, or a dialog, would do the same to the card.
+   *
    * Everything outside an open modal dialog is dead, so the card for an element in there goes in there too.
    * Other dialogs and popovers stay open while the person uses the card, because it is inside.
    */
   function moveHost(element?: Element): void {
     const { host } = layer.getRootNode() as ShadowRoot & { host: HTMLElement };
-    // Without the top layer, a box that moves or scrolls would take the card with it.
+    const hasTopLayer = 'showPopover' in host;
+    // Without the top layer, a box that scrolls would cut off the card.
     // From inside an iframe the card would not see the window.
-    const dialog = element?.ownerDocument === document && element.closest('showPopover' in host ? DIALOG : MODAL);
-    if (!dialog && host.parentNode === document.body) return;
+    const dialog = element?.ownerDocument === document && element.closest(hasTopLayer ? DIALOG : MODAL);
+    if (!dialog && host.parentNode === document.body && (!hasTopLayer || host.matches(':popover-open'))) return;
     (dialog || document.body).append(host);
-    // On top of the page: the dialog may move or cut off what is in it. Each time again, because a dialog that was
-    // closed and opened again is above what was there before.
-    host.popover = dialog ? 'manual' : null;
-    if (dialog) host.showPopover?.();
+    // For a dialog each time again: one that was closed and opened again is above what was there before.
+    host.popover = 'manual';
+    host.showPopover?.();
     // It may be open again before the next frame, with the card below it.
     if (dialog) dialog.addEventListener('close', safe(comeBack), { signal: run.signal });
   }
@@ -357,6 +362,7 @@ export const playTour: Player<TourFlow> = (flow, context) => {
     if (!found && step.dim && card.showModal) card.showModal();
     else card.setAttribute('open', '');
     shownAt = Date.now();
+    cameByFocus = false;
     if (found) attach(found);
     const field = step.advance.type === 'input' && fieldOf(found);
     if (field) field.focus({ preventScroll: true });
@@ -369,8 +375,6 @@ export const playTour: Player<TourFlow> = (flow, context) => {
     }
     else card.focus({ preventScroll: true });
     update();
-    // A long text scrolls. The keyboard has to get there too.
-    if (body.scrollHeight > body.clientHeight) body.tabIndex = 0;
   }
 
   /** A press on the card leaves the focus in the field or menu of the site: a field would count as done, a menu would close. */
@@ -425,6 +429,10 @@ export const playTour: Player<TourFlow> = (flow, context) => {
         next(true);
       });
     }
+    // Not the focus that was there already, or that a menu puts on its first item when it opens.
+    on('focusin', () => {
+      cameByFocus = Date.now() - shownAt > HOVER_AFTER_MS;
+    });
     if (advance.type !== 'input') return;
 
     const field = fieldOf(element);
@@ -457,16 +465,20 @@ export const playTour: Player<TourFlow> = (flow, context) => {
     const rect = target && rectOf(target);
     const placed = rect && placement !== 'center' ? place(rect, box, view, placement) : undefined;
     const at = placed ?? center(box, view);
-    moveTo(card!, at);
+    // Without the top layer, a page that moves or filters its body has its own origin for what is fixed.
+    const origin = card!.matches(MODAL) ? { left: 0, top: 0 } : layer.getBoundingClientRect();
+    moveTo(card!, { left: at.left - origin.left, top: at.top - origin.top });
     body.style.maxHeight = `${at.height}px`;
+    // A long text scrolls, and the keyboard has to get there too. -1 and not nothing: it may have the focus.
+    body.tabIndex = box.height > at.height ? 0 : -1;
     arrow.hidden = true;
     if (rect && spot) {
-      moveTo(spot, { left: rect.left - PADDING, top: rect.top - PADDING });
+      moveTo(spot, { left: rect.left - PADDING - origin.left, top: rect.top - PADDING - origin.top });
       spot.style.width = `${rect.width + 2 * PADDING}px`;
       spot.style.height = `${rect.height + 2 * PADDING}px`;
     }
     if (rect && placed) pointAt(rect, placed);
-    if (advance.type === 'hover' && Date.now() - shownAt > HOVER_AFTER_MS && target?.matches(':hover,:focus-within')) next(true);
+    if (advance.type === 'hover' && Date.now() - shownAt > HOVER_AFTER_MS && target?.matches(cameByFocus ? ':hover,:focus-within' : ':hover')) next(true);
   }
 
   /** The arrow, unless the card had to cover the element. */

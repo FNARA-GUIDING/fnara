@@ -229,6 +229,44 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
       expect(box.y).toBeGreaterThan(element.y);
     });
 
+    for (const [name, style] of [
+      ['moves', { transform: 'translateX(100px)', margin: '50px' }],
+      ['filters', { filter: 'contrast(1.1)' }],
+      ['is about to move', { willChange: 'transform' }],
+    ] as const) {
+      for (const hasTopLayer of [true, false]) {
+        test(`the card and the bright part are right on a page that ${name} its body${hasTopLayer ? '' : ', in a browser without popovers'}`, async ({ page }) => {
+          if (!hasTopLayer) await page.addInitScript(() => delete (HTMLElement.prototype as Partial<HTMLElement>).showPopover);
+          await serve(page, [step('high', testid('new-project')), step('low', css('#low')), step('center', undefined, { dim: false }), step('dark')]);
+          await page.goto('/home');
+          await page.evaluate((style) => {
+            document.body.insertAdjacentHTML('beforeend', '<div id="space"></div><button id="low">Low</button><div id="end"></div>');
+            for (const id of ['space', 'end']) document.getElementById(id)!.style.height = '2000px';
+            Object.assign(document.body.style, style);
+          }, style);
+          await start(page);
+          for (const [name, target] of [['high', page.getByTestId('new-project')], ['low', page.locator('#low')]] as const) {
+            await expect(card(page, name)).toBeVisible();
+            const box = await expectInside(page);
+            const bright = await boxOf(page, spot(page));
+            const element = (await target.boundingBox())!;
+            expect(bright.x).toBeCloseTo(element.x - 6, 0);
+            expect(bright.y).toBeCloseTo(element.y - 6, 0);
+            expect(overlaps(box, element)).toBe(false);
+            await expect(target).toBeInViewport();
+            await next(page);
+          }
+          for (const name of ['center', 'dark']) {
+            await expect(card(page, name)).toBeVisible();
+            const box = await expectInside(page);
+            expect(Math.abs(box.x + box.width / 2 - (await page.evaluate(() => visualViewport!.width)) / 2)).toBeLessThan(1);
+            await next(page);
+          }
+          await expect(page.locator('#fnara-overlay-root')).toHaveCount(0);
+        });
+      }
+    }
+
     test('a card that has no room beside the element gets less high and scrolls', async ({ page }) => {
       const blocks: Block[] = [{ type: 'heading', id: 'title', text: 'long' }, { type: 'text', id: 'body', text: 'Line\n'.repeat(80) }, button({ type: 'next' })];
       await play(page, [step('long', testid('new-project'), { blocks, placement: 'bottom', size: width < 500 ? 'large' : 'small' }), step('center', undefined, { blocks })]);
@@ -238,6 +276,17 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
       await expectInside(page);
       await next(page);
       await expectNoTrace(page);
+    });
+
+    test('the keyboard gets to a text that has to scroll only later', async ({ page }) => {
+      const blocks: Block[] = [{ type: 'heading', id: 'title', text: 'one' }, { type: 'text', id: 'body', text: 'Line\n'.repeat(12) }, button({ type: 'next' })];
+      await play(page, [step('one', undefined, { blocks })]);
+      const text = card(page, 'one').locator('.body');
+      await expect(text).toHaveAttribute('tabindex', '-1');
+      await page.setViewportSize({ width, height: 250 });
+      await expect(text).toHaveAttribute('tabindex', '0');
+      await page.setViewportSize({ width, height });
+      await expect(text).toHaveAttribute('tabindex', '-1');
     });
 
     test('an Arabic page gets the Arabic tour, from right to left', async ({ page }) => {
@@ -386,6 +435,27 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
         await page.waitForTimeout(500);
         await expect(page.locator('#first')).toBeFocused();
         await page.locator('#second').click();
+        await expect(card(page, 'three')).toBeVisible();
+      });
+
+      test('that wait for the mouse do not count the focus that a menu had already', async ({ page }) => {
+        const hover = { advance: { type: 'hover' } } as const;
+        await serve(page, [step('one', css('#opener'), { advance: { type: 'click' } }), step('two', css('#first'), hover), step('three')]);
+        await page.goto('/home');
+        await addFocusMenu(page);
+        await start(page);
+        await expect(card(page, 'one')).toBeVisible();
+        await page.locator('#opener').focus();
+        await page.keyboard.press('Enter');
+        await expect(card(page, 'two')).toBeVisible();
+        await expect(page.locator('#first')).toBeFocused();
+        await page.waitForTimeout(1500);
+        await expect(card(page, 'two')).toBeVisible();
+        // The person goes there with the keyboard.
+        await page.keyboard.press('Tab');
+        await expect(page.locator('#second')).toBeFocused();
+        await expect(card(page, 'two')).toBeVisible();
+        await page.keyboard.press('Shift+Tab');
         await expect(card(page, 'three')).toBeVisible();
       });
 
@@ -639,6 +709,23 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
           expect(await progressOf(page)).toBe('started');
         });
 
+        for (const [name, more] of [
+          ['a missing element', { onMissing: 'skip', element: strictHeading }],
+          ['`skipWhen`', { skipWhen: { is: 'absent', element: strictHeading } }],
+        ] as const) {
+          test(`even after 7 seconds, for a last step with ${name}`, async ({ page }) => {
+            await page.route('**/strict*', async (route) => {
+              await new Promise((resolve) => setTimeout(resolve, 7000));
+              await route.continue();
+            });
+            await play(page, [first, step('two', undefined, more)]);
+            await leave(page);
+            await expect(card(page, 'two')).toBeVisible({ timeout: 12_000 });
+            await expect(page).toHaveURL('/strict');
+            expect(await progressOf(page)).toBe('started');
+          });
+        }
+
         test('also after a form was sent', async ({ page }) => {
           await serve(page, [step('one', css('#go'), { advance: { type: 'click' } }), step('two', strictHeading, { onMissing: 'skip' })]);
           await page.goto('/home');
@@ -796,6 +883,7 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
         const sheet = new CSSStyleSheet();
         sheet.replaceSync(`
           div:empty { display: none }
+          ::backdrop { background: red }
           body > div { opacity: 0; transform: scale(2); z-index: -1 }
           #fnara-overlay-root { display: none; font-size: 40px }
           dialog, h2, .card, .button { background: red !important; font-size: 40px !important; padding: 99px !important }`);
@@ -808,6 +896,7 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
       await expect(card(page).getByRole('button', { name: 'Next' })).toHaveCSS('background-color', 'rgb(104, 71, 245)');
       await expect(page.locator('#fnara-overlay-root')).toHaveCSS('opacity', '1');
       await expect(page.locator('#fnara-overlay-root')).toHaveCSS('transform', 'none');
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector('#fnara-overlay-root')!, '::backdrop').display)).toBe('none');
       await page.evaluate(() => (document.adoptedStyleSheets = []));
       expect(await look()).toBe(before);
     });

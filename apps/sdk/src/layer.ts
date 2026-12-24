@@ -8,6 +8,7 @@ import { el } from './dom.js';
  */
 const CSS = `
 :host{all:initial!important;position:fixed!important;inset:0 auto auto 0!important;z-index:var(--fnara-z)!important}
+:host::backdrop{display:none!important}
 *{box-sizing:border-box}
 .layer{color:var(--fnara-color-fg);font-size:15px;line-height:22px;text-align:start}
 .dim{position:fixed;inset:0;background:rgba(20,14,44,.45)}

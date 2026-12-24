@@ -3,7 +3,8 @@ import { button, el } from './dom.js';
 import type { Reader } from './language.js';
 
 const VIDEO_ID = /(?:[?&]v=|\/(?:embed|shorts|live)\/|youtu\.be\/)([\w-]{11})/;
-const VIDEO_START = /[?&#](?:t|start)=(\d+)/;
+/** Seconds, or a time such as `1h2m3s`. */
+const VIDEO_START = /[?&#](?:t|start)=(?:(\d+)h)?(?:(\d+)m)?(\d+)?/;
 
 const opensApp = (url: string) => /^(mailto|tel):/i.test(url);
 
@@ -19,12 +20,13 @@ export function openPage({ url, newTab }: OpenPageAction): void {
 
 function video(url: string, title: string): HTMLElement {
   const frame = el('iframe', 'video');
-  const start = VIDEO_START.exec(url);
+  const [, hours = 0, minutes = 0, seconds = 0] = VIDEO_START.exec(url) ?? [];
+  const start = +hours * 3600 + +minutes * 60 + +seconds;
   frame.title = title;
   frame.allow = 'encrypted-media; fullscreen; picture-in-picture';
   // YouTube plays nothing when it cannot see which site asks, and the site may hide that by default.
   frame.referrerPolicy = 'strict-origin-when-cross-origin';
-  frame.src = `https://www.youtube-nocookie.com/embed/${VIDEO_ID.exec(url)?.[1]}?rel=0${start ? `&start=${start[1]}` : ''}`;
+  frame.src = `https://www.youtube-nocookie.com/embed/${VIDEO_ID.exec(url)?.[1]}?rel=0${start ? `&start=${start}` : ''}`;
   return frame;
 }
 

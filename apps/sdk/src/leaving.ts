@@ -1,7 +1,9 @@
 import { sleep } from './locate.js';
 
-/** If the page is still here after this, it stays. */
+/** If the page is still here after this, it probably stays: the click was on a download, for example. */
 const LEAVE_MS = 5000;
+/** Before the tour gives up a step for good, it waits this long. The next page may just be very slow. */
+const GIVE_UP_MS = 30_000;
 const LOOK_EVERY_MS = 100;
 
 /** Not a place on the page the person is on. */
@@ -24,10 +26,10 @@ function followsLink(event: MouseEvent): boolean {
  * still runs: what is missing here may well be there.
  */
 export function watchLeaving(signal: AbortSignal) {
-  let until = 0;
+  let since = 0;
   let click: Event | undefined;
   const begin = (by?: Event) => {
-    until = Date.now() + LEAVE_MS;
+    since = Date.now();
     click = by;
   };
   // Also for a form, or a script that opens a page. Safari on phones does not send it, so links are looked at too.
@@ -39,11 +41,11 @@ export function watchLeaving(signal: AbortSignal) {
     },
     /** The site changed its page itself. */
     stays(): void {
-      until = 0;
+      since = 0;
     },
-    /** Waits until it is clear that the page stays. */
-    async settled(signal: AbortSignal): Promise<void> {
-      while (!signal.aborted && Date.now() < until && !click?.defaultPrevented) await sleep(LOOK_EVERY_MS);
+    /** Waits until it is clear that the page stays. `givesUp`: the step will not show here, and so not on the next page either. */
+    async settled(signal: AbortSignal, givesUp = false): Promise<void> {
+      while (!signal.aborted && Date.now() - since < (givesUp ? GIVE_UP_MS : LEAVE_MS) && !click?.defaultPrevented) await sleep(LOOK_EVERY_MS);
     },
   };
 }
