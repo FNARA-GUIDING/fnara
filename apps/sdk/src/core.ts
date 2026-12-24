@@ -5,6 +5,7 @@ import { createEventQueue } from './events.js';
 import { loadScript } from './files.js';
 import { findElement, waitForElement } from './finder.js';
 import { guard } from './guard.js';
+import { createOpened } from './opened.js';
 import { createPersonStore, type IdentifyOptions } from './person.js';
 import { loadPlayer, type Playing, type PlayerContext } from './players.js';
 import { createPlaceInTour } from './place-in-tour.js';
@@ -44,6 +45,7 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
   const person = createPersonStore(options.projectKey);
   const progress = createProgressStore(options.projectKey);
   const placeInTour = createPlaceInTour(options.projectKey);
+  const opened = createOpened(options.projectKey);
   const events = createEventQueue();
   /** Flows on the page. No `playing` yet: it waits for its delay, or its player is still loading. */
   const active = new Map<string, Slot>();
@@ -134,6 +136,8 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       asked: !cause,
       steps: place?.flowId === id ? place.steps : [],
       saveSteps: ifMine((steps, isOpen) => (steps.length ? placeInTour.save(id, steps, isOpen) : placeInTour.clear())),
+      opened: opened.of(id),
+      saveOpened: ifMine((ids) => opened.save(id, ids)),
       ended: forget,
     };
     try {
@@ -225,6 +229,7 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       const now = person.current();
       // Also when the browser remembers someone else: a tour that went on after a page load was theirs.
       const isOther = now.type === 'known' && progress.identify(now.id);
+      if (isOther) opened.clear();
       // The guides on the page were chosen for someone else.
       if (changed || isOther) endSession();
       return decide({ type: 'identify' });
@@ -238,6 +243,7 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       endSession();
       person.reset();
       progress.reset();
+      opened.clear();
     },
     loadStudio(): void | Promise<void> {
       if (options.studioUrl) return loadScript(options.studioUrl);
