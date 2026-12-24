@@ -77,7 +77,10 @@ Each app also gets its own `.env.example` or env notes.
 - `sdk` size budget: 15 KB minified and gzipped for the core. Survey, checklist and resource center are separate
   files, loaded when a page needs one, with their own budgets. All checked by `scripts/check-size.mjs`.
 - `sdk` loads `studio` at runtime by injecting a script, never by static import.
-- Shadow roots: `#fnara-overlay-root` and `#fnara-banner-root`.
+- Shadow roots: `#fnara-overlay-root` and `#fnara-banner-root`. Styles go in with `addStyles`, never as a `<style>` element or a
+  `style` attribute, and nothing is built with `innerHTML`: both break on sites with a strict content security policy.
+- Tours: one on the page at a time. `sessionStorage` holds the steps seen in this tab, so an open tour goes on after a page load,
+  for 30 minutes and until someone else signs in.
 
 ## Database
 

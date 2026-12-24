@@ -7,6 +7,7 @@ import { findElement, waitForElement } from './finder.js';
 import { guard } from './guard.js';
 import { createPersonStore, type IdentifyOptions } from './person.js';
 import { loadPlayer, type Playing, type PlayerContext } from './players.js';
+import { createPlaceInTour } from './place-in-tour.js';
 import { createProgressStore } from './progress.js';
 import { loadRelease } from './release.js';
 import { watchRoute } from './route.js';
@@ -42,6 +43,7 @@ export type Core = ReturnType<typeof createCore>;
 export function createCore(options: InitOptions, parts: typeof defaults = defaults) {
   const person = createPersonStore(options.projectKey);
   const progress = createProgressStore(options.projectKey);
+  const placeInTour = createPlaceInTour(options.projectKey);
   const events = createEventQueue();
   /** Flows on the page. No `playing` yet: it waits for its delay, or its player is still loading. */
   const active = new Map<string, Slot>();
@@ -102,35 +104,41 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     }
   }
 
-  /** No `cause`: someone asked for this flow, so it shows at once, whatever its rules. */
-  const play = guard(async (release: Release, flow: Flow, cause?: Cause) => {
+  /** No `cause`: someone asked for this flow, so it shows at once, whatever its rules. `resume`: it was open on the page before. */
+  const play = guard(async (release: Release, flow: Flow, cause?: Cause | { type: 'resume' }) => {
     const { id } = flow;
     const before = active.get(id);
     if (before && (cause || !before.stillFits)) return;
-    const asked = session;
-    const slot: Slot = { stillFits: cause && (() => mayShow(release, flow, cause)) };
+    const mine = session;
+    const resumes = cause?.type === 'resume';
+    const slot: Slot = { stillFits: cause && cause.type !== 'resume' ? () => mayShow(release, flow, cause) : undefined, shown: resumes };
     active.set(id, slot);
     const forget = () => {
       if (active.get(id) === slot) active.delete(id);
     };
+    /** A guide that was removed when the person left says nothing any more: it would count for whoever is here now. */
+    const ifMine = <A extends unknown[]>(run: (...args: A) => void | Promise<void>) =>
+      guard((...args: A) => (mine === session ? run(...args) : undefined));
+    const place = cause && placeInTour.read();
     const context: PlayerContext = {
       release,
       root: () => ensureShadowRoot(OVERLAY_ROOT_ID),
       find: parts.findElement,
       waitFor: parts.waitForElement,
-      emit: guard((event) => {
+      emit: ifMine((event) => {
         events.add({ ...event, flowId: id }, person.current());
-        // A late event of a guide that was removed is not about the person who is here now.
-        if (asked !== session) return;
         if (event.type === 'guide_shown') slot.shown = true;
         progress.record(id, event.type, Date.now());
       }),
-      startFlow: guard(start),
+      startFlow: ifMine(start),
+      asked: !cause,
+      steps: place?.flowId === id ? place.steps : [],
+      saveSteps: ifMine((steps, isOpen) => (steps.length ? placeInTour.save(id, steps, isOpen) : placeInTour.clear())),
       ended: forget,
     };
     try {
       const { delaySeconds } = flow.targeting;
-      if (cause && delaySeconds) {
+      if (slot.stillFits && delaySeconds) {
         await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
         // The person may have left the page, or seen another guide.
         if (active.get(id) !== slot || !slot.stillFits?.()) return;
@@ -147,6 +155,7 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
   /** The person left: nothing chosen for them, or asked by them, may show any more. */
   function endSession(): void {
     session++;
+    placeInTour.clear();
     const stopping = [...active.values()];
     active.clear();
     appeared.clear();
@@ -160,8 +169,17 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     // a page that calls `reset` right after `init` still gets its guides.
     if (!release || (cause.type === 'event' && asked !== session)) return;
     progress.visit(Date.now());
+    // First, so that it keeps its place on the page.
+    if (cause.type === 'page_load') resume(release);
     choose(release, cause);
     if (cause.type !== 'event') lookForElements();
+  }
+
+  /** A tour goes on where it was before the page load, whatever its rules say about this page. */
+  function resume(release: Release): void {
+    const place = placeInTour.read();
+    const flow = place?.isOpen && release.flows.find(({ id }) => id === place.flowId);
+    if (flow) play(release, flow, { type: 'resume' });
   }
 
   function page(): Promise<void> {
@@ -189,10 +207,12 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     page,
     start,
     identify(id: string, traits?: Record<string, unknown>, identifyOptions?: IdentifyOptions): void | Promise<void> {
-      // The guides on the page were chosen for someone else.
-      if (person.identify(id, traits, identifyOptions)) endSession();
+      const changed = person.identify(id, traits, identifyOptions);
       const now = person.current();
-      if (now.type === 'known') progress.identify(now.id);
+      // Also when the browser remembers someone else: a tour that went on after a page load was theirs.
+      const isOther = now.type === 'known' && progress.identify(now.id);
+      // The guides on the page were chosen for someone else.
+      if (changed || isOther) endSession();
       return decide({ type: 'identify' });
     },
     track(name: string): void | Promise<void> {

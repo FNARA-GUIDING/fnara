@@ -1,5 +1,5 @@
 import type { ElementTarget, Flow } from '@fnara/contracts';
-import type { FindElement } from './finder.js';
+import { isVisible, type FindElement } from './finder.js';
 import { guard } from './guard.js';
 
 /** A page can change many times a second. Look for elements at most this often, and less often when a look takes long. */
@@ -12,8 +12,6 @@ interface Triggers {
   isReady(flow: Flow, type: 'click' | 'element'): boolean;
   start(flows: Flow[], type: 'click' | 'element'): void;
 }
-
-const isVisible = (element: Element) => element.getClientRects().length > 0;
 
 /**
  * Starts flows on a click or when an element appears. Lives as long as the page.

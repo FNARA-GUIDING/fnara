@@ -3,6 +3,9 @@ import { expect, test } from '@playwright/test';
 
 /** Guards the places the example release points at, and the behaviour the guides will be tried on. */
 
+// The website alone: a tour that starts by itself would cover it halfway through a test.
+test.beforeEach(({ page }) => page.route('**/fnara.js', (route) => route.abort()));
+
 const PAGES = { Home: '/home', Projects: '/projects', Calendar: '/calendar', Team: '/settings/team', Look: '/settings/look' };
 
 test('every page opens from the menu without a page load, and by its address', async ({ page }) => {

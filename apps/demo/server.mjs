@@ -20,9 +20,20 @@ const pages = { ...Object.fromEntries(APP_PAGES.map((path) => [path, 'index.html
 const resolve = (specifier) => fileURLToPath(import.meta.resolve(specifier));
 const siteFile = (name) => fileURLToPath(new URL(`site/${name}`, import.meta.url));
 
-/** All that a site with a strict policy has to allow for the SDK: the nonce on the snippet, and reading from the CDN. */
+/**
+ * All that a site with a strict policy has to allow for the SDK: the nonce on the snippet, reading from the CDN,
+ * the address of the pictures in its guides, and YouTube when a guide has a video.
+ */
 const strictPolicy = (nonce) =>
-  ["default-src 'none'", "base-uri 'none'", "img-src 'self'", "style-src 'self'", `script-src 'nonce-${nonce}'`, `connect-src ${CDN}`].join('; ');
+  [
+    "default-src 'none'",
+    "base-uri 'none'",
+    "img-src 'self' https://cdn.example.com",
+    'frame-src https://www.youtube-nocookie.com',
+    "style-src 'self'",
+    `script-src 'nonce-${nonce}'`,
+    `connect-src ${CDN}`,
+  ].join('; ');
 
 async function page(path) {
   const nonce = randomBytes(16).toString('base64');
