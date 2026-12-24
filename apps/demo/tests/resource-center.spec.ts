@@ -252,21 +252,23 @@ test('an article opens in the panel, and Back goes to where the person was', asy
 
 test('opening an article asks the API nothing, and counts as one view', async ({ page, baseURL }) => {
   await open(page);
+  const me = `reader-${Math.random()}`;
+  await page.evaluate((id) => (window as unknown as { Fnara: { identify(id: string): void } }).Fnara.identify(id), me);
   await help(page).click();
   await tab(page, 'Articles').click();
-  const asked: string[] = [];
-  page.on('request', (request) => asked.push(new URL(request.url()).pathname));
+  const files: string[] = [];
+  page.on('request', (request) => /article/.test(request.url()) && files.push(new URL(request.url()).pathname));
   await panel(page).getByRole('button', { name: 'Invite people' }).click();
   await expect(panel(page)).toContainText('They get an email with a link.');
-  expect(asked).toEqual(['/articles/invite-people.en.12.json']);
-  // The view goes with the other events, a few seconds later. A new address does not make it two.
-  const me = `reader-${Math.random()}`;
+  expect(files).toEqual(['/articles/invite-people.en.12.json']);
+  // The panel is made again for the new address. That is not one more view.
   await page.getByRole('link', { name: 'Calendar', exact: true }).click();
+  await page.waitForTimeout(400);
   await expect(panel(page)).toContainText('They get an email with a link.');
-  await page.evaluate((id) => (window as unknown as { Fnara: { identify(id: string): void } }).Fnara.identify(id), me);
+  // The view goes with the other events of the page.
   await page.goto('about:blank');
-  const views = async () => (await received(page, baseURL!, '/sdk/events')).flatMap(({ body }) => body.events!).filter(({ type, articleId }) => type === 'article_viewed' && articleId === 'invite-people');
-  await expect.poll(async () => (await views()).length).toBeGreaterThan(0);
+  const mine = async () => (await received(page, baseURL!, '/sdk/events')).filter(({ body }) => body.person.id === me).flatMap(({ body }) => body.events!.map(({ type, articleId }) => articleId ?? type));
+  await expect.poll(mine).toEqual(['guide_shown', 'invite-people']);
 });
 
 test('keeps the article, how far it was read, and the search while a single-page app changes its page', async ({ page }) => {
@@ -434,14 +436,12 @@ for (const path of ['/projects', '/ar', '/strict']) {
         await tab(page, 'Articles').click();
         await panel(page).locator('.everything').getByRole('listitem').getByRole('button').last().click();
         await expect(panel(page).getByRole('group')).toBeVisible();
-        if (process.env['SHOTS']) await page.screenshot({ path: `${process.env['SHOTS']}/a${path.replace('/', '-')}.png` });
         expect(await axe()).toEqual([]);
         await panel(page).locator('.back').click();
         for (const text of ['project', 'zebra']) {
           await panel(page).getByRole('searchbox').fill(text);
           await expect(panel(page).locator('.everything:not([hidden])').getByText(text === 'zebra' ? /zebra/ : /.*/).first()).toBeVisible();
           await page.waitForTimeout(300);
-          if (process.env['SHOTS']) await page.screenshot({ path: `${process.env['SHOTS']}/s${path.replace('/', '-')}-${text}.png` });
           expect(await axe()).toEqual([]);
         }
       }

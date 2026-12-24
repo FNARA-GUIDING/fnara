@@ -184,7 +184,11 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       startFlow: ifMine(start),
       asked: !cause,
       steps: place?.flowId === id ? place.steps : [],
-      saveSteps: ifMine((steps, isOpen) => (steps.length ? placeInTour.save(id, steps, isOpen) : placeInTour.clear())),
+      saveSteps: ifMine((steps, isOpen) => {
+        if (steps.length) placeInTour.save(id, steps, isOpen);
+        // Another guide may have its place there by now.
+        else if (placeInTour.read()?.flowId === id) placeInTour.clear();
+      }),
       opened: opened.of(id),
       saveOpened: ifMine((ids) => opened.save(id, ids)),
       doneItems: (flowId = id) => Object.keys(progress.items(flowId)),

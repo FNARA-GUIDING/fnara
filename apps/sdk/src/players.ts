@@ -21,7 +21,7 @@ export interface PlayerContext {
   startFlow(flowId: string): void;
   /** Someone asked for this flow, so it may take the place of another. */
   asked: boolean;
-  /** Tours only. Ids of the steps the person already saw in this tab, the current one last. Empty: start at the first. */
+  /** Tours, and surveys with their questions. Ids of the steps the person already saw in this tab, the current one last. Empty: start at the first. */
   steps: string[];
   /** Keeps `steps` over a page load. `isOpen`: the tour goes on by itself on the next page. An empty list forgets them. */
   saveSteps(steps: string[], isOpen: boolean): void;

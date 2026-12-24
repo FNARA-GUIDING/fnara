@@ -7,12 +7,6 @@ export interface Entry<T> {
   words?: string | undefined;
 }
 
-interface Prepared<T> {
-  item: T;
-  /** The words of each part, and what a match in it is worth. */
-  parts: [words: string[], worth: number][];
-}
-
 /** More words than this say nothing new, and cost time. */
 const MAX_WORDS = 8;
 
@@ -51,26 +45,45 @@ function almost(asked: string, word: string): number {
   return Math.min(...last) <= most ? 1 : 0;
 }
 
+/** What a match is worth in the title, the summary and the content. */
+const WORTH = [12, 4, 1];
+
 export function createSearch<T>(entries: Entry<T>[]): (text: string) => T[] {
-  const all = entries.map(
-    ({ item, title, summary, words }): Prepared<T> => ({ item, parts: [[wordsIn(title), 12], [wordsIn(summary ?? ''), 4], [wordsIn(words ?? ''), 1]] }),
-  );
-  /** For each entry: how well it has this word. */
-  const rate = (asked: string, compare: typeof exact) =>
-    all.map(({ parts }) => Math.max(...parts.map(([words, worth]) => worth * words.reduce((best, word) => (best === 4 ? best : Math.max(best, compare(asked, word))), 0))));
+  /** Every word once, with the entries it is in and its worth there. Thousands of articles share most of their words. */
+  const places = new Map<string, Map<number, number>>();
+  entries.forEach(({ title, summary = '', words = '' }, i) => {
+    [title, summary, words].forEach((text, part) => {
+      for (const word of wordsIn(text)) {
+        let at = places.get(word);
+        if (!at) places.set(word, (at = new Map<number, number>()));
+        // The best place comes first.
+        if (!at.has(i)) at.set(i, WORTH[part]!);
+      }
+    });
+  });
+
+  /** By entry: how well it has this word. */
+  function rate(asked: string, compare: typeof exact): Map<number, number> {
+    const scores = new Map<number, number>();
+    for (const [word, at] of places) {
+      const match = compare(asked, word);
+      if (match) for (const [i, worth] of at) scores.set(i, Math.max(scores.get(i) ?? 0, match * worth));
+    }
+    return scores;
+  }
 
   /** Best first. Those with the most of the words that were asked for, and at least half of them. */
   return (text) => {
     const asked = [...new Set(wordsIn(text))].slice(0, MAX_WORDS);
-    const found = all.map(({ item }) => ({ item, words: 0, score: 0 }));
+    const found = entries.map(({ item }) => ({ item, words: 0, score: 0 }));
     for (const word of asked) {
       let scores = rate(word, exact);
       // Only for a word that is nowhere: a good match must not drown in what only looks like it.
-      if (!scores.some(Boolean)) scores = rate(word, almost);
-      scores.forEach((score, i) => {
-        if (score) found[i]!.words++;
+      if (!scores.size) scores = rate(word, almost);
+      for (const [i, score] of scores) {
+        found[i]!.words++;
         found[i]!.score += score;
-      });
+      }
     }
     const most = Math.max(...found.map(({ words }) => words), 0);
     if (!most || most < asked.length / 2) return [];

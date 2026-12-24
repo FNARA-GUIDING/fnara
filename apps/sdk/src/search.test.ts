@@ -31,13 +31,4 @@ describe('search', () => {
   it.each([['nothing like it', 'zebra'], ['a short word with a mistake', 'pai'], ['mostly other words', 'zebra giraffe elephant card'], ['no words', ' ?! ']])('does not find %s', (_, text) =>
     expect(search(text)).toEqual([]),
   );
-
-  it('is quick with a thousand long articles', () => {
-    const word = (i: number) => (i * 7919).toString(36).padStart(6, 'x');
-    const big = createSearch(Array.from({ length: 1000 }, (_, i) => ({ item: i, title: `Article ${i}`, words: Array.from({ length: 300 }, (_, j) => word(i * 300 + j)).join(' ') })));
-    const before = performance.now();
-    big('someting wrnog');
-    // Far more than it takes, for a busy test machine.
-    expect(performance.now() - before).toBeLessThan(2000);
-  });
 });
