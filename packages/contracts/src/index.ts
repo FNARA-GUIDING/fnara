@@ -8,3 +8,5 @@ export type * from './release.js';
 export type * from './events.js';
 export type * from './api.js';
 export type * from './guides.js';
+export type * from './websites.js';
+export type * from './keys.js';

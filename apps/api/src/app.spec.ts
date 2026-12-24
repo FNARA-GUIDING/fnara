@@ -202,6 +202,14 @@ describe('CORS', () => {
     expect(response.headers.get('access-control-expose-headers')).toBe('X-Request-Id');
   });
 
+  it('lets the dashboard read why a body was refused', async () => {
+    for (const [body, status] of [['{"name": broken', 400], [JSON.stringify({ name: 'x'.repeat(200_000) }), 413]] as const) {
+      const request = send(body);
+      const response = await call(`/v1/projects/${MINE}/guides`, { ...request, headers: { ...request.headers, origin: DASHBOARD } });
+      expect({ status: response.status, origin: response.headers.get('access-control-allow-origin') }).toEqual({ status, origin: DASHBOARD });
+    }
+  });
+
   it('lets no website call the rest', async () => {
     for (const path of ['/health', '/v1x', '/sdkx']) expect(await allowed(path, DASHBOARD)).toBeNull();
   });

@@ -1,9 +1,16 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { ApiErrorBody, Folder, Guide, GuideSummary, GuideVersion } from '@fnara/contracts';
+import { Client } from 'pg';
 import { loadEnv } from '../env.js';
-import { admin, removePeople, run, signUp } from '../testing/local-stack.js';
+import { onlyLocal, signUp as signUpWith } from '../testing/local-stack.js';
 import { startApp } from '../testing/test-app.js';
 
+// Against the local stack (`pnpm dev:db`). Everything made here is deleted at the end.
+const env = loadEnv();
+onlyLocal(env);
+const admin = new Client({ connectionString: process.env.DATABASE_URL });
+const run = crypto.randomUUID();
+const signUp = (name: string) => signUpWith(env, `${name}-${run}@example.com`);
 const project = crypto.randomUUID();
 const otherProject = crypto.randomUUID();
 type Person = Awaited<ReturnType<typeof signUp>>;
@@ -18,13 +25,13 @@ beforeAll(async () => {
   await admin.query(`update accounts set name = case id when $1 then 'Sam' else 'Kim' end where id in ($1, $2)`, [sam.id, kim.id]);
   await admin.query('insert into projects (id, name) values ($1, $3), ($2, $3)', [project, otherProject, run]);
   await admin.query(`insert into memberships values ($1, $3, 'owner'), ($1, $4, 'editor'), ($2, $4, 'owner')`, [project, otherProject, sam.id, kim.id]);
-  ({ app, call } = await startApp(loadEnv()));
+  ({ app, call } = await startApp(env));
 });
 
 afterAll(async () => {
   await app?.close();
   await admin.query('delete from projects where name = $1', [run]);
-  await removePeople();
+  await admin.query('delete from auth.users where email like $1', [`%${run}@example.com`]);
   await admin.end();
 });
 

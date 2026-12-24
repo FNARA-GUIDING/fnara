@@ -10,6 +10,10 @@ describe('loadEnv', () => {
     expect(env.SUPABASE_JWT_SECRET).toBeUndefined();
   });
 
+  it('reads the secrets key as 32 bytes', () => {
+    expect(loadEnv({ ...VALID, API_SECRETS_KEY: Buffer.alloc(32, 7).toString('base64') }).API_SECRETS_KEY).toEqual(Buffer.alloc(32, 7));
+  });
+
   it('reads a list of origins', () => {
     expect(loadEnv({ ...VALID, API_CORS_ORIGINS: 'https://a.example.com, https://b.example.com' }).API_CORS_ORIGINS).toEqual([
       'https://a.example.com',
@@ -29,6 +33,8 @@ describe('loadEnv', () => {
     ["Supabase's own administrator", { API_DATABASE_URL: 'postgres://supabase_admin:x@db/postgres' }],
     ['another kind of address', { API_DATABASE_URL: 'https://fnara_api:x@db/postgres' }],
     ['a short secret', { SUPABASE_JWT_SECRET: 'short' }],
+    ['a secrets key that is too short', { API_SECRETS_KEY: Buffer.alloc(16).toString('base64') }],
+    ['a negative number of proxies', { API_PROXY_HOPS: '-1' }],
     ['any origin', { API_CORS_ORIGINS: '*' }],
     ['an origin with a slash', { API_CORS_ORIGINS: 'https://a.example.com/' }],
   ])('refuses %s, without printing the password', (_, change) => {
