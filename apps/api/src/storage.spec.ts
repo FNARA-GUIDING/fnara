@@ -48,3 +48,16 @@ describe('Storage.read', () => {
     expect(await storage.read('uploads', 'a')).toBeUndefined();
   });
 });
+
+describe('Storage.write', () => {
+  it('can refuse to replace a file, and says how long to keep it', async () => {
+    const seen: unknown[] = [];
+    const storage = await start(({ headers }, response) => {
+      seen.push([headers['x-upsert'], headers['cache-control']]);
+      response.end('{}');
+    });
+    await storage.write('assets', 'a', Buffer.from('a'), 'image/png');
+    await storage.write('releases', 'a', Buffer.from('{}'), 'application/json', { replace: false, maxAgeSeconds: 30 });
+    expect(seen).toEqual([['true', 'max-age=31536000'], ['false', 'max-age=30']]);
+  });
+});

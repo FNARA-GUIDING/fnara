@@ -56,7 +56,7 @@ const refusal = (...args: Parameters<typeof send>) => send<ApiErrorBody>(...args
 const create = <T extends Guide['type']>(type: T, name = 'Guide', more = {}) => ok<Extract<Guide, { type: T }>>('POST', '/guides', { type, name, ...more });
 const get = <G extends Guide>(guide: G) => ok<G>('GET', `/guides/${guide.id}`);
 
-/** Stands in for publishing, which is not in the API yet. */
+/** Straight into the database, also what publishing would refuse. Publishing has tests of its own (`releases.int-spec.ts`). */
 async function publish({ id }: Guide, by = sam) {
   await admin.query(
     `with version as (
@@ -114,7 +114,7 @@ describe('a guide', () => {
     const save = { revision: 1, draft: guide.draft };
     for (const [method, path, body] of [
       ['GET', ''], ['PATCH', '', { name: 'Mine' }], ['DELETE', ''], ['PUT', '/draft', save], ['POST', '/duplicate'], ['POST', '/pause'], ['POST', '/resume'],
-      ['POST', '/archive'], ['POST', '/unarchive'], ['GET', '/changes'], ['GET', '/versions'], ['POST', '/versions/1/restore', { revision: 1 }],
+      ['POST', '/unpublish'], ['POST', '/archive'], ['POST', '/unarchive'], ['GET', '/changes'], ['GET', '/versions'], ['POST', '/versions/1/restore', { revision: 1 }],
     ] as [string, string, unknown?][]) {
       const answer = await refusal(method, `/guides/${guide.id}${path}`, body, { as: kim, inside: otherProject });
       expect({ method, path, status: answer.status }).toEqual({ method, path, status: 404 });
@@ -298,9 +298,17 @@ describe('the stage', () => {
     }
   });
 
+  it('goes back to a draft when unpublished, with its history', async () => {
+    const guide = await create('tour');
+    await publish(guide);
+    expect(await ok<Guide>('POST', `/guides/${guide.id}/unpublish`)).toMatchObject({ stage: 'draft', hasUnpublishedChanges: false });
+    expect(await live(guide)).toBeUndefined();
+    expect(await ok('GET', `/guides/${guide.id}/versions`)).toMatchObject([{ number: 1, isLive: false }]);
+  });
+
   it('refuses what makes no sense', async () => {
     const guide = await create('tour');
-    for (const action of ['pause', 'resume', 'unarchive']) expect((await refusal('POST', `/guides/${guide.id}/${action}`)).status).toBe(409);
+    for (const action of ['pause', 'resume', 'unpublish', 'unarchive']) expect((await refusal('POST', `/guides/${guide.id}/${action}`)).status).toBe(409);
     expect(await act(guide, 'archive')).toBe('archived');
     expect((await refusal('POST', `/guides/${guide.id}/archive`)).status).toBe(409);
     expect(await act(guide, 'unarchive')).toBe('draft');

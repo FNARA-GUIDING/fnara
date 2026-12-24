@@ -18,6 +18,7 @@
     "check:size": "node scripts/check-size.mjs",
     "test:db": "node --test --test-concurrency=1 \"supabase/tests/*.test.mjs\"",
     "test:api": "turbo run test:int --filter=@fnara/api",
+    "test:browser": "turbo run test:browser",
     "dev:db": "node scripts/dev-db.mjs",
     "dev:db:reset": "node scripts/dev-db.mjs --reset",
     "dev:db:stop": "node scripts/dev-db.mjs --stop"

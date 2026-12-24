@@ -1,5 +1,7 @@
-export const OVERLAY_ROOT_ID = 'fnara-overlay-root';
-export const BANNER_ROOT_ID = 'fnara-banner-root';
+export { OVERLAY_ROOT_ID, BANNER_ROOT_ID } from './root-ids.js';
+export { findElement, waitForElement, type FoundElement, type WaitOptions } from './find-element.js';
+/** Studio only. Bundlers drop it from the SDK because the SDK never imports it. */
+export { describeElement } from './describe-element.js';
 
 /** Design tokens, exposed as CSS custom properties inside a shadow root. */
 export const tokens = {

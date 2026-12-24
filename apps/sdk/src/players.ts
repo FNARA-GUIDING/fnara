@@ -1,14 +1,21 @@
 import type { Flow, FlowType, Release } from '@fnara/contracts';
 import type { FlowEventInput } from './events.js';
 import { loadScript, origin } from './files.js';
-import type { FindElement } from './finder.js';
+import type { FindElement, waitForElement } from './finder.js';
 
 /** What a player gets from the core. */
 export interface PlayerContext {
   release: Release;
   /** Shadow root for everything the player draws. Made on first use. */
   root(): ShadowRoot;
+  /** Is the element on the page now? */
   find: FindElement;
+  /**
+   * Waits for a late element, and says how far the match can be trusted. Never rejects.
+   * Abort the signal when the wait is no longer needed, at the latest in `stop` and before `ended`.
+   * An aborted wait gives `missing` too, so check the signal before acting on the result.
+   */
+  waitFor: typeof waitForElement;
   emit(event: FlowEventInput): void;
   startFlow(flowId: string): void;
   /** The flow ended by itself. The core forgets it and does not call `stop`. */

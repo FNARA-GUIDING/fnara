@@ -38,7 +38,9 @@ values ('00000000-0000-0000-0000-000000000001', 'en', true)
 on conflict do nothing;
 
 insert into public.allowed_origins (project_id, origin)
-values ('00000000-0000-0000-0000-000000000001', 'http://localhost:4200')
+values
+  ('00000000-0000-0000-0000-000000000001', 'http://localhost:4200'),
+  ('00000000-0000-0000-0000-000000000001', 'http://localhost:4300') -- apps/demo
 on conflict do nothing;
 
 -- No signing secret: with one set, people must be signed.

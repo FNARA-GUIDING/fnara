@@ -14,12 +14,16 @@ const onlyImports = (...names) => ({
 });
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/.angular/**', '**/node_modules/**', '**/coverage/**'] },
+  { ignores: ['**/dist/**', '**/.angular/**', '**/node_modules/**', '**/coverage/**', '**/test-results/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   { languageOptions: { globals: { ...globals.node } } },
   {
     files: ['apps/sdk/src/**/*.ts', 'apps/studio/src/**/*.ts', 'packages/ui-primitives/src/**/*.ts'],
+    languageOptions: { globals: { ...globals.browser } },
+  },
+  {
+    files: ['apps/demo/site/**/*.js'],
     languageOptions: { globals: { ...globals.browser } },
   },
   {
