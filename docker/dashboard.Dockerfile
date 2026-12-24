@@ -1,8 +1,9 @@
-# Build context: repository root. The Supabase URL and public (anon) key are compiled in, so pass them as build args.
+# Build context: repository root. The Supabase URL, its public (anon) key and the address of the API are compiled in, so pass them as build args.
 FROM node:24-alpine AS build
 ARG SUPABASE_URL
 ARG SUPABASE_ANON_KEY
-ENV SUPABASE_URL=$SUPABASE_URL SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY
+ARG API_URL
+ENV SUPABASE_URL=$SUPABASE_URL SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY API_URL=$API_URL
 RUN corepack enable
 WORKDIR /repo
 COPY . .

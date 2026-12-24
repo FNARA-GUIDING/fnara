@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Patch, Post } from '@nestjs/common';
-import type { Account, MemberRole, NewWorkspace, Workspace, WorkspaceChange } from '@fnara/contracts';
+import type { Account, MemberRole, NewWorkspace, Workspace, WorkspaceChange, WorkspaceSummary } from '@fnara/contracts';
 import { newWorkspaceSchema, workspaceChangeSchema } from '@fnara/contracts/schemas';
 import { CurrentAccount, CurrentProjectId, CurrentRole, OwnerOnly } from '../access/access.js';
 import { Database } from '../database.js';
@@ -21,9 +21,12 @@ export class WorkspacesController {
 
   /** The caller's own. */
   @Get()
-  list(@CurrentAccount() account: Account): Promise<Workspace[]> {
-    return this.db.query<Workspace>(
-      `select p.id, p.name, m.role from memberships m join projects p on p.id = m.project_id
+  list(@CurrentAccount() account: Account): Promise<WorkspaceSummary[]> {
+    return this.db.query<WorkspaceSummary>(
+      `select p.id, p.name, m.role,
+         (select origin from allowed_origins where project_id = p.id order by created_at, origin limit 1) as website,
+         (select count(*)::int from content_items where project_id = p.id and kind = 'guide' and stage <> 'archived') as guides
+       from memberships m join projects p on p.id = m.project_id
        where m.account_id = $1 order by lower(p.name), p.id`,
       [account.id],
     );

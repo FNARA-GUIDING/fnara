@@ -1,0 +1,52 @@
+<dialog
+  appModal
+  class="mx-auto mt-[12vh] w-[min(520px,calc(100vw-32px))] overflow-hidden rounded-lg bg-surface p-0 text-ink shadow-overlay backdrop:bg-scrim"
+  aria-label="Search or jump to"
+  (closed)="closed.emit()"
+>
+  <input
+    class="w-full border-b border-line bg-surface px-5 py-4 text-[17px] outline-none placeholder:text-ink-subtle"
+    role="combobox"
+    aria-label="Search or jump to"
+    aria-expanded="true"
+    aria-controls="hits"
+    aria-autocomplete="list"
+    [attr.aria-activedescendant]="groups().length ? 'hit-' + chosen() : null"
+    placeholder="Search pages, guides, articles and users"
+    autocomplete="off"
+    autofocus
+    [maxLength]="maxLength"
+    (input)="type($any($event.target).value)"
+    (keydown.arrowdown)="move($event, 1)"
+    (keydown.arrowup)="move($event, -1)"
+    (keydown.enter)="open()"
+  />
+  <div class="max-h-[52vh] overflow-y-auto pb-2">
+    <div id="hits" role="listbox" aria-label="Results">
+      @for (group of groups(); track group.heading) {
+        <div role="group" [attr.aria-label]="group.heading">
+          <p class="px-5 pt-2.5 pb-1 text-small font-medium text-ink-muted" aria-hidden="true">{{ group.heading }}</p>
+          @for (hit of group.hits; track hit.page) {
+            <div
+              class="flex cursor-pointer items-center gap-3 px-5 py-[9px] hover:bg-surface-sunken aria-selected:bg-primary-tint"
+              role="option"
+              [id]="'hit-' + hit.index"
+              [attr.aria-selected]="hit.index === chosen()"
+              (click)="open(hit.index)"
+            >
+              <app-icon [name]="hit.icon" [size]="16" />
+              <span class="min-w-0 flex-1 truncate">{{ hit.label }}</span>
+              @if (hit.note) {
+                <span class="min-w-0 truncate text-small text-ink-muted">{{ hit.note }}</span>
+              }
+            </div>
+          }
+        </div>
+      }
+    </div>
+    <p class="px-5 text-ink-muted not-empty:py-3" role="status">{{ status() }}</p>
+    @if (problem(); as problem) {
+      <p class="px-5 py-3 text-danger-ink" role="alert">{{ problem }}</p>
+    }
+  </div>
+</dialog>

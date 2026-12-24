@@ -22,6 +22,7 @@ The Release workflow folds Unreleased into a dated version entry.
 - Database: old events are deleted every night. The setting `event_months_kept` says how many months to keep, 13 unless changed (docs/env.md).
 - API: people. A list with search, tabs, filters by attribute and CSV export, a profile with guides, survey answers and activity, and a check that says for each rule of a guide whether this person passes, and why. Reset a guide for one person, or delete a person with everything stored about them.
 - Demo site: a small website to try the SDK on, with an Arabic page and a page with a strict content security policy. `pnpm dev` starts it on http://localhost:4300, and `pnpm test:browser` tests the built SDK on it.
+- Dashboard: sidebar, workspace switcher, account menu, and a top bar that says how many changes wait to be published. The search box (Ctrl K) jumps to pages, guides, articles and people. New accounts name their first workspace. The workspace is part of the address, so links can be shared. Deploy builds need the new variable `API_URL` (docs/env.md).
 
 ### Changed
 - Dashboard: new violet look with its own fonts. Sign up asks for a name, and for the password once.

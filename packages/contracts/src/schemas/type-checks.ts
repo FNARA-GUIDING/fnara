@@ -111,6 +111,7 @@ export type _SchemaTypeChecks = [
   Assert<Equal<z.infer<typeof schemas.peopleFiltersSchema>, types.PeopleFilters>>,
   Assert<Equal<z.infer<typeof schemas.peopleQuerySchema>, types.PeopleQuery>>,
   Assert<Equal<z.infer<typeof schemas.personCheckQuerySchema>, types.PersonCheckQuery>>,
+  Assert<Equal<z.infer<typeof schemas.searchRequestSchema>, types.SearchRequest>>,
   Assert<Equal<z.infer<typeof schemas.articleBlockSchema>, types.ArticleBlock>>,
   Assert<Equal<z.infer<typeof schemas.richTextBlockSchema>, types.RichTextBlock>>,
   Assert<Equal<z.infer<typeof schemas.articleFileSchema>, types.ArticleFile>>,

@@ -15,5 +15,6 @@ export type * from './websites.js';
 export type * from './keys.js';
 export type * from './publishing.js';
 export type * from './people.js';
+export type * from './search.js';
 export type * from './articles.js';
 export type * from './updates.js';
