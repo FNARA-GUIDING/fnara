@@ -12,6 +12,8 @@ export interface PersonStore {
   traits(): Traits;
   /** The anonymous person this one was before `identify`, so the server can merge the two. */
   mergeFrom(): string | undefined;
+  /** The server moved what this anonymous person did: it is not asked to again. */
+  merged(anonymousId: string): void;
   /** Returns true when a different known person took over. */
   identify(id: string, traits?: Record<string, unknown>, options?: IdentifyOptions): boolean;
   reset(): void;
@@ -36,6 +38,9 @@ export function createPersonStore(projectKey: string): PersonStore {
     },
     traits: () => traits,
     mergeFrom: () => (known ? anonymousId : undefined),
+    merged(id) {
+      if (anonymousId === id) anonymousId = undefined;
+    },
     identify(rawId, rawTraits, options) {
       const id = String(rawId ?? '');
       if (!id.trim() || id.length > 200) return false;

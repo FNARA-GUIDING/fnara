@@ -1,0 +1,35 @@
+import type { FlowProgress } from '@fnara/contracts';
+import type { FlowHistory } from '@fnara/targeting';
+
+/** The server stores events a moment after it takes them. What left this recently may not be in its answer. */
+const ON_THE_WAY_MS = 60_000;
+const ORDER = ['started', 'dismissed', 'completed'];
+
+export interface Entry extends FlowHistory {
+  /** The server is known to have an entry for this flow. */
+  synced?: boolean;
+  /** When an event about it last left the browser. */
+  sentAt?: number;
+}
+
+export const isFurther = (a: FlowHistory['state'], b: FlowHistory['state']) => ORDER.indexOf(a) > ORDER.indexOf(b);
+
+/**
+ * The furthest state wins. But once the server is known to have had an entry, and nothing about the flow is still on
+ * the way, its answer rules: a missing entry means that someone reset the guide, and it is forgotten here too.
+ */
+export function mergeFlows(local: Record<string, Entry>, server: FlowProgress[], unsent: Set<string>, askedAt: number): Record<string, Entry> {
+  const isOnTheWay = (id: string) => unsent.has(id) || (local[id]?.sentAt ?? 0) > askedAt - ON_THE_WAY_MS;
+  const rules = (id: string) => !!local[id]?.synced && !isOnTheWay(id);
+  const answered = new Set(server.map(({ flowId }) => flowId));
+  const flows = Object.fromEntries(Object.entries(local).filter(([id]) => answered.has(id) || !rules(id)));
+  for (const { flowId, state, lastShownAt } of server) {
+    const mine = local[flowId];
+    const next = mine && !rules(flowId) && isFurther(mine.state, state) ? mine.state : state;
+    const entry: Entry = { ...mine, state: next, shownAt: Math.max(mine?.shownAt ?? 0, lastShownAt), synced: true };
+    if (next === 'started') delete entry.endedAt;
+    else entry.endedAt = (mine?.state === next && mine.endedAt) || lastShownAt;
+    flows[flowId] = entry;
+  }
+  return flows;
+}

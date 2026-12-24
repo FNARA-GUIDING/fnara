@@ -11,6 +11,10 @@ const SITE = `http://localhost:${PORT}`;
 const CDN = `http://127.0.0.1:${PORT}`;
 const PROJECT_KEY = 'pk_demo_local';
 
+/** What the stand-in API got, for the tests. */
+const received = [];
+const MAX_RECEIVED = 2000;
+
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
 
 /** Pages of the single-page app. Each has a template in `index.html`. */
@@ -40,7 +44,7 @@ async function page(path) {
   const snippet = (await readFile(resolve('@fnara/sdk/snippet.html'), 'utf8'))
     .replace('SDK_URL', `${CDN}/fnara.js`)
     .replace('PROJECT_KEY', PROJECT_KEY)
-    .replace('POINTER_URL', `${CDN}/pointer.json`);
+    .replace("'POINTER_URL'", `'${CDN}/pointer.json', apiUrl: '${CDN}'`);
   const html = await readFile(siteFile(pages[path]), 'utf8');
   return {
     body: html.replace('<!-- fnara snippet -->', () => snippet).replaceAll('<script', `<script nonce="${nonce}"`),
@@ -59,8 +63,28 @@ async function cdnFile(path) {
   if (/^\/fnara[\w-]*\.js$/.test(path)) return readFile(resolve(`@fnara/sdk/dist${path}`));
 }
 
-async function answer(host, path) {
+/**
+ * A stand-in for `/sdk/*` of the API: it takes everything and knows nobody's progress. `GET /received` shows the
+ * tests what arrived. The body is `text/plain`, so the browser asks no permission first.
+ */
+async function api(request, path) {
+  const headers = { 'access-control-allow-origin': '*', 'content-type': 'application/json' };
+  if (path === '/received') return { headers, body: JSON.stringify(received) };
+  if (request.method !== 'POST' || (path !== '/sdk/events' && path !== '/sdk/identify')) return;
+  let text = '';
+  for await (const chunk of request.setEncoding('utf8')) text += chunk;
+  const body = JSON.parse(text);
+  received.push({ path, type: request.headers['content-type'], body });
+  received.splice(0, received.length - MAX_RECEIVED);
+  if (path === '/sdk/identify') return { headers, body: JSON.stringify({ progress: [] }) };
+  return { status: 202, headers, body: JSON.stringify({ accepted: body.events.length, refused: 0 }) };
+}
+
+async function answer(request, path) {
+  const { host } = request.headers;
   if (host === new URL(CDN).host) {
+    const fromApi = await api(request, path);
+    if (fromApi) return fromApi;
     const body = await cdnFile(path);
     return body && { body, headers: { 'access-control-allow-origin': '*' } };
   }
@@ -75,7 +99,7 @@ createServer(async (request, response) => {
     const url = URL.parse(request.url ?? '/', SITE);
     if (!url) return void response.writeHead(400, { 'content-type': 'text/plain' }).end('Bad address');
     const { pathname } = url;
-    const { status = 200, headers = {}, body } = (await answer(request.headers.host, pathname)) ?? { status: 404, body: 'Not found' };
+    const { status = 200, headers = {}, body } = (await answer(request, pathname)) ?? { status: 404, body: 'Not found' };
     const type = status === 404 ? 'text/plain' : (TYPES[extname(pathname)] ?? 'text/html');
     // Not `no-store`: then the browser never keeps a page for its back button, which most sites allow.
     response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-cache', ...headers }).end(body);

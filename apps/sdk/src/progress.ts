@@ -1,5 +1,8 @@
-import type { SdkEvent } from '@fnara/contracts';
+import type { FlowProgress, SdkEvent, Traits } from '@fnara/contracts';
 import type { FlowHistory } from '@fnara/targeting';
+import type { QueuedEvent } from './events.js';
+import { fingerprint } from './fingerprint.js';
+import { isFurther, mergeFlows, type Entry } from './progress-merge.js';
 import { storage } from './storage.js';
 
 /** After this long without a page change or an action, the next one begins a new visit. */
@@ -10,7 +13,11 @@ interface Progress {
   owner?: string;
   visitAt: number;
   seenAt: number;
-  flows: Record<string, FlowHistory>;
+  flows: Record<string, Entry>;
+  /** When the server last gave the progress of the owner. */
+  syncedAt?: number;
+  /** The traits it has: fingerprints of the values, by fingerprint of the name. */
+  traits?: Record<string, string>;
 }
 
 const STATES: { [T in SdkEvent['type']]?: FlowHistory['state'] } = {
@@ -18,18 +25,20 @@ const STATES: { [T in SdkEvent['type']]?: FlowHistory['state'] } = {
   guide_dismissed: 'dismissed',
   guide_completed: 'completed',
 };
-const ORDER = ['started', 'dismissed', 'completed'];
+/** The events the server makes its progress from. */
+const KEPT_BY_SERVER: { [T in SdkEvent['type']]?: true } = {
+  guide_shown: true,
+  step_viewed: true,
+  guide_completed: true,
+  guide_dismissed: true,
+  checklist_item_completed: true,
+};
 
-/** FNV-1a. Enough to tell two people apart, so that the id, often an email address, is not stored as text. */
-function fingerprint(id: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 0x01000193);
-  return (hash >>> 0).toString(36);
-}
+const printsOf = (traits: Traits) => Object.entries(traits).map(([name, value]) => [fingerprint(name), fingerprint(JSON.stringify(value))] as const);
 
 export type ProgressStore = ReturnType<typeof createProgressStore>;
 
-/** What the person already saw, in this browser. Shared by its tabs. The events ticket (#22) adds what the server knows. */
+/** What the person already saw, in this browser and, once identified, on the server. Shared by the tabs. */
 export function createProgressStore(projectKey: string) {
   const key = `fnara:${projectKey}:progress`;
   const empty = (): Progress => ({ visitAt: 0, seenAt: 0, flows: {} });
@@ -80,7 +89,7 @@ export function createProgressStore(projectKey: string) {
         shownAt: now,
         ...before,
         // Never backwards: finished stays finished.
-        state: before && ORDER.indexOf(before.state) > ORDER.indexOf(state) ? before.state : state,
+        state: before && isFurther(before.state, state) ? before.state : state,
         ...(state === 'started' ? { shownAt: now } : { endedAt: now }),
       };
       write(progress);
@@ -93,6 +102,38 @@ export function createProgressStore(projectKey: string) {
       const isOther = progress.owner !== undefined;
       write({ ...(isOther ? empty() : progress), owner });
       return isOther;
+    },
+    /** The server has given the progress of this person before. */
+    isSynced: () => read().syncedAt !== undefined,
+    /** Has the server not heard of the person in this visit, or not of these traits? */
+    isStale(traits: Traits, now: number): boolean {
+      const { syncedAt, traits: sent } = read();
+      return syncedAt === undefined || syncedAt < activeAt(now).visitAt || printsOf(traits).some(([name, value]) => sent?.[name] !== value);
+    },
+    /** Takes in what the server answered about this person. `unsent`: flows with events that have not left yet. */
+    merge(personId: string, server: FlowProgress[], unsent: Set<string>, traits: Traits, askedAt: number): void {
+      const now = Date.now();
+      const progress = activeAt(now);
+      if (progress.owner !== fingerprint(personId)) return;
+      write({
+        ...progress,
+        flows: mergeFlows(progress.flows, server, unsent, askedAt),
+        syncedAt: now,
+        traits: { ...progress.traits, ...Object.fromEntries(printsOf(traits)) },
+      });
+    },
+    /** Events left the browser. `accepted`: the server said that it took them all. */
+    sent(entries: QueuedEvent[], accepted: boolean): void {
+      const progress = read();
+      let changed = false;
+      for (const { person, event } of entries) {
+        const entry = 'flowId' in event && KEPT_BY_SERVER[event.type] ? progress.flows[event.flowId] : undefined;
+        if (!entry) continue;
+        entry.sentAt = Date.now();
+        if (accepted && person.type === 'known' && fingerprint(person.id) === progress.owner) entry.synced = true;
+        changed = true;
+      }
+      if (changed) write(progress);
     },
     reset(): void {
       memory = empty();

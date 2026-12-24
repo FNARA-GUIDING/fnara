@@ -1,16 +1,21 @@
 import type { Flow, Release } from '@fnara/contracts';
 import type { Cause, Situation } from '@fnara/targeting';
 import { OVERLAY_ROOT_ID, ensureShadowRoot } from '@fnara/ui-primitives';
+import { createApi } from './api.js';
 import { createEventQueue } from './events.js';
 import { loadScript } from './files.js';
 import { findElement, waitForElement } from './finder.js';
 import { guard } from './guard.js';
+import { createIdentity } from './identify.js';
+import { createOutbox } from './outbox.js';
 import { createPersonStore, type IdentifyOptions } from './person.js';
-import { loadPlayer, type Playing, type PlayerContext } from './players.js';
+import { loadPlayer, preloadPlayer, type Playing, type PlayerContext } from './players.js';
 import { createPlaceInTour } from './place-in-tour.js';
 import { createProgressStore } from './progress.js';
 import { loadRelease } from './release.js';
 import { watchRoute } from './route.js';
+import { createSender } from './sender.js';
+import { holdGuide } from './tabs.js';
 import { chooseFlows } from './targeting.js';
 import { watchTriggers } from './triggers.js';
 
@@ -19,9 +24,12 @@ export interface InitOptions {
   projectKey: string;
   /** Address of the pointer file, which names the release to load. */
   pointerUrl: string;
-  /** Where events go. The API is never asked what to show. */
+  /** Where events and `identify` go. Without it nothing is sent. The API is never asked what to show. */
   apiUrl?: string;
-  /** Folder of the separately loaded files. Default: the folder this script came from. */
+  /**
+   * Folder of the separately loaded files. Default: the folder this script came from. A bundled SDK
+   * (`fnara.mjs`) has none, and without this option it cannot show tours, checklists, surveys or the resource center.
+   */
   filesUrl?: string;
   /** Where to load the studio script from. Loaded lazily, never bundled. */
   studioUrl?: string;
@@ -36,6 +44,8 @@ interface Slot {
   stillFits?: (() => boolean) | undefined;
   /** The person saw it, so the progress has it. */
   shown?: boolean;
+  /** Lets other tabs show the guide again. */
+  release?: (() => void) | undefined;
 }
 
 export type Core = ReturnType<typeof createCore>;
@@ -44,7 +54,12 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
   const person = createPersonStore(options.projectKey);
   const progress = createProgressStore(options.projectKey);
   const placeInTour = createPlaceInTour(options.projectKey);
-  const events = createEventQueue();
+  const api = options.apiUrl ? createApi(options.apiUrl, options.projectKey) : undefined;
+  // Without somewhere to send them, events are not stored either.
+  const events = createEventQueue(api && createOutbox(options.projectKey), () => sender?.plan());
+  const identity = api && createIdentity({ projectKey: options.projectKey, api, person, progress, events, changed: () => sender?.plan() });
+  const sender: ReturnType<typeof createSender> | undefined =
+    api && createSender({ api, events, holds: (who) => !!identity?.holds(who), sent: progress.sent });
   /** Flows on the page. No `playing` yet: it waits for its delay, or its player is still loading. */
   const active = new Map<string, Slot>();
   /** Grows when the person leaves, so a call that waited for the release can tell it was made for someone else. */
@@ -59,6 +74,8 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
   async function load(): Promise<Release | undefined> {
     const release = await loadRelease(options.projectKey, options.pointerUrl);
     if (release) events.setRelease(release.number);
+    // Early, so that a tour shows without a wait, also one that goes on after a page load.
+    if (release?.flows.some(({ type }) => type === 'tour')) preloadPlayer('tour', options.filesUrl);
     if (document.readyState === 'loading') {
       await new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
     }
@@ -71,10 +88,11 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       flows: release.flows,
       find: parts.findElement,
       isReady: (flow, type) => !active.has(flow.id) && !(type === 'element' && appeared.has(flow.id)) && mayShow(release, flow, { type }),
-      start(flows, type) {
+      start: guard(async (flows: Flow[], type: 'click' | 'element') => {
+        if (identity?.gate) await identity.gate;
         progress.visit(Date.now());
         choose(release, { type }, flows);
-      },
+      }),
     });
   }
 
@@ -114,6 +132,7 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     const slot: Slot = { stillFits: cause && cause.type !== 'resume' ? () => mayShow(release, flow, cause) : undefined, shown: resumes };
     active.set(id, slot);
     const forget = () => {
+      slot.release?.();
       if (active.get(id) === slot) active.delete(id);
     };
     /** A guide that was removed when the person left says nothing any more: it would count for whoever is here now. */
@@ -145,6 +164,12 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       }
       const player = await parts.loadPlayer(flow.type, options.filesUrl);
       if (active.get(id) !== slot) return;
+      // Plain HTTP pages have no locks: there, two tabs can show the same guide.
+      if (player && navigator.locks) {
+        const release = await holdGuide(`fnara:${options.projectKey}:guide:${id}`, resumes);
+        if (!release || active.get(id) !== slot) return release?.();
+        slot.release = release;
+      }
       slot.stillFits = undefined;
       slot.playing = player?.(flow, context);
     } finally {
@@ -156,7 +181,10 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
   function stopAll(): void {
     const stopping = [...active.values()];
     active.clear();
-    for (const { playing } of stopping) guard(() => playing?.stop())();
+    for (const { playing, release } of stopping) {
+      guard(() => playing?.stop())();
+      release?.();
+    }
   }
 
   /** The person left: nothing chosen for them, or asked by them, may show any more. */
@@ -176,6 +204,11 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     progress.visit(Date.now());
     // First, so that it keeps its place on the page.
     if (cause.type === 'page_load') resume(release);
+    // Someone this browser has no progress for: a moment for the server to say what they already saw.
+    if (identity?.gate) {
+      await identity.gate;
+      if (cause.type === 'event' && asked !== session) return;
+    }
     choose(release, cause);
     if (cause.type !== 'event') lookForElements();
   }
@@ -227,6 +260,9 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       const isOther = now.type === 'known' && progress.identify(now.id);
       // The guides on the page were chosen for someone else.
       if (changed || isOther) endSession();
+      events.identify(now);
+      identity?.identify();
+      sender?.plan();
       return decide({ type: 'identify' });
     },
     track(name: string): void | Promise<void> {
@@ -236,6 +272,7 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     },
     reset(): void {
       endSession();
+      identity?.cancel();
       person.reset();
       progress.reset();
     },

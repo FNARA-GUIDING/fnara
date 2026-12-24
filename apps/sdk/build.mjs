@@ -2,7 +2,7 @@ import { rm } from 'node:fs/promises';
 import { build } from 'esbuild';
 
 const common = { bundle: true, minify: true, target: 'es2020', legalComments: 'none' };
-const separate = { survey: 'survey', checklist: 'checklist', resource_center: 'resource-center' };
+const separate = { tour: 'tour', survey: 'survey', checklist: 'checklist', resource_center: 'resource-center' };
 
 await rm('dist', { recursive: true, force: true });
 await build({ ...common, entryPoints: ['src/browser.ts'], format: 'iife', outfile: 'dist/fnara.js' });

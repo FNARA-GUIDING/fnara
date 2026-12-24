@@ -74,8 +74,9 @@ Each app also gets its own `.env.example` or env notes.
   They may not import `@fnara/contracts/schemas`, any app, or any third-party runtime package.
 - `ui-primitives` is used only by `sdk` and `studio`.
 - Enforced by ESLint and by `scripts/check-boundaries.mjs` in CI.
-- `sdk` size budget: 15 KB minified and gzipped for the core. Survey, checklist and resource center are separate
-  files, loaded when a page needs one, with their own budgets. All checked by `scripts/check-size.mjs`.
+- `sdk` size budget: 15 KB minified and gzipped for the core. Tour, survey, checklist and resource center are separate
+  files, loaded when a page needs one, with their own budgets. The tour file is loaded as soon as the release holds a tour.
+  All checked by `scripts/check-size.mjs`. A bundled SDK needs `filesUrl` for them.
 - `sdk` loads `studio` at runtime by injecting a script, never by static import.
 - Shadow roots: `#fnara-overlay-root` and `#fnara-banner-root`. Styles go in with `addStyles`, never as a `<style>` element or a
   `style` attribute, and nothing is built with `innerHTML`: both break on sites with a strict content security policy.
@@ -89,6 +90,19 @@ Each app also gets its own `.env.example` or env notes.
   focus or a press goes outside. If the focus is in there, the card does not take it.
   A page that the browser kept for its back button drops its guides and starts over from storage.
   Known limit: not when the dialog itself is inside a shadow root, or for a popover around the iframe that holds the element.
+
+## SDK: sending and remembering
+
+- **Events** go to `apiUrl` in batches of one person, every 5 seconds, at 50, and by `sendBeacon` when the page is hidden or left.
+  The body is a plain string, so there is no CORS preflight. Without `apiUrl` nothing is sent or stored.
+- **Failures.** Network errors, timeouts, 429 and 5xx: back-off up to 5 minutes. 400 and 413: the batch is dropped.
+  401 and 403: nothing more from this page. At most 500 events, for 7 days.
+- **Storage.** One `localStorage` key for each unsent event, so tabs lose nothing. A known person is stored as a fingerprint,
+  without id or hash, and their events wait for the same person to be identified again.
+- **Identify** once in a visit, or when the person or a trait changed. Only when this browser has no progress of the person do guides wait, at most 1 second.
+- **Progress.** The furthest state wins. But once the server had an entry and nothing of the flow is on the way, its answer rules,
+  so "Reset guide" works. An answer counts from the next page or event. Not for people who never sign in.
+- **Tabs.** A Web Lock keeps a guide that is open in one tab out of the others. Plain HTTP pages have no locks.
 
 ## Database
 
