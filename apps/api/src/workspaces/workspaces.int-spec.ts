@@ -185,6 +185,12 @@ describe('a workspace', () => {
     expect((await admin.query('select from projects where id = $1', [renamed.id])).rowCount).toBe(0);
   });
 
+  it('is deleted once when two owners do it at once', async () => {
+    const path = await workspace([[owner, 'owner'], [other, 'owner']]);
+    const statuses = await atOnce(path, [() => request(owner, 'DELETE', path), () => request(other, 'DELETE', path)]);
+    expect(statuses.sort()).toEqual([204, 404]);
+  });
+
   it.each([
     ['demoted', `update memberships set role = 'editor' where project_id = $1 and account_id = $2`],
     ['removed', 'delete from memberships where project_id = $1 and account_id = $2'],
@@ -224,6 +230,19 @@ describe('members', () => {
     }
     expect(await roles(path)).toEqual({ [owner.id]: 'owner', [editor.id]: 'editor' });
   });
+
+  it('are asked to try again when another change takes too long', async () => {
+    const path = await workspace();
+    await admin.query('begin');
+    try {
+      await admin.query('select from projects where id = $1 for update', [idOf(path)]);
+      const answer = await request(editor, 'POST', `${path}/leave`);
+      expect(answer).toEqual({ status: 503, body: { code: 'unavailable', message: 'Another change is still running. Try again in a moment.', fields: [] } });
+    } finally {
+      await admin.query('rollback');
+    }
+    expect((await request(editor, 'POST', `${path}/leave`)).status).toBe(204);
+  }, 15_000);
 
   it.each<[string, number, (path: string, me: Person, them: Person) => Promise<{ status: number }>]>([
     ['leave', 409, (path, me) => request(me, 'POST', `${path}/leave`)],

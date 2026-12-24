@@ -56,7 +56,7 @@ export class WorkspacesController {
     return { ...found(await this.db.query<{ id: string; name: string }>('update projects set name = $2 where id = $1 returning id, name', [id, name])), role };
   }
 
-  /** With everything in it, except its files in storage. */
+  /** With everything in it. The hourly clean-up (`AssetsCleanup`) removes its files from storage. */
   @OwnerOnly()
   @Delete(':projectId')
   @HttpCode(204)

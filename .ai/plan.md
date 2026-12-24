@@ -119,7 +119,7 @@ Each app also gets its own `.env.example` or env notes.
 - **One error shape,** `ApiErrorBody` in the contracts. Throw `ApiError`: any other error is answered with a general message.
 - **Logs** carry the request id, and the route's pattern instead of the address. No tokens, bodies, queries or values from database errors.
 - **Database.** `Database.query` and `Database.transaction`, with `$1` parameters. Statements stop after 15 seconds, or after `{ seconds }` in a transaction.
-  A connection that breaks or stops answering is closed, and the request gets 503.
+  A connection that breaks or stops answering is closed, and the request gets 503. So does one that waits more than 5 seconds for a lock.
 - **Members.** Everything that changes who belongs to a workspace runs in `changeMembers` or `changeMembersAsOwner`
   (`apps/api/src/workspaces/member-changes.ts`). They lock the project, so the last owner stays even with two requests at once.
 - **Email.** `Mailer` (`apps/api/src/email/mailer.ts`) is one method, `send`. With `API_EMAIL=log` (development) it writes to the log. Otherwise it
