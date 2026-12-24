@@ -25,6 +25,7 @@ export class Api {
     return this.send<T>('GET', given.length ? `${path}?${new URLSearchParams(given)}` : path, undefined, { signal, timeout });
   }
 
+  /** A CSV answer comes as a `Blob`. */
   post<T>(path: string, body?: unknown, limit?: Limit): Promise<T> {
     return this.send<T>('POST', path, body, limit);
   }
@@ -57,6 +58,8 @@ export class Api {
         headers: { authorization: `Bearer ${token}`, ...(body !== undefined && { 'content-type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
+      // A file, as it is. As text it would lose its first character, which tells Excel that it is UTF-8.
+      if (response.ok && response.headers.get('content-type')?.startsWith('text/csv')) return (await response.blob()) as T;
       const text = await response.text();
       answer = text ? JSON.parse(text) : undefined;
     } catch (error) {

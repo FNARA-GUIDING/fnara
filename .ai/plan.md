@@ -217,6 +217,7 @@ Publishing (`apps/api/src/releases`, for users of the API: `docs/publishing.md`)
   keeps a copy in the browser until the server has it, and asks before it would overwrite a teammate. The routes of the tabs are in `guide-page/guide-page.routes.ts`.
 - **Calls to the API** go through `Api`. It adds the sign-in, turns every problem into an `ApiFailure`, and sends people whose sign-in ended to the sign-in page and back.
   Load with `resource()` and pass the `abortSignal`. Until there is a value, `<app-load-state [of]="…">` shows that it loads, or what went wrong with "Try again".
+- **Users.** What somebody searches for there is often a name or an email, so the filters of the list are in `PeopleView` and never in the address.
 - **Browser tests** (`apps/dashboard/tests`) check the pages at 390 and 1280 px, by keyboard, and with axe for contrast. `pnpm test:browser` runs them,
   on port 4200 or `DASHBOARD_PORT`. They need Chromium once: `pnpm --filter @fnara/dashboard exec playwright install chromium`.
 
