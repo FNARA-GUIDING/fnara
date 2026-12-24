@@ -241,6 +241,37 @@ test('leaving asks first when the browser cannot keep what is not saved', async 
   await expect(toast(page)).toContainText('Your last changes were not saved.');
 });
 
+test('going back again while the page asks about leaving stays on the page, and loses nothing', async ({ page }) => {
+  await page.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key.startsWith('fnara.unsaved.')) throw new Error('full');
+      set.call(this, key, value);
+    };
+  });
+  const backend = await start(page, 'users');
+  await page.getByRole('navigation').first().getByRole('link', { name: 'Guides' }).click();
+  await page.getByRole('link', { name: 'Quarterly NPS' }).click();
+  await expect(page.getByLabel('Guide name')).toHaveValue('Quarterly NPS');
+  backend.down = true;
+  await page.getByLabel('Guide name').fill('Only on screen');
+  await expect(page.locator('app-guide-page [role=status]')).toHaveText('Not saved');
+  const question = page.getByRole('alertdialog', { name: 'Leave without saving?' });
+  const back = () => page.evaluate(() => history.back());
+  await back();
+  await expect(question).toBeVisible();
+  await back();
+  // The first question is answered with no. Depending on which navigation the router ends first, it asks again for the second.
+  await expect(async () => {
+    if (await question.isVisible()) await page.keyboard.press('Escape');
+    await expect(question).toBeHidden({ timeout: 500 });
+    await expect(page).toHaveURL(at(tidemark, `guides/${nps}`), { timeout: 500 });
+  }).toPass();
+  await expect(page.getByLabel('Guide name')).toHaveValue('Only on screen');
+  await page.getByRole('link', { name: 'All guides' }).press('Enter');
+  await expect(question).toBeVisible();
+});
+
 test('the list does not publish or duplicate a guide with changes that only this browser has', async ({ page }) => {
   const backend = await start(page);
   await expect(names(page).first()).toBeVisible();
