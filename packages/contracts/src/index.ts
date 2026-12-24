@@ -18,3 +18,4 @@ export type * from './people.js';
 export type * from './search.js';
 export type * from './articles.js';
 export type * from './updates.js';
+export type * from './results.js';

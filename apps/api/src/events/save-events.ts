@@ -1,5 +1,6 @@
 import type { EventPerson, SdkEvent } from '@fnara/contracts';
 import type { Queryable } from '../database.js';
+import { addLateEvents } from '../results/summaries.js';
 import { saveEventNames } from './names.js';
 import { type Progress, saveProgress } from './progress.js';
 import { saveSurveys } from './surveys.js';
@@ -20,7 +21,7 @@ export interface StoredEvent {
 }
 
 /**
- * Everything that follows from a group of events, in one transaction: people, events, progress, survey answers and names.
+ * Everything that follows from a group of events, in one transaction: people, events, progress, survey answers, names and results.
  * Rows are always locked in the same order (anonymous people, known people, flows, the rest), so that two groups
  * do not wait for each other.
  */
@@ -71,6 +72,7 @@ export async function saveEvents(tx: Queryable, all: ReceivedEvent[]): Promise<v
   await saveProgress(tx, progressFrom(stored));
   await saveSurveys(tx, stored);
   await saveEventNames(tx, stored);
+  await addLateEvents(tx, stored);
 }
 
 /**

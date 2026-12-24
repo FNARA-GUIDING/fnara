@@ -16,3 +16,4 @@ export * from './people.js';
 export * from './search.js';
 export * from './articles.js';
 export * from './updates.js';
+export * from './results.js';
