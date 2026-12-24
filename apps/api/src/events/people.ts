@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { FlowProgress, Traits } from '@fnara/contracts';
 import { MAX_TRAITS } from '@fnara/contracts/schemas';
 import { Database, type Queryable } from '../database.js';
-import { ApiError } from '../http/api-error.js';
+import { keepProject } from '../releases/release-requests.js';
 import { holdSummaries, moveSummaries } from '../results/summaries.js';
 import { cleanText } from './clean-text.js';
 import { saveTraitNames } from './names.js';
@@ -18,9 +18,7 @@ export class People {
     // Names are not cleaned while the body is read.
     const traits = Object.fromEntries(Object.entries(given).map(([name, value]) => [cleanText(name), value]));
     const progress = await this.db.transactionWithRetry(async (tx) => {
-      // Only deleting the project locks out `key share`. That can take minutes: visitors who wait for it would use up the connections of every other project.
-      const [project] = await tx.query('select id from projects where id = $1 for key share skip locked', [projectId]);
-      if (!project) throw new ApiError('not_found', 'This workspace was deleted.');
+      await keepProject(tx, projectId);
       // Anonymous first, like `saveEvents`. Made when it does not exist yet, so that its late events find the known person.
       const anonymous = anonymousId === undefined ? undefined : await this.lock(tx, 'anonymous_id', projectId, anonymousId);
       const person = await this.lock(tx, 'external_id', projectId, externalId);
@@ -34,8 +32,8 @@ export class People {
     return progress;
   }
 
-  /** The person's row, made if needed. Others who write for them wait until this transaction ends. */
-  private async lock(tx: Queryable, column: 'anonymous_id' | 'external_id', projectId: string, value: string) {
+  /** After `keepProject`. The person's row, made if needed. Others who write for them wait until this transaction ends. */
+  async lock(tx: Queryable, column: 'anonymous_id' | 'external_id', projectId: string, value: string) {
     const [row] = await tx.query<{ id: string; traits: Traits; merged_into: string | null }>(
       `insert into end_users (project_id, ${column}) values ($1, $2)
        on conflict (project_id, ${column}) do update set last_seen_at = now() returning id, traits, merged_into`,
@@ -78,7 +76,7 @@ async function merge(tx: Queryable, projectId: string, from: string, to: string)
 
 /**
  * What the person's rows are about, locked before those rows change, in the order of `saveEvents`: flows, then the rest.
- * Deleting a guide locks the flow first and its rows after that, so the other way round would be a deadlock.
+ * Deleting a guide, article or update locks it first and its rows after that, so the other way round would be a deadlock.
  */
 async function lockSubjects(tx: Queryable, person: string): Promise<void> {
   for (const [table, column, rows] of [

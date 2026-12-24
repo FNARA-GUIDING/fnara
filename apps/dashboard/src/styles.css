@@ -57,6 +57,13 @@
   }
 }
 
+/* For what should only show when it takes a while. */
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
+
 @layer components {
   /* PrimeNG has fixed font sizes for these. */
   .p-button {
@@ -92,6 +99,13 @@
   /* The focus stays on the list of a menu, so the ring goes around the current item. */
   .p-menu-list {
     outline: none;
+  }
+
+  /* A long menu scrolls. */
+  .p-menu {
+    max-width: min(320px, calc(100vw - 16px));
+    max-height: min(420px, calc(100dvh - 16px));
+    overflow-y: auto;
   }
 
   .p-menu-item.p-focus .p-menu-item-content {

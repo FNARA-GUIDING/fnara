@@ -13,4 +13,7 @@ export type * from './assets.js';
 export type * from './websites.js';
 export type * from './keys.js';
 export type * from './publishing.js';
+export type * from './search.js';
+export type * from './articles.js';
+export type * from './updates.js';
 export type * from './results.js';

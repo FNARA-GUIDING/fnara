@@ -32,7 +32,7 @@ fnara/
 │  ├─ ISSUE_TEMPLATE/{bug_report,feature_request}.yml
 │  └─ PULL_REQUEST_TEMPLATE.md
 ├─ apps/
-│  ├─ dashboard/            shell route, /health, Tailwind, PrimeNG
+│  ├─ dashboard/            sign-in, workspaces, sidebar and top bar, shared parts
 │  ├─ api/                  /health, /v1/me, sign-in, database access, errors
 │  ├─ sdk/                  core (fnara.js, fnara.mjs), snippet, separately loaded files
 │  ├─ studio/               fnara-studio.js stub
@@ -115,7 +115,7 @@ Each app also gets its own `.env.example` or env notes.
 
 `CoreModule` (`apps/api/src/core.module.ts`) applies the same rules to every route:
 
-- **Signed in by default.** `@Public()` opens a route (`/health`, and later `/sdk/*`). The configuration picks how tokens are checked:
+- **Signed in by default.** `@Public()` opens a route (`/health`, `/sdk/*` and the public updates page). The configuration picks how tokens are checked:
   a shared secret, or the public keys of Supabase Auth.
 - **Project in the path.** A route about a project is `/v1/projects/:projectId/...`. That name alone turns on the membership check:
   404 for strangers, 403 for editors on `@OwnerOnly()`. Another parameter name after `projects/` fails every request.
@@ -150,6 +150,8 @@ Each app also gets its own `.env.example` or env notes.
   Answers add what happened since, read from `events`. What changes the past changes the summaries in the same transaction: an event that arrives late, and `identify`.
   Both lock the project's row in `summaries` with `for share`; code that moves or adds events must do the same. `ResultsService` reads everything in one snapshot.
 - **Load test of the overview.** `apps/api/overview-load-test.mjs` makes 10 million events in a database of its own and measures.
+  Measured locally on 4 shared cores, with 100,000 people: a median of 102 to 125 ms and a 95th percentile of 126 to 220 ms.
+  Right after the first sum of all events, during vacuum: up to 262 and 601 ms.
 - **Load test.** `node apps/api/load-test.mjs` sends 500 events a second and counts what arrived. Its first lines say how to run it.
 
 Guides (`apps/api/src/guides`):
@@ -159,16 +161,27 @@ Guides (`apps/api/src/guides`):
 - **The live version** moves only when someone publishes. Pause, archive and restore leave it where it is. Unpublish takes it off.
 - **Deleting** is refused while the draft or live version of another item holds the guide's id in a `flowId`.
 
+Articles and updates (`apps/api/src/articles`, `apps/api/src/updates`):
+
+- They have the drafts, stages and history of a guide. `apps/api/src/content` holds what the three share.
+- **Clean HTML.** `cleanHtml` is a list of what is allowed; the rest goes. It runs when a draft is saved and, because old versions and translations did not pass there, when a file is written.
+  A new place that gives article HTML to people must call it too.
+- **`ArticleFiles`** writes the files of a release before the release itself. A path names a version, so files never change and an earlier release keeps working.
+  Raise the number after `articles/` when the content of a file changes for the same version.
+- **An update's** cover, labels and date are in columns, the rest is in the draft. A version holds all of it. Labels are read when the release is built, so a new name needs no publishing.
+- **Deleting a collection** with articles is refused until the caller says `?articles=keep` or `delete`. Collections inside it move to the top level.
+- **The public page** (`public-page.controller.ts`) keeps everything of a page in memory for 30 seconds, and compares dates when it answers.
+
 Publishing (`apps/api/src/releases`, for users of the API: `docs/publishing.md`):
 
 - **Anything that changes what people see** calls `lockProject` first and `requestRelease` in the same transaction. That lock always comes before others.
 - **`Publisher`** publishes for real, checks everything that is then live together, and rolls back when there is a problem or it was only a check.
 - **`ReleaseWorker`** runs inside every instance of the API. The unique index on `building` keeps it to one build per project. The pointer is written last, under the project lock,
   and only by a build that nobody overtook. A build whose instance disappeared is taken over after two minutes.
-- **`buildRelease`** reads only live versions and drops links to guides that are not live. Articles and updates are still empty in the file.
+- **`buildRelease`** reads only live versions and drops links to guides that are not live. Articles are only listed in it.
 - Translations are published with the item, under the keys of `Translation` in the contracts. An outdated line is still used.
 
-`pnpm test` runs without Docker. `*.int-spec.ts` runs against the local stack with `pnpm test:api`.
+`pnpm test` runs without Docker. `*.int-spec.ts` runs against the local stack with `pnpm test:api`, one file after another, because a release worker takes the builds of every project.
 
 ## Dashboard
 
@@ -177,6 +190,12 @@ Publishing (`apps/api/src/releases`, for users of the API: `docs/publishing.md`)
 - **Yellow** (`beacon`, the tone `waiting`, `severity="warn"` on a button) only marks changes that wait to be published.
 - **Shared parts** are in `apps/dashboard/src/app/ui`: use them before a PrimeNG component of the same kind. In development, `/samples` shows them all.
   Ask before something that cannot be undone with `Confirm.ask()`. For the rest, do it and offer Undo with `Toasts.show(text, undo)`.
+- **Addresses.** A page of a workspace is `/w/:workspaceId/<page>`. The pages are in `app/shell/workspace.routes.ts`, the sidebar in `app/shell/pages.ts`.
+  Outside a workspace: `/welcome` (first run) and `/workspaces`. Another workspace starts all its pages anew (`WorkspaceReuse`).
+- **`CurrentWorkspace`** is there for every page of a workspace: `apiPath('/guides')` for the API, `url('guides')` for links,
+  and `waiting.reload()` after a change that has to be published.
+- **Calls to the API** go through `Api`. It adds the sign-in, turns every problem into an `ApiFailure`, and sends people whose sign-in ended to the sign-in page and back.
+  Load with `resource()` and pass the `abortSignal`. Until there is a value, `<app-load-state [of]="…">` shows that it loads, or what went wrong with "Try again".
 - **Browser tests** (`apps/dashboard/tests`) check the pages at 390 and 1280 px, by keyboard, and with axe for contrast. `pnpm test:browser` runs them,
   on port 4200 or `DASHBOARD_PORT`. They need Chromium once: `pnpm --filter @fnara/dashboard exec playwright install chromium`.
 

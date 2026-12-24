@@ -42,7 +42,7 @@ Check that it worked:
 
 1. `pnpm dev:db` ends with **"Local Supabase is ready."** If it fails, it prints the reason (see [Troubleshooting](#troubleshooting)).
 2. Open http://localhost:4200. You are sent to the sign-in page.
-3. Sign in with the seeded dev account: **`dev@fnara.local`** / **`password123`**. You land on `/dash`.
+3. Sign in with the seeded dev account: **`dev@fnara.local`** / **`password123`**. You land in the workspace **Demo project**.
 4. Optional: open Studio at http://127.0.0.1:54323. The `public` schema shows about 30 tables, such as `projects`, `content_items`, `flows` and `events_2026_12` (one `events_` table per month). `flows` holds six demo flows, one of each type.
 
 The dev account exists only in local databases. You can also sign up with any email, because email confirmation is off locally.
@@ -127,8 +127,8 @@ Merging to `main` does **not** publish the dashboard. Only the Release workflow 
 GitHub setup (maintainers):
 
 - Repository secrets: `NETLIFY_AUTH_TOKEN`, `NETLIFY_SITE_ID`.
-- `staging` environment: secrets `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_ID`, and **variables** `SUPABASE_URL`, `SUPABASE_ANON_KEY`.
-- `production` environment: **variables** `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and secrets `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_ID`. The Release fails, even as a dry run, if any of them is missing.
+- `staging` environment: secrets `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_ID`, and **variables** `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `API_URL`.
+- `production` environment: **variables** `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `API_URL`, and secrets `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_ID`. The Release fails, even as a dry run, if any of them is missing.
 - The URL and public (anon or publishable) key are public by design, so they are variables, not secrets. Never use the service-role key for them.
 - In the staging Supabase project, Authentication, URL configuration must list the app addresses (`https://fnara.aymkh.tn/**`, `https://pr-*--fnara.netlify.app/**`), or email confirmation links are rejected.
 

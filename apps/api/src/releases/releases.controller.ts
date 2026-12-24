@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
-import type { Account, Publish, PublishResult, ReleaseInfo, Releases } from '@fnara/contracts';
+import type { Account, Publish, PublishResult, ReleaseInfo, Releases, WaitingChanges } from '@fnara/contracts';
 import { publishSchema } from '@fnara/contracts/schemas';
 import { z } from 'zod';
 import { CurrentAccount, CurrentProjectId } from '../access/access.js';
@@ -24,6 +24,11 @@ export class ReleasesController {
   @HttpCode(200)
   check(@CurrentProjectId() projectId: string, @CurrentAccount() me: Account, @Body({ schema: publishSchema }) { itemIds }: Publish): Promise<PublishResult> {
     return this.publisher.publish(projectId, me.id, itemIds, { onlyCheck: true });
+  }
+
+  @Get('changes')
+  waiting(@CurrentProjectId() projectId: string): Promise<WaitingChanges> {
+    return this.releases.waiting(projectId);
   }
 
   @Get('releases')

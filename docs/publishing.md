@@ -8,6 +8,7 @@ It is public, like every script on a website. **Never put secrets, prices that a
 
 - **audience rules.** `plan is enterprise-acme` tells every visitor that Acme is a customer. The rules are checked in the browser, so they decide what is *shown*, not what is *private*.
 - texts, links and pictures of a live guide, also one that is shown to a few people only, or that starts next month.
+- **published updates with a date in the future.** They are in the file at once, with their date, and the SDK hides them until then. Leave news that must stay secret as a draft.
 
 The file holds only live versions, the theme, the frequency limits and the languages. It never holds drafts, the internal name or folder of a guide, or anything about members. The API refuses to write a field that the contract does not know.
 
@@ -25,6 +26,19 @@ The file holds only live versions, the theme, the frequency limits and the langu
 | Several requests | One build at a time for each project. A newer request takes the place of one that waits |
 
 A link to a paused, archived or unpublished guide is left out of the file. Its button goes, or only closes where people would otherwise be stuck. Its checklist item goes too. All of it comes back when the guide is live again.
+
+## Articles and updates
+
+- **Articles** are not in the release, only their titles, summaries and collections. Each has a file for every language it is translated to,
+  `<project>/articles/1/<article>/<version>.<language>.json`, and each language has one search file with the words of all articles. The release holds their addresses.
+  A build writes only what is not in the live release yet. A language without a file uses the main one, whose files have no language in their name.
+- Rich text is cleaned when it is saved, and again when the file is written. Scripts, styles, forms and embedded pages are taken out. A video is a block of its own, and only YouTube addresses can be published.
+- Moving, ordering or renaming articles and collections, and changing a label, reach people without publishing.
+- **Updates** are in the release with all their text: the newest 100, in the order of their dates. The public page shows up to 1,000.
+- An update published without a date gets the date of that moment. An update dated tomorrow appears tomorrow, and nothing is built then.
+
+`GET /v1/updates-pages/:slug` is the public page: no sign-in, and `feed.xml` under it is the RSS feed. The API and browsers keep an answer for 30 seconds each,
+so a change is there within a minute, and a page that was turned off gives 404.
 
 ## When a build fails
 

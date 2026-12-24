@@ -168,7 +168,7 @@ describe('a workspace', () => {
     expect((await admin.query('select code, is_main from project_languages where project_id = $1', [body.id])).rows).toEqual([{ code: 'en', is_main: true }]);
     const keys = (await request<ProjectKey[]>(other, 'GET', `${path}/keys`)).body;
     expect(keys).toEqual([{ kind: 'public', value: expect.stringMatching(/^pk_/) as string, createdAt: expect.any(String) as string, validUntil: null }]);
-    expect((await request<Workspace[]>(other, 'GET', '/v1/projects')).body).toContainEqual(body);
+    expect((await request<Workspace[]>(other, 'GET', '/v1/projects')).body).toContainEqual({ ...body, website: 'https://app.example.com', guides: 0 });
     expect((await request<Workspace[]>(guest, 'GET', '/v1/projects')).body).toEqual([]);
   });
 

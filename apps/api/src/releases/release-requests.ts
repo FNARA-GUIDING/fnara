@@ -16,6 +16,15 @@ export async function lockProject(tx: Queryable, projectId: string): Promise<voi
 }
 
 /**
+ * For what visitors send: first in the transaction, before it touches a row of the project. Only deleting the project locks
+ * out `key share`. That can take minutes: visitors who wait for it would use up the connections of every other project.
+ */
+export async function keepProject(tx: Queryable, projectId: string): Promise<void> {
+  const projects = await tx.query('select id from projects where id = $1 for key share skip locked', [projectId]);
+  if (projects.length === 0) throw new ApiError('not_found', 'This workspace was deleted.');
+}
+
+/**
  * Asks for a release with everything that is live when it is built, a moment later (`ReleaseWorker`). Call it in the
  * transaction that changed what people see, after `lockProject`. It takes the place of a request that still waits.
  */

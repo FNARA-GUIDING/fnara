@@ -1,4 +1,5 @@
 import { decodeJwt } from 'jose';
+import type { Client } from 'pg';
 import type { Env } from '../env.js';
 
 /** Variables of the shell win over docker/dev/dev.env, so this makes sure that nothing else is written to. */
@@ -19,3 +20,13 @@ export async function signUp(env: Env, email: string): Promise<{ id: string; tok
   if (!token) throw new Error(`Sign-up failed: ${response.status}. Is the local stack running (pnpm dev:db)?`);
   return { id: decodeJwt(token).sub!, token };
 }
+
+export const processId = async (admin: Client) => (await admin.query<{ pid: number }>('select pg_backend_pid() as pid')).rows[0]!.pid;
+
+/** Waits until another connection waits for this one, and gives its process id. */
+export const blockedBy = (admin: Client, pid: number) =>
+  vi.waitFor(async () => {
+    const { rows } = await admin.query<{ pid: number }>('select distinct pid from pg_locks where not granted and $1 = any(pg_blocking_pids(pid))', [pid]);
+    expect(rows).toHaveLength(1);
+    return rows[0]!.pid;
+  }, 4_000);

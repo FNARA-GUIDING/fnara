@@ -5,7 +5,13 @@ import { authGuard, guestGuard } from './core/auth/auth.guard';
 declare const ngDevMode: boolean;
 
 export const routes: Routes = [
-  { path: '', pathMatch: 'full', redirectTo: 'dash' },
+  {
+    path: '',
+    pathMatch: 'full',
+    title: 'Fnara',
+    canActivate: [authGuard],
+    loadComponent: () => import('./workspaces/start/start').then((m) => m.Start),
+  },
   { path: 'health', loadComponent: () => import('./components/health/health').then((m) => m.Health) },
   {
     path: 'signin',
@@ -20,12 +26,24 @@ export const routes: Routes = [
     loadComponent: () => import('./auth/signup/signup').then((m) => m.Signup),
   },
   {
-    path: 'dash',
-    title: 'Overview · Fnara',
+    path: 'welcome',
+    title: 'Create your first workspace · Fnara',
     canActivate: [authGuard],
-    loadComponent: () => import('./components/dash/dash').then((m) => m.Dash),
+    loadComponent: () => import('./workspaces/welcome/welcome').then((m) => m.Welcome),
+  },
+  {
+    path: 'workspaces',
+    title: 'Your workspaces · Fnara',
+    canActivate: [authGuard],
+    loadComponent: () => import('./workspaces/workspace-list/workspace-list').then((m) => m.WorkspaceList),
+  },
+  {
+    path: 'w/:workspaceId',
+    canActivate: [authGuard],
+    loadComponent: () => import('./shell/shell/shell').then((m) => m.Shell),
+    loadChildren: () => import('./shell/workspace.routes').then((m) => m.workspaceRoutes),
   },
   // Every shared component on one page, for developers and the browser tests.
   ...(ngDevMode ? [{ path: 'samples', loadComponent: () => import('./samples/samples').then((m) => m.Samples) }] : []),
-  { path: '**', redirectTo: 'dash' },
+  { path: '**', redirectTo: '' },
 ];

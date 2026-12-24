@@ -52,6 +52,6 @@ async function saveLanguages(tx: Queryable, projectId: string, { main, others }:
 
 /** As they are in the file. */
 async function read(db: Queryable, projectId: string): Promise<ReleaseSettings> {
-  const { theme, frequency, languages } = assemble({ ...(await loadSettings(db, projectId)), guides: [] }, 1);
+  const { theme, frequency, languages } = assemble({ ...(await loadSettings(db, projectId)), guides: [], updates: [], articles: [], collections: [] }, 1);
   return { theme, frequency, languages: { main: languages.main, others: languages.translations.map(({ code, direction }) => ({ code, direction })) } };
 }
