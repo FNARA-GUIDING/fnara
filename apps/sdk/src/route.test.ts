@@ -27,8 +27,7 @@ describe('watchRoute', () => {
     history.pushState(null, '', '/a');
     await settle();
     history.back();
-    await settle();
-    expect(onChange).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
   });
 
   it('sees the back button when the page froze its history', async () => {

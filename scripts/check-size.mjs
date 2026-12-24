@@ -13,7 +13,9 @@ const budgets = {
   'fnara-survey.js': 8 * KB,
   'fnara-checklist.js': 8 * KB,
   'fnara-hotspot.js': 8 * KB,
-  'fnara-resource-center.js': 12 * KB,
+  'fnara-resource-center.js': 6 * KB,
+  // Loaded when someone presses the button of the resource center.
+  'fnara-resource-panel.js': 12 * KB,
 };
 
 let failed = false;

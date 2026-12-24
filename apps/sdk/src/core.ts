@@ -11,7 +11,7 @@ import { createIdentity } from './identify.js';
 import { createOutbox } from './outbox.js';
 import { createOpened } from './opened.js';
 import { createPersonStore, type IdentifyOptions } from './person.js';
-import { loadPlayer, preloadPlayer, type Playing, type PlayerContext } from './players.js';
+import { loadPanel, loadPlayer, preloadPlayer, type Playing, type PlayerContext } from './players.js';
 import { createPlaceInTour } from './place-in-tour.js';
 import { createProgressStore } from './progress.js';
 import { loadRelease } from './release.js';
@@ -51,7 +51,8 @@ interface Slot {
 }
 
 /** These belong to the page and not to the person's attention: every tab has them. */
-const isPartOfPage = (flow: Flow) => flow.type === 'hotspot' || flow.type === 'checklist' || (flow.type === 'announcement' && flow.content.format === 'banner');
+const isPartOfPage = (flow: Flow) =>
+  ['hotspot', 'checklist', 'resource_center'].includes(flow.type) || (flow.type === 'announcement' && flow.content.format === 'banner');
 
 export type Core = ReturnType<typeof createCore>;
 
@@ -108,7 +109,8 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       progress,
       find: parts.findElement,
       report,
-      changed: (id) => guard(() => active.get(id)?.playing?.onItems?.())(),
+      // Also for the resource center, which says how far a checklist is.
+      changed: () => [...active.values()].forEach(({ playing }) => guard(() => playing?.onItems?.())()),
     });
     checklists.refresh();
     lookForElements = watchTriggers({
@@ -185,8 +187,9 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       saveSteps: ifMine((steps, isOpen) => (steps.length ? placeInTour.save(id, steps, isOpen) : placeInTour.clear())),
       opened: opened.of(id),
       saveOpened: ifMine((ids) => opened.save(id, ids)),
-      doneItems: () => Object.keys(progress.items(id)),
+      doneItems: (flowId = id) => Object.keys(progress.items(flowId)),
       itemClicked: ifMine((itemId) => checklists?.clicked(id, itemId)),
+      loadPanel: () => loadPanel(options.filesUrl),
       ended: forget,
     };
     try {
