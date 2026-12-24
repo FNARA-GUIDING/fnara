@@ -5,6 +5,7 @@ import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { Api } from '../../core/api/api';
 import { failureMessage } from '../../core/api/api-failure';
+import { download } from '../../core/download';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
 import { Avatar } from '../../ui/avatar/avatar';
 import { EmptyState } from '../../ui/empty-state/empty-state';
@@ -109,10 +110,7 @@ export class PeopleList {
     this.exporting.set(true);
     try {
       const file = await this.api.post<Blob>(this.current.apiPath('/people/export'), this.view.filters());
-      const address = URL.createObjectURL(file);
-      Object.assign(document.createElement('a'), { href: address, download: 'users.csv' }).click();
-      // Some browsers read it a moment after the click.
-      setTimeout(() => URL.revokeObjectURL(address), 60_000);
+      download(file, 'users.csv');
     } catch (error) {
       this.toasts.show(failureMessage(error));
     } finally {

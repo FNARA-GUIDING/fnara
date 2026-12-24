@@ -13,7 +13,7 @@ export const guidePageRoutes: Routes = [
   soon('', 'Guide', 'You will edit this guide here.'),
   soon('audience', 'Audience and timing', 'You will choose here who sees this guide, where and when.'),
   soon('languages', 'Languages', 'You will translate this guide here.'),
-  soon('results', 'Results', 'You will see here who saw and completed this guide.'),
+  { path: 'results', title: 'Results · Fnara', loadComponent: () => import('../../results/guide-results/guide-results').then((m) => m.GuideResultsTab) },
   { path: 'history', title: 'History · Fnara', loadComponent: () => import('../guide-history/guide-history').then((m) => m.GuideHistory) },
   { path: '**', redirectTo: '' },
 ];

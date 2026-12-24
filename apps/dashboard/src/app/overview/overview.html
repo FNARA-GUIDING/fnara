@@ -1,0 +1,71 @@
+<app-page-header heading="Overview" text="What needs a look, and how your guides are doing.">
+  <app-days-picker [days]="days()" />
+</app-page-header>
+
+@if (overview.error() || !shown()) {
+  <app-load-state [of]="overview" />
+} @else if (!guides.hasValue()) {
+  <app-load-state [of]="guides" />
+} @else {
+  <div class="grid min-w-0 gap-6" [class.opacity-60]="overview.isLoading()" [attr.aria-busy]="overview.isLoading()">
+    @if (setup().length) {
+      <app-panel heading="Set up Fnara" flush>
+        <span panelEnd class="text-small text-ink-muted">{{ setupDone() }} of {{ setup().length }} done</span>
+        <ol>
+          @for (step of setup(); track step.title) {
+            <li class="flex flex-wrap items-center gap-3.5 border-t border-line px-5 py-3.5 first:border-t-0">
+              <span class="grid size-9 flex-none place-items-center rounded-full border-2 font-semibold" [class]="step.done ? 'border-success bg-success-tint text-success-ink' : 'border-line-strong'">
+                @if (step.done) {
+                  <app-icon name="check" [size]="16" />
+                } @else {
+                  {{ $index + 1 }}
+                }
+              </span>
+              <div class="min-w-0 flex-[1_1_220px]">
+                <p class="font-medium">{{ step.title }}</p>
+                <p class="text-ink-muted">{{ step.done ? 'Done' : step.text }}</p>
+              </div>
+              @if (!step.done) {
+                <a pButton size="small" severity="secondary" [routerLink]="current.url(step.page)" [queryParams]="step.query">{{ step.action }}</a>
+              }
+            </li>
+          }
+        </ol>
+      </app-panel>
+    }
+
+    @if (lookRows().length) {
+      <app-panel heading="Needs a look" flush>
+        <ul>
+          @for (row of lookRows(); track row.key) {
+            <li appListRow tone="warning" [icon]="row.icon" [heading]="row.heading" [text]="row.text">
+              <a pButton size="small" severity="secondary" [routerLink]="current.url(row.page)" [attr.aria-label]="row.fix + ': ' + row.heading">{{ row.fix }}</a>
+            </li>
+          }
+        </ul>
+        @if (moreLooks()) {
+          <div class="flex justify-center border-t border-line p-4"><p-button size="small" severity="secondary" [label]="'Show ' + moreLooks() + ' more'" (onClick)="allLooks.set(true)" /></div>
+        }
+      </app-panel>
+    }
+
+    <section class="grid min-w-0 gap-2" aria-label="Figures">
+      <app-stats [items]="stats()" />
+      <p class="text-small text-ink-muted">The last {{ shown()!.days }} days, compared with the {{ shown()!.days }} days before. People, not views: somebody who came twice counts once.</p>
+    </section>
+
+    @if (nobody()) {
+      <app-panel heading="People per day" flush>
+        <app-empty-state
+          icon="chart"
+          [heading]="'Nobody saw a guide in the last ' + shown()!.days + ' days'"
+          text="Numbers show up here as soon as somebody sees a live guide on your site. Reload this page to get the newest."
+        />
+      </app-panel>
+    } @else {
+      <app-chart-panel #panel heading="People per day" text="How many people saw a guide, and how many completed one. Days are in UTC.">
+        <app-people-chart [days]="shown()!.perDay" [table]="panel.table()" />
+      </app-chart-panel>
+    }
+  </div>
+}
