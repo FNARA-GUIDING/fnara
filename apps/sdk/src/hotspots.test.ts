@@ -45,6 +45,7 @@ function play(hotspots: Hotspot[], more: Partial<PlayerContext> = {}, targeting:
     saveOpened,
     doneItems: () => [],
     itemClicked: vi.fn(),
+    loadPanel: vi.fn(),
     ended,
     ...more,
   })!;

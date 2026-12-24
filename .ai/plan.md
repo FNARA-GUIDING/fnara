@@ -86,7 +86,9 @@ Each app also gets its own `.env.example` or env notes.
   Beacons are placed once per frame, reading everything before writing. Elements are looked for at most every 200 ms.
   An element inside a native modal dialog or popover of the site gets no beacon: the browser draws those above everything else.
 - Checklists: the core ticks items off (`apps/sdk/src/checklist-items.ts`), because an event can come before the list shows. Items
-  finished before the first showing are reported when it shows. A button in a corner has `data-corner`, and one that came later goes above it.
+  finished before the first showing are reported when it shows. A button in a corner has `data-corner` (`corner.ts`).
+- Resource center: `fnara-resource-center.js` is only the button, always the lowest in its corner, and `fnara-resource-panel.js` is loaded when
+  someone presses it. `guide_shown` means that the panel was opened. A section with nothing to show is left out (`resource-sections.ts`).
 - Surveys: keep their place the same way tours do, so a reload goes on at the same question. A tour, a message and a survey
   have the class `solo`: one that comes by itself does not start over another (`isTaken` in `apps/sdk/src/layer.ts`).
 - Tours: one on the page at a time. `sessionStorage` holds the steps seen in this tab, so an open tour goes on after a page load,
