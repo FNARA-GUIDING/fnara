@@ -39,19 +39,29 @@ const MODAL = ':is(dialog:modal)';
 const DIALOG = `${MODAL},[role=dialog],[role=alertdialog],[popover]`;
 const POPUP = `${DIALOG},dialog,[role=menu],[role=listbox]`;
 
+/** The CSS `zoom` of the element and all around it. */
+function zoomOf(element: Element): number {
+  // Not in Chrome before 128 and Safari before 26.4.
+  if (element.currentCSSZoom) return element.currentCSSZoom;
+  let zoom = 1;
+  for (let at: Element | null = element; at; at = at.parentElement) zoom *= +getComputedStyle(at).zoom || 1;
+  return zoom;
+}
+
 /** Where the element is in this window, also from inside an iframe. */
 function rectOf(element: Element): Rect {
-  let { left, top } = element.getBoundingClientRect();
-  const { width, height } = element.getBoundingClientRect();
-  for (let doc = element.ownerDocument; doc !== document; ) {
-    const frame = doc.defaultView?.frameElement;
-    if (!frame) break;
-    const rect = frame.getBoundingClientRect();
-    left += rect.left + frame.clientLeft;
-    top += rect.top + frame.clientTop;
-    doc = frame.ownerDocument;
-  }
-  return { left, top, width, height };
+  const frame = element.ownerDocument !== document && element.ownerDocument.defaultView?.frameElement;
+  const zoom = frame ? zoomOf(frame) : 1;
+  // Browsers without `currentCSSZoom` leave the zoom out of a rect, and do not pass it on to what is in an iframe.
+  const scale = element.currentCSSZoom ? zoom : zoomOf(element);
+  const rect = element.getBoundingClientRect();
+  const around = frame && rectOf(frame);
+  return {
+    left: rect.left * scale + (around ? around.left + frame.clientLeft * zoom : 0),
+    top: rect.top * scale + (around ? around.top + frame.clientTop * zoom : 0),
+    width: rect.width * scale,
+    height: rect.height * scale,
+  };
 }
 
 /** What the person sees: less than the window when a phone shows its keyboard. */
@@ -64,6 +74,11 @@ function viewRect(): Rect {
 function moveTo(element: HTMLElement, { left, top }: { left: number; top: number }): void {
   element.style.left = `${left}px`;
   element.style.top = `${top}px`;
+}
+
+/** The open modal dialog of the site that is above the others: a point hits nothing outside of it, because that is dead. */
+function topDialog(): Element | null | undefined {
+  return document.elementFromPoint?.(0, 0)?.closest(MODAL) ?? [...document.querySelectorAll(MODAL)].pop();
 }
 
 /** What has the focus, also inside a shadow root of the page. */
@@ -300,15 +315,16 @@ export const playTour: Player<TourFlow> = (flow, context) => {
   /**
    * Into the top layer: a page that moves, filters or cuts off its body, or a dialog, would do the same to the card.
    *
-   * Everything outside an open modal dialog is dead, so the card for an element in there goes in there too.
+   * Everything outside an open modal dialog is dead, so the card goes in there too, unless it is a modal dialog itself.
    * Other dialogs and popovers stay open while the person uses the card, because it is inside.
    */
-  function moveHost(element?: Element): void {
+  function moveHost(element: Element | undefined, isModal: boolean): void {
     const { host } = layer.getRootNode() as ShadowRoot & { host: HTMLElement };
     const hasTopLayer = 'showPopover' in host;
     // Without the top layer, a box that scrolls would cut off the card.
     // From inside an iframe the card would not see the window.
-    const dialog = element?.ownerDocument === document && element.closest(hasTopLayer ? DIALOG : MODAL);
+    const box = element?.ownerDocument === document && element.closest(hasTopLayer ? DIALOG : MODAL);
+    const dialog = box || (!isModal && topDialog());
     if (!dialog && host.parentNode === document.body && (!hasTopLayer || host.matches(':popover-open'))) return;
     (dialog || document.body).append(host);
     // For a dialog each time again: one that was closed and opened again is above what was there before.
@@ -350,7 +366,9 @@ export const playTour: Player<TourFlow> = (flow, context) => {
     arrow = el('span', 'arrow');
     card.append(arrow, close, body);
 
-    moveHost(found);
+    // Without an element, a dim page can wait: a modal dialog keeps the keyboard and the clicks in the card.
+    const isModal = !found && step.dim && !!card.showModal;
+    moveHost(found, isModal);
     if (found) {
       spot = el('div', `spot ${step.dim ? 'dark' : ''}`);
       layer.append(spot);
@@ -358,8 +376,7 @@ export const playTour: Player<TourFlow> = (flow, context) => {
     layer.append(card);
     const before = focused();
     if (!layer.contains(before)) focusBefore = before ?? focusBefore;
-    // Without an element, a dim page can wait: a modal dialog keeps the keyboard and the clicks in the card.
-    if (!found && step.dim && card.showModal) card.showModal();
+    if (isModal) card.showModal();
     else card.setAttribute('open', '');
     shownAt = Date.now();
     cameByFocus = false;
@@ -460,6 +477,8 @@ export const playTour: Player<TourFlow> = (flow, context) => {
 
   function update(): void {
     const { placement, advance } = steps[index]!;
+    // The page may be zoomed. In here, a pixel is a pixel of the window.
+    layer.style.zoom = `${1 / zoomOf((layer.getRootNode() as ShadowRoot).host.parentElement!)}`;
     const box = { width: card!.offsetWidth, height: body.scrollHeight };
     const view = viewRect();
     const rect = target && rectOf(target);

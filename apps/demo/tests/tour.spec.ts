@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import fixture from '@fnara/contracts/fixtures/release.json' with { type: 'json' };
 import type { Block, ButtonAction, ElementTarget, Release, TourFlow, TourStep } from '@fnara/contracts';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const release = fixture as Release;
 const PICTURE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -127,6 +127,67 @@ async function expectInside(page: Page) {
   expect(box.x + box.width).toBeLessThanOrEqual(view.width);
   expect(box.y + box.height).toBeLessThanOrEqual(view.height);
   return box;
+}
+
+/** The bright part is around this element. Asks the mouse, because browsers do not agree on the numbers of a zoomed page. */
+async function expectSpotAround(page: Page, target: Locator) {
+  const { x, y, width, height } = await boxOf(page, spot(page));
+  const isHit = async (x: number, y: number) => {
+    await page.mouse.move(x, y);
+    return target.evaluate((element) => element.matches(':hover'));
+  };
+  // The bright part starts 6 pixels outside of the element.
+  for (const [inside, isInside] of [[9, true], [3, false]] as const) {
+    expect(await isHit(x + inside, y + height / 2), 'left').toBe(isInside);
+    expect(await isHit(x + width - inside, y + height / 2), 'right').toBe(isInside);
+    expect(await isHit(x + width / 2, y + inside), 'top').toBe(isInside);
+    expect(await isHit(x + width / 2, y + height - inside), 'bottom').toBe(isInside);
+  }
+}
+
+/** Plays a tour over a page that `root` zooms: at the top, far down, in an iframe, and in the center. */
+async function checkZoomed(page: Page, root: 'html' | 'body', zoom: number) {
+  await serve(page, [
+    step('high', testid('new-project')),
+    step('low', css('#low')),
+    step('frame', css('#inner')),
+    step('center', undefined, { dim: false }),
+    step('dark'),
+  ]);
+  await page.goto('/home');
+  await page.evaluate(
+    ([root, zoom]) => {
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        `<div id="space"></div><button id="low">Low</button><br><iframe title="Inner" srcdoc="<button id=inner>Inner</button>"></iframe><div id="end"></div>`,
+      );
+      for (const id of ['space', 'end']) document.getElementById(id)!.style.height = '2000px';
+      document.querySelector<HTMLElement>(root)!.style.zoom = `${zoom}`;
+    },
+    [root, zoom] as const,
+  );
+  await start(page);
+  const targets: Record<string, Locator | undefined> = {
+    high: page.getByTestId('new-project'),
+    low: page.locator('#low'),
+    frame: page.frameLocator('iframe[title=Inner]').locator('#inner'),
+  };
+  for (const name of ['high', 'low', 'frame', 'center', 'dark']) {
+    await expect(card(page, name)).toBeVisible();
+    const box = await expectInside(page);
+    const view = await page.evaluate(() => ({ width: visualViewport!.width, height: visualViewport!.height }));
+    expect(box.width).toBeCloseTo(Math.min(targets[name] ? 280 : 380, page.viewportSize()!.width - 24), 0);
+    if (targets[name]) {
+      expect(overlaps(box, await boxOf(page, spot(page)))).toBe(false);
+      await expectSpotAround(page, targets[name]);
+    } else {
+      expect(Math.abs(box.x + box.width / 2 - view.width / 2)).toBeLessThan(1);
+      expect(Math.abs(box.y + box.height / 2 - view.height / 2)).toBeLessThan(1);
+    }
+    await card(page).getByRole('button', { name: 'Close' }).click({ trial: true });
+    await next(page);
+  }
+  await expect(page.locator('#fnara-overlay-root')).toHaveCount(0);
 }
 
 const overlaps = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
@@ -263,6 +324,20 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
             await next(page);
           }
           await expect(page.locator('#fnara-overlay-root')).toHaveCount(0);
+        });
+      }
+    }
+
+    for (const root of ['html', 'body'] as const) {
+      for (const zoom of [1.25, 0.8]) {
+        test(`the card and the bright part are right on a page that zooms its ${root} by ${zoom}`, ({ page }) => checkZoomed(page, root, zoom));
+
+        test(`the same in a browser that measures zoomed elements the old way: ${root} by ${zoom}`, async ({ playwright, baseURL }) => {
+          const browser = await playwright.chromium.launch({ args: ['--disable-features=StandardizedBrowserZoom'] });
+          const page = await browser.newPage({ baseURL: baseURL!, viewport: { width, height } });
+          await checkZoomed(page, root, zoom);
+          expect(await page.evaluate(() => 'currentCSSZoom' in Element.prototype)).toBe(false);
+          await browser.close();
         });
       }
     }
@@ -601,6 +676,40 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
         await next(page);
         await expect(page.locator('#fnara-overlay-root')).toHaveCount(0);
       });
+
+      for (const [name, first] of [
+        ['a step without an element', step('one', undefined, { dim: false })],
+        ['a step whose element is missing', step('one', css('#nothing'), { dim: false, onMissing: 'center' })],
+        ['a step for an element behind the dialog', step('one', testid('new-project'))],
+        ['a step for an element in an iframe in the dialog', step('one', css('#inner'))],
+      ] as const) {
+        test(`can be done with the mouse while a modal dialog of the site is open: ${name}`, async ({ page }) => {
+          await serve(page, [first, step('two', undefined, { dim: false }), step('three', undefined, { dim: false })]);
+          await page.goto('/home');
+          await page.evaluate(() => {
+            // The one that opened last is above the others, wherever it is in the page.
+            document.body.insertAdjacentHTML('beforeend', '<dialog id="above"><iframe title="Inner" srcdoc="<button id=inner>Inner</button>"></iframe><button>Save</button></dialog><dialog id="below"><button>Below</button></dialog>');
+            for (const id of ['below', 'above']) document.querySelector<HTMLDialogElement>(`#${id}`)!.showModal();
+            (document.activeElement as HTMLElement).blur();
+          });
+          await start(page);
+          await expect(card(page, 'one')).toBeVisible({ timeout: 8000 });
+          await expectInside(page);
+          await card(page).getByRole('button', { name: 'Close' }).click({ trial: true });
+          await next(page);
+          await expect(card(page, 'two')).toBeVisible();
+          // The card stays when its dialog closes, and goes to the one below.
+          for (const id of ['above', 'below']) {
+            await page.evaluate((id) => document.querySelector<HTMLDialogElement>(`#${id}`)!.close(), id);
+            await expect(card(page, 'two')).toBeVisible();
+            await card(page).getByRole('button', { name: 'Next' }).click({ trial: true });
+          }
+          await next(page);
+          await expect(card(page, 'three')).toBeVisible();
+          await card(page).getByRole('button', { name: 'Close' }).click();
+          await expectNoTrace(page);
+        });
+      }
 
       test('go back, over the ones that did not show', async ({ page }) => {
         await play(page, [step('one'), step('two', css('#not-there'), { onMissing: 'skip' }), step('three')]);

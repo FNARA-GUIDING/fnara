@@ -82,11 +82,13 @@ Each app also gets its own `.env.example` or env notes.
 - Tours: one on the page at a time. `sessionStorage` holds the steps seen in this tab, so an open tour goes on after a page load,
   for 30 minutes and until someone else signs in.
   The overlay root is a manual popover, so a page that moves or filters its body does not move the card. Browsers without
-  popovers subtract the origin of the body instead.
-  The overlay root moves into an open dialog or popover of the site while a step points in there: everything outside a modal
-  one is dead, and others close when the focus or a press goes outside. If the focus is in there, the card does not take it.
+  popovers subtract the origin of the body instead. The layer undoes the CSS `zoom` of the page, so in there a pixel is a
+  pixel of the window, and the card has the same size on every site.
+  The overlay root moves into an open dialog or popover of the site while a step points in there, and into an open modal
+  dialog for every other step that is not modal itself: everything outside a modal one is dead, and others close when the
+  focus or a press goes outside. If the focus is in there, the card does not take it.
   A page that the browser kept for its back button drops its guides and starts over from storage.
-  Known limit: not when the dialog itself is inside a shadow root, or around the iframe that holds the element.
+  Known limit: not when the dialog itself is inside a shadow root, or for a popover around the iframe that holds the element.
 
 ## Database
 
