@@ -23,6 +23,7 @@ The Release workflow folds Unreleased into a dated version entry.
 - API: people. A list with search, tabs, filters by attribute and CSV export, a profile with guides, survey answers and activity, and a check that says for each rule of a guide whether this person passes, and why. Reset a guide for one person, or delete a person with everything stored about them.
 - Demo site: a small website to try the SDK on, with an Arabic page and a page with a strict content security policy. `pnpm dev` starts it on http://localhost:4300, and `pnpm test:browser` tests the built SDK on it.
 - Dashboard: guides. A list with tabs by stage, search, type and folder filters, folders, and how many people saw and completed each guide. A new guide starts from one of six types. Each guide has a page with Publish, a history to restore from, and autosave that keeps what you typed when the network is gone and never overwrites a teammate.
+- SDK: plays tours. A card beside the element or in the center, a dark page around the bright element, steps that move on with a button, a click, a hover or typed text, YouTube videos, right-to-left layout, keyboard and screen reader support, and it goes on after a page change or reload, also when the next page is slow. It works with menus and popovers that close when they lose the focus, and inside dialogs of the site, also on pages that use the CSS `zoom`. The back button does not bring back a step the person already did. A site with a content security policy has to allow the guide pictures in `img-src`, and `https://www.youtube-nocookie.com` in `frame-src` for videos.
 - Dashboard: sidebar, workspace switcher, account menu, and a top bar that says how many changes wait to be published. The search box (Ctrl K) jumps to pages, guides, articles and people. New accounts name their first workspace. The workspace is part of the address, so links can be shared. Deploy builds need the new variable `API_URL` (docs/env.md).
 
 ### Changed
@@ -30,6 +31,7 @@ The Release workflow folds Unreleased into a dated version entry.
 - Database: `flows` and `flow_versions` are now content items with versions, and `events` replaces `telemetry_events`. The service-role key no longer opens the tables.
 
 ### Fixed
+- SDK: a guide of the person before no longer records events or starts another guide for the next person after `identify` or `reset`.
 - Local stack: a browser can upload pictures. The gateway now answers the question a browser asks before an upload to another origin.
 
 ## [0.2.0] - 2026-12-21

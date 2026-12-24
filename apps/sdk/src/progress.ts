@@ -85,12 +85,14 @@ export function createProgressStore(projectKey: string) {
       };
       write(progress);
     },
-    /** Keeps what the person did before they signed in, unless it was someone else. */
-    identify(personId: string): void {
+    /** Keeps what the person did before they signed in, unless it was someone else. Returns true when it was. */
+    identify(personId: string): boolean {
       const owner = fingerprint(personId);
       const progress = read();
-      if (progress.owner === owner) return;
-      write({ ...(progress.owner === undefined ? progress : empty()), owner });
+      if (progress.owner === owner) return false;
+      const isOther = progress.owner !== undefined;
+      write({ ...(isOther ? empty() : progress), owner });
+      return isOther;
     },
     reset(): void {
       memory = empty();

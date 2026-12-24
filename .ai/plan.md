@@ -77,7 +77,18 @@ Each app also gets its own `.env.example` or env notes.
 - `sdk` size budget: 15 KB minified and gzipped for the core. Survey, checklist and resource center are separate
   files, loaded when a page needs one, with their own budgets. All checked by `scripts/check-size.mjs`.
 - `sdk` loads `studio` at runtime by injecting a script, never by static import.
-- Shadow roots: `#fnara-overlay-root` and `#fnara-banner-root`.
+- Shadow roots: `#fnara-overlay-root` and `#fnara-banner-root`. Styles go in with `addStyles`, never as a `<style>` element or a
+  `style` attribute, and nothing is built with `innerHTML`: both break on sites with a strict content security policy.
+- Tours: one on the page at a time. `sessionStorage` holds the steps seen in this tab, so an open tour goes on after a page load,
+  for 30 minutes and until someone else signs in.
+  The overlay root is a manual popover, so a page that moves or filters its body does not move the card. Browsers without
+  popovers subtract the origin of the body instead. The layer undoes the CSS `zoom` of the page, so in there a pixel is a
+  pixel of the window, and the card has the same size on every site.
+  The overlay root moves into an open dialog or popover of the site while a step points in there, and into an open modal
+  dialog for every other step that is not modal itself: everything outside a modal one is dead, and others close when the
+  focus or a press goes outside. If the focus is in there, the card does not take it.
+  A page that the browser kept for its back button drops its guides and starts over from storage.
+  Known limit: not when the dialog itself is inside a shadow root, or for a popover around the iframe that holds the element.
 
 ## Database
 
