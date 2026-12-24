@@ -33,9 +33,11 @@ const MAX_DOTS = 8;
 /** Next to an element, then in the center. */
 const WIDTHS = { small: [280, 380], medium: [340, 460], large: [420, 640] } as const;
 const FIELD = 'input,textarea,select,[contenteditable]';
-const MENU = '[role=menu],[role=listbox]';
 /** `:is`, because a browser that does not know `:modal` would throw. */
 const MODAL = ':is(dialog:modal)';
+/** Boxes of the site that may close when the focus or a press goes elsewhere. */
+const DIALOG = `${MODAL},[role=dialog],[role=alertdialog],[popover]`;
+const POPUP = `${DIALOG},dialog,[role=menu],[role=listbox]`;
 
 /** Where the element is in this window, also from inside an iframe. */
 function rectOf(element: Element): Rect {
@@ -112,6 +114,8 @@ export const playTour: Player<TourFlow> = (flow, context) => {
   let shownAt = 0;
   let frame = 0;
   let focusBefore: Element | null = null;
+  /** The box of the site that opened around the element. The next steps may be in it too. */
+  let popup: Element | undefined;
 
   /** An error in here must not leave a dark page behind. */
   const fail = () => {
@@ -252,7 +256,7 @@ export const playTour: Player<TourFlow> = (flow, context) => {
         if (onMissing !== 'center') return pass(false, acted);
       }
     }
-    open(found, focusAtStart);
+    open(found, focusAtStart, acted || !!reveal);
     if (!shown) context.emit({ type: 'guide_shown' });
     shown = true;
     if (!again) context.emit({ type: 'step_viewed', stepId: id });
@@ -269,30 +273,47 @@ export const playTour: Player<TourFlow> = (flow, context) => {
     return dots;
   }
 
-  /** Many menus close when the focus leaves them. If one has it, the card must not take it. */
-  function isInMenu(element: Element, focusAtStart: Element | null): boolean {
+  /**
+   * Many a menu or popover closes when the focus leaves it. If it has the focus, the card must not take it.
+   * `moved`: the person or the SDK just opened something.
+   */
+  function keepsFocus(element: Element, focusAtStart: Element | null, moved: boolean): boolean {
+    if (popup && !popup.contains(element)) popup = undefined;
+    popup = element.closest(POPUP) ?? popup;
+    // Not `contains`: the focus can be in a shadow root or an iframe in there.
+    if (popup?.matches(':focus-within')) return true;
     const focus = focused();
-    const menu = element.closest(MENU);
-    if (!focus || !(menu || steps[index]!.reveal)) return false;
-    // A menu does not always say that it is one, but then the focus went there while it opened.
-    return focus !== focusAtStart || !!menu?.contains(focus) || focus.matches('[aria-expanded=true]');
+    if (!focus) return false;
+    // Some leave the focus on the button that opened them.
+    if (focus.matches('[aria-expanded=true]') && (popup || moved || document.getElementById(focus.getAttribute('aria-controls') ?? '')?.contains(element))) return true;
+    if (!moved || focus === focusAtStart) return false;
+    // It does not say that it is a popup, but the focus went there while it opened: the box around both, without the opener.
+    let box: Element | null = element;
+    while (box && !box.contains(focus)) box = box.parentElement;
+    if (box && box !== document.body && !box.contains(focusAtStart)) popup = box;
+    return !!popup || !!steps[index]!.reveal;
   }
 
-  /** Everything outside an open modal dialog is dead, so the card for an element in there goes in there too. */
+  /**
+   * Everything outside an open modal dialog is dead, so the card for an element in there goes in there too.
+   * Other dialogs and popovers stay open while the person uses the card, because it is inside.
+   */
   function moveHost(element?: Element): void {
     const { host } = layer.getRootNode() as ShadowRoot & { host: HTMLElement };
-    const dialog = element?.closest(MODAL);
+    // Without the top layer, a box that moves or scrolls would take the card with it.
+    // From inside an iframe the card would not see the window.
+    const dialog = element?.ownerDocument === document && element.closest('showPopover' in host ? DIALOG : MODAL);
     if (!dialog && host.parentNode === document.body) return;
-    (dialog ?? document.body).append(host);
+    (dialog || document.body).append(host);
     // On top of the page: the dialog may move or cut off what is in it. Each time again, because a dialog that was
     // closed and opened again is above what was there before.
     host.popover = dialog ? 'manual' : null;
     if (dialog) host.showPopover?.();
     // It may be open again before the next frame, with the card below it.
-    dialog?.addEventListener('close', safe(comeBack), { signal: run.signal });
+    if (dialog) dialog.addEventListener('close', safe(comeBack), { signal: run.signal });
   }
 
-  function open(found: Element | undefined, focusAtStart: Element | null): void {
+  function open(found: Element | undefined, focusAtStart: Element | null, moved: boolean): void {
     const step = steps[index]!;
     const parts = renderBlocks(step.blocks, `flows.${flow.id}.content.steps.${step.id}.blocks`, reader, safe(act));
     const lines = parts.filter((part) => /^(H2|P)$/.test(part.tagName));
@@ -339,7 +360,13 @@ export const playTour: Player<TourFlow> = (flow, context) => {
     if (found) attach(found);
     const field = step.advance.type === 'input' && fieldOf(found);
     if (field) field.focus({ preventScroll: true });
-    if (field || (found && isInMenu(found, focusAtStart))) status.textContent = lines.map((line) => line.textContent).join('. ');
+    if (field || (found && keepsFocus(found, focusAtStart, moved))) {
+      const { signal } = run;
+      // The layer may just have moved, and a screen reader says only what changes later.
+      setTimeout(() => {
+        if (!signal.aborted) status.textContent = lines.map((line) => line.textContent).join('. ');
+      }, REACT_MS);
+    }
     else card.focus({ preventScroll: true });
     update();
     // A long text scrolls. The keyboard has to get there too.

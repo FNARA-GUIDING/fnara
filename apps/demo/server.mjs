@@ -77,7 +77,8 @@ createServer(async (request, response) => {
     const { pathname } = url;
     const { status = 200, headers = {}, body } = (await answer(request.headers.host, pathname)) ?? { status: 404, body: 'Not found' };
     const type = status === 404 ? 'text/plain' : (TYPES[extname(pathname)] ?? 'text/html');
-    response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', ...headers }).end(body);
+    // Not `no-store`: then the browser never keeps a page for its back button, which most sites allow.
+    response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-cache', ...headers }).end(body);
   } catch (error) {
     console.error(error);
     response.writeHead(500, { 'content-type': 'text/plain' }).end('The demo site failed. Is the SDK built?');

@@ -79,6 +79,32 @@ const addFocusMenu = (page: Page) =>
     });
     addEventListener('pointerdown', (event) => box.contains(event.target as Node) || (menu.hidden = true), true);
   });
+/**
+ * A popover that is not modal: opening puts the focus on its first field, and it closes when the focus or a press goes
+ * elsewhere. `attributes` say what it is. Like most libraries, it is not next to its button.
+ */
+const addPopover = (page: Page, attributes: string) =>
+  page.evaluate((attributes) => {
+    document.querySelector('main')!.insertAdjacentHTML('beforeend', '<button id="opener">Filter</button>');
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `<div id="pop" ${attributes} hidden><input id="first" aria-label="Name"><button id="second">Apply</button><button id="third">Clear</button></div>`,
+    );
+    const pop = document.querySelector<HTMLElement>('#pop')!;
+    // The card must be placed in the window, not in this box.
+    Object.assign(pop.style, { position: 'absolute', inset: '200px auto auto 40px', transform: 'translateX(10px)', overflow: 'hidden' });
+    const opener = document.querySelector<HTMLElement>('#opener')!;
+    opener.dataset.clicks = '0';
+    opener.addEventListener('click', () => {
+      opener.dataset.clicks = `${Number(opener.dataset.clicks) + 1}`;
+      pop.hidden = false;
+      if (pop.popover) pop.showPopover();
+      document.querySelector<HTMLElement>('#first')!.focus();
+    });
+    const close = (event: Event) => pop.contains(event.target as Node) || (pop.hidden = true);
+    document.addEventListener('focusin', close);
+    document.addEventListener('pointerdown', close);
+  }, attributes);
 const clicksOnOpener = async (page: Page) => Number(await page.locator('#opener').getAttribute('data-clicks'));
 
 /** Once it stopped moving. */
@@ -361,6 +387,90 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
         await expect(page.locator('#first')).toBeFocused();
         await page.locator('#second').click();
         await expect(card(page, 'three')).toBeVisible();
+      });
+
+      for (const [kind, attributes] of [
+        ['a dialog', 'role="dialog" aria-label="Filter"'],
+        ['a popover of the browser', 'popover'],
+        ['a box without a role', ''],
+      ] as const) {
+        test(`stay in a popover that the step before opened, and that closes without the focus: ${kind}`, async ({ page }) => {
+          await serve(page, [step('one', css('#opener'), { advance: { type: 'click' } }), step('two', css('#second')), step('three', css('#third')), step('four')]);
+          await page.goto('/home');
+          await addPopover(page, attributes);
+          await start(page);
+          await expect(card(page, 'one')).toBeVisible();
+          await page.locator('#opener').click();
+          for (const name of ['two', 'three']) {
+            await expect(card(page, name)).toBeVisible();
+            await page.waitForTimeout(700);
+            await expect(card(page, name)).toBeVisible();
+            await expect(page.locator('#pop')).toBeVisible();
+            await expect(page.locator('#first')).toBeFocused();
+            await expect(page.getByRole('status')).toContainText(name);
+            const element = page.locator(name === 'two' ? '#second' : '#third');
+            expect((await boxOf(page, spot(page))).x).toBeCloseTo((await element.boundingBox())!.x - 6, 0);
+            await expectInside(page);
+            await next(page);
+          }
+          await expect(card(page, 'four')).toBeVisible();
+          expect(await clicksOnOpener(page)).toBe(1);
+          expect(await page.evaluate(() => document.querySelector('#fnara-overlay-root')!.parentElement!.tagName)).toBe('BODY');
+        });
+      }
+
+      test('stay in a popover that keeps the focus on its button', async ({ page }) => {
+        await serve(page, [step('one', css('#opener'), { advance: { type: 'click' } }), step('two', css('#second')), step('three', css('#third'))]);
+        await page.goto('/home');
+        await page.evaluate(() => {
+          document.querySelector('main')!.insertAdjacentHTML(
+            'beforeend',
+            `<button id="opener" aria-expanded="false" aria-controls="panel">Filter</button>
+             <div id="panel" hidden><button id="second">Apply</button><button id="third">Clear</button></div>`,
+          );
+          const [opener, panel] = ['#opener', '#panel'].map((id) => document.querySelector<HTMLElement>(id)!) as [HTMLElement, HTMLElement];
+          const show = (isOpen: boolean) => {
+            panel.hidden = !isOpen;
+            opener.ariaExpanded = `${isOpen}`;
+          };
+          opener.addEventListener('click', () => show(true));
+          document.addEventListener('focusin', ({ target }) => target === opener || panel.contains(target as Node) || show(false));
+        });
+        await start(page);
+        await expect(card(page, 'one')).toBeVisible();
+        await page.locator('#opener').click();
+        for (const name of ['two', 'three']) {
+          await expect(card(page, name)).toBeVisible();
+          await page.waitForTimeout(700);
+          await expect(card(page, name)).toBeVisible();
+          await expect(page.locator('#panel')).toBeVisible();
+          await expect(page.locator('#opener')).toBeFocused();
+          await next(page);
+        }
+        await expectNoTrace(page);
+      });
+
+      test('in a popover can be done with the keyboard alone', async ({ page }) => {
+        await serve(page, [step('one', css('#opener'), { advance: { type: 'click' } }), step('two', css('#second')), step('three', css('#third'))]);
+        await page.goto('/home');
+        await addPopover(page, 'role="dialog" aria-label="Filter"');
+        await start(page);
+        await expect(card(page, 'one')).toBeVisible();
+        await page.locator('#opener').focus();
+        await page.keyboard.press('Enter');
+        const press = async (name: string) => {
+          const button = card(page, name).getByRole('button', { name: 'Next' });
+          await expect(button).toBeVisible();
+          for (let i = 0; i < 6 && !(await button.evaluate((element) => element.matches(':focus'))); i++) await page.keyboard.press('Tab');
+          await expect(button).toBeFocused();
+          await page.keyboard.press('Enter');
+        };
+        await press('two');
+        await expect(page.locator('#pop')).toBeVisible();
+        await press('three');
+        await expectNoTrace(page);
+        expect(await progressOf(page)).toBe('completed');
+        expect(await clicksOnOpener(page)).toBe(1);
       });
 
       test('give up on a menu that never stays open, after a few clicks', async ({ page }) => {
@@ -726,3 +836,36 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
     });
   });
 }
+
+test.describe('a page that the browser brings back as it was', () => {
+  for (const isFinished of [true, false]) {
+    test(`does not show an old step of a tour that ${isFinished ? 'was finished' : 'got further'} on the next page`, async ({ playwright, baseURL }) => {
+      // Playwright turns that off, and its small headless browser does not have it.
+      const browser = await playwright.chromium.launch({ channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] });
+      const page = await browser.newPage({ baseURL: baseURL! });
+      await page.addInitScript(() => addEventListener('pageshow', (event) => (document.documentElement.dataset.kept = `${event.persisted}`)));
+      await play(page, [step('one', css('nav a[href="/strict"]'), { advance: { type: 'click' } }), step('two'), step('three')]);
+      await expect(card(page, 'one')).toBeVisible();
+      await page.getByRole('link', { name: 'Strict policy' }).click();
+      await expect(card(page, 'two')).toBeVisible();
+      await expect(page).toHaveURL('/strict');
+      await next(page);
+      await expect(card(page, 'three')).toBeVisible();
+      if (isFinished) await next(page);
+      await page.evaluate(() => history.back());
+      await expect(page.locator('html')).toHaveAttribute('data-kept', 'true');
+      await expect(page).toHaveURL('/home');
+      if (isFinished) {
+        // Longer than a page that is left waits for the next one.
+        await page.waitForTimeout(5500);
+        await expectNoTrace(page);
+        expect(await progressOf(page)).toBe('completed');
+      } else {
+        await expect(card(page, 'three')).toBeVisible();
+        await page.waitForTimeout(5500);
+        await expect(card(page, 'three')).toBeVisible();
+      }
+      await browser.close();
+    });
+  }
+});

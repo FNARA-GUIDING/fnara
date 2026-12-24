@@ -1,7 +1,7 @@
 import type { ElementTarget } from '@fnara/contracts';
 import pointer from '@fnara/contracts/fixtures/pointer.json';
 import fixture from '@fnara/contracts/fixtures/release.json';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { createCore, type Core } from './core.js';
 import { findElement, waitForElement } from './finder.js';
 import type { Player, PlayerContext } from './players.js';
@@ -25,6 +25,7 @@ const loadPlayer = vi.fn();
 const stop = vi.fn();
 const onRoute = vi.fn();
 let requests: string[];
+let added: MockInstance<typeof addEventListener>;
 /** Errors that got out of the SDK. */
 const escaped = vi.fn();
 
@@ -45,8 +46,12 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetch);
   addEventListener('error', escaped);
   addEventListener('unhandledrejection', escaped);
+  added = vi.spyOn(globalThis, 'addEventListener');
 });
 afterEach(() => {
+  // A core lives as long as its page. The ones of earlier tests must not come back too.
+  for (const [type, listener] of added.mock.calls) if (/^page(hide|show)$/.test(type)) removeEventListener(type, listener as EventListener);
+  added.mockRestore();
   Object.assign(history, { pushState, replaceState });
   removeEventListener('error', escaped);
   removeEventListener('unhandledrejection', escaped);
@@ -254,6 +259,34 @@ describe('core', () => {
     core.start(TOUR);
     await settle();
     expect(player.mock.calls[2]![1].steps).toEqual([]);
+  });
+
+  it.each<[string, ((saveSteps: PlayerContext['saveSteps']) => void), string[] | undefined]>([
+    ['is over', (saveSteps) => saveSteps([], false), undefined],
+    ['got further', (saveSteps) => saveSteps(['hello', 'create', 'name'], true), ['hello', 'create', 'name']],
+  ])('a page that the browser kept and brings back drops its old tour, which meanwhile %s', async (_, meanwhile, steps) => {
+    const core = create();
+    core.start(TOUR);
+    await settle();
+    const { saveSteps, emit } = context();
+    emit({ type: 'guide_shown' });
+    saveSteps(['hello', 'create'], true);
+    dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    expect(stop).toHaveBeenCalledOnce();
+    // What another page did.
+    meanwhile(saveSteps);
+    player.mockClear();
+    dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    await settle();
+    expect(player.mock.calls.map(([, { steps }]) => steps)).toEqual(steps ? [steps] : []);
+    expect(core.events.entries).toHaveLength(1);
+  });
+
+  it('the first `pageshow` of a page changes nothing', async () => {
+    create().start(TOUR);
+    await settle();
+    dispatchEvent(new PageTransitionEvent('pageshow'));
+    expect(stop).not.toHaveBeenCalled();
   });
 
   it('does not show a guide that was still loading at reset', async () => {

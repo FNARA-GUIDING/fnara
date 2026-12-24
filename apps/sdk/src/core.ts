@@ -152,14 +152,19 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     }
   });
 
+  /** Takes every guide off the page. They record nothing. */
+  function stopAll(): void {
+    const stopping = [...active.values()];
+    active.clear();
+    for (const { playing } of stopping) guard(() => playing?.stop())();
+  }
+
   /** The person left: nothing chosen for them, or asked by them, may show any more. */
   function endSession(): void {
     session++;
     placeInTour.clear();
-    const stopping = [...active.values()];
-    active.clear();
     appeared.clear();
-    for (const { playing } of stopping) guard(() => playing?.stop())();
+    stopAll();
   }
 
   async function decide(cause: Cause): Promise<void> {
@@ -200,6 +205,15 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
   // Guarded apart: a host that froze `history` still gets its guides on page load.
   guard(watchRoute)(guard(page));
   guard(page)();
+  // The browser can keep a page it leaves, and bring it back as it was. By then a guide in here is out of date:
+  // the person may have finished it on another page. So it goes, and coming back counts as a page load.
+  for (const type of ['pagehide', 'pageshow'] as const) {
+    addEventListener(type, guard(({ persisted }: PageTransitionEvent) => {
+      if (!persisted) return;
+      stopAll();
+      if (type === 'pageshow') return page();
+    }));
+  }
 
   return {
     events,
