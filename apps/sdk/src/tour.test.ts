@@ -39,6 +39,8 @@ function play(steps: TourStep[], more: Partial<PlayerContext> = {}): Playing | u
     saveSteps,
     opened: [],
     saveOpened: vi.fn(),
+    doneItems: () => [],
+    itemClicked: vi.fn(),
     ended,
     ...more,
   };

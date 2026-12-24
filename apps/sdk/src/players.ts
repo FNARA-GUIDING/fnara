@@ -28,6 +28,10 @@ export interface PlayerContext {
   opened: string[];
   /** Keeps `opened` over a page load. An empty list forgets them. */
   saveOpened(ids: string[]): void;
+  /** Checklists only. Ids of the finished items, also of some that the list no longer has. */
+  doneItems(): string[];
+  /** The person clicked an item. Ticks it when that is what it waits for. */
+  itemClicked(itemId: string): void;
   /** The flow ended by itself. The core forgets it and does not call `stop`. */
   ended(): void;
 }
@@ -38,6 +42,10 @@ export interface Playing {
   stop(): void;
   /** The address changed. */
   onRoute?(): void;
+  /** Checklists only. `doneItems` changed. */
+  onItems?(): void;
+  /** Someone asked for this flow while it was on the page already. */
+  onAsked?(): void;
 }
 
 /** Shows one flow. Returns nothing when there is nothing to show. Wrap own event listeners in `guard`. */

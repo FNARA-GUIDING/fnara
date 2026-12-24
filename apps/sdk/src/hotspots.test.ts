@@ -43,6 +43,8 @@ function play(hotspots: Hotspot[], more: Partial<PlayerContext> = {}, targeting:
     saveSteps: vi.fn(),
     opened: [],
     saveOpened,
+    doneItems: () => [],
+    itemClicked: vi.fn(),
     ended,
     ...more,
   })!;

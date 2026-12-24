@@ -581,20 +581,20 @@ describe('merging progress', () => {
     ['dismissed', 'started', 'dismissed'],
     ['dismissed', 'completed', 'completed'],
   ])('keeps the furthest state: here %s, there %s', (here, there, expected) => {
-    expect(mergeFlows({ a: { state: here, shownAt: at } }, server(there), new Set(), at).a!.state).toBe(expected);
+    expect(mergeFlows({ a: { state: here, shownAt: at } }, server(there), new Set(), at).flows.a!.state).toBe(expected);
   });
 
   it('lets the server rule once it had the entry and nothing is on the way', () => {
     const local = { a: { state: 'completed' as const, shownAt: 1, endedAt: 2, synced: true } };
-    expect(mergeFlows(local, server('started'), new Set(), at).a).toEqual({ state: 'started', shownAt: at, synced: true });
-    expect(mergeFlows(local, [], new Set(), at)).toEqual({});
-    expect(mergeFlows(local, [], new Set(['a']), at)).toEqual(local);
-    expect(mergeFlows({ a: { ...local.a, sentAt: at - 59_000 } }, [], new Set(), at)).toHaveProperty('a');
-    expect(mergeFlows({ a: { ...local.a, sentAt: at - 61_000 } }, [], new Set(), at)).toEqual({});
+    expect(mergeFlows(local, server('started'), new Set(), at).flows.a).toEqual({ state: 'started', shownAt: at, synced: true });
+    expect(mergeFlows(local, [], new Set(), at).flows).toEqual({});
+    expect(mergeFlows(local, [], new Set(['a']), at).flows).toEqual(local);
+    expect(mergeFlows({ a: { ...local.a, sentAt: at - 59_000 } }, [], new Set(), at).flows).toHaveProperty('a');
+    expect(mergeFlows({ a: { ...local.a, sentAt: at - 61_000 } }, [], new Set(), at).flows).toEqual({});
   });
 
   it('keeps what the server never had', () => {
-    expect(mergeFlows({ a: { state: 'completed', shownAt: 1 } }, [], new Set(), at)).toHaveProperty('a');
+    expect(mergeFlows({ a: { state: 'completed', shownAt: 1 } }, [], new Set(), at).flows).toHaveProperty('a');
   });
 });
 
@@ -1149,7 +1149,7 @@ describe('a time later than now', () => {
 
   it('of the last sending does not keep a reset from being followed', () => {
     const local = { [TOUR]: { state: 'completed' as const, shownAt: 1, synced: true, sentAt: Date.now() + HOUR } };
-    expect(mergeFlows(local, [], new Set(), Date.now())).toEqual({});
+    expect(mergeFlows(local, [], new Set(), Date.now()).flows).toEqual({});
   });
 });
 
