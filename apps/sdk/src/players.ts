@@ -2,6 +2,7 @@ import type { Flow, FlowType, Release } from '@fnara/contracts';
 import type { FlowEventInput } from './events.js';
 import { loadScript, origin } from './files.js';
 import type { FindElement, waitForElement } from './finder.js';
+import { playTour } from './tour.js';
 
 /** What a player gets from the core. */
 export interface PlayerContext {
@@ -18,6 +19,12 @@ export interface PlayerContext {
   waitFor: typeof waitForElement;
   emit(event: FlowEventInput): void;
   startFlow(flowId: string): void;
+  /** Someone asked for this flow, so it may take the place of another. */
+  asked: boolean;
+  /** Tours only. Ids of the steps the person already saw in this tab, the current one last. Empty: start at the first. */
+  steps: string[];
+  /** Keeps `steps` over a page load. `isOpen`: the tour goes on by itself on the next page. An empty list forgets them. */
+  saveSteps(steps: string[], isOpen: boolean): void;
   /** The flow ended by itself. The core forgets it and does not call `stop`. */
   ended(): void;
 }
@@ -41,8 +48,8 @@ declare global {
   var FnaraParts: { [T in FlowType]?: { play: PlayerOf<T> } } | undefined;
 }
 
-/** Players inside the core file: tour, announcement and hotspot, once they exist. */
-const builtIn: { [T in FlowType]?: PlayerOf<T> } = {};
+/** Players inside the core file: tour, and later announcement and hotspot. */
+const builtIn: { [T in FlowType]?: PlayerOf<T> } = { tour: playTour };
 
 /** Players in a file of their own. */
 const separate: { [T in FlowType]?: string } = {

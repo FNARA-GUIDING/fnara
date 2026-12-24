@@ -1,7 +1,7 @@
 import release from '@fnara/contracts/fixtures/release.json' with { type: 'json' };
 import { expect, test, type Page } from '@playwright/test';
 
-/** Loads the built SDK in a real browser. Showing a tour is tested with the tour player (#18). */
+/** Loads the built SDK in a real browser. What a tour shows is tested in `tour.spec.ts`. */
 
 /** The release the SDK accepted. It stores one only after checking it. */
 const acceptedRelease = (page: Page) =>
