@@ -45,8 +45,8 @@ export class GuidesController {
 
   @Delete(':guideId')
   @HttpCode(204)
-  delete(@CurrentProjectId() projectId: string, @GuideId() id: string): Promise<void> {
-    return this.guides.delete(projectId, id);
+  delete(@CurrentProjectId() projectId: string, @CurrentAccount() me: Account, @GuideId() id: string): Promise<void> {
+    return this.guides.delete(projectId, me.id, id);
   }
 
   @Put(':guideId/draft')
@@ -66,26 +66,33 @@ export class GuidesController {
 
   @Post(':guideId/pause')
   @HttpCode(200)
-  pause(@CurrentProjectId() projectId: string, @GuideId() id: string): Promise<Guide> {
-    return this.guides.changeStage(projectId, id, 'pause');
+  pause(@CurrentProjectId() projectId: string, @CurrentAccount() me: Account, @GuideId() id: string): Promise<Guide> {
+    return this.guides.changeStage(projectId, me.id, id, 'pause');
   }
 
   @Post(':guideId/resume')
   @HttpCode(200)
-  resume(@CurrentProjectId() projectId: string, @GuideId() id: string): Promise<Guide> {
-    return this.guides.changeStage(projectId, id, 'resume');
+  resume(@CurrentProjectId() projectId: string, @CurrentAccount() me: Account, @GuideId() id: string): Promise<Guide> {
+    return this.guides.changeStage(projectId, me.id, id, 'resume');
+  }
+
+  /** Back to a draft that was never live. Its versions stay in the history. */
+  @Post(':guideId/unpublish')
+  @HttpCode(200)
+  unpublish(@CurrentProjectId() projectId: string, @CurrentAccount() me: Account, @GuideId() id: string): Promise<Guide> {
+    return this.guides.changeStage(projectId, me.id, id, 'unpublish');
   }
 
   @Post(':guideId/archive')
   @HttpCode(200)
-  archive(@CurrentProjectId() projectId: string, @GuideId() id: string): Promise<Guide> {
-    return this.guides.changeStage(projectId, id, 'archive');
+  archive(@CurrentProjectId() projectId: string, @CurrentAccount() me: Account, @GuideId() id: string): Promise<Guide> {
+    return this.guides.changeStage(projectId, me.id, id, 'archive');
   }
 
   @Post(':guideId/unarchive')
   @HttpCode(200)
-  unarchive(@CurrentProjectId() projectId: string, @GuideId() id: string): Promise<Guide> {
-    return this.guides.changeStage(projectId, id, 'unarchive');
+  unarchive(@CurrentProjectId() projectId: string, @CurrentAccount() me: Account, @GuideId() id: string): Promise<Guide> {
+    return this.guides.changeStage(projectId, me.id, id, 'unarchive');
   }
 
   @Get(':guideId/changes')

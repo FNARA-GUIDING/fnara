@@ -50,7 +50,7 @@ fnara/
 │  └─ dev/                      gateway config, roles.sql, migration script, env defaults
 ├─ supabase/                config.toml, seed.sql, migrations/, tests/
 ├─ scripts/                 check-boundaries.mjs, check-size.mjs, release.mjs
-├─ docs/env.md
+├─ docs/env.md, docs/publishing.md
 ├─ turbo.json, pnpm-workspace.yaml, package.json, eslint.config.mjs
 ├─ CHANGELOG.md, .env.example, .nvmrc, .dockerignore
 └─ AGENTS.md, CONTRIBUTING.md, README.md
@@ -141,11 +141,19 @@ Each app also gets its own `.env.example` or env notes.
 
 Guides (`apps/api/src/guides`):
 
-- **Drafts** may be unfinished. `checkGuideDraft` refuses only a wrong shape and characters that Postgres cannot store. Publishing must use
-  `finishedGuideSchemas`, and check that every `flowId` is a guide of the project: a draft may name one that was deleted.
+- **Drafts** may be unfinished. `checkGuideDraft` refuses only a wrong shape and characters that Postgres cannot store. Publishing checks the rest.
 - **Saving** names the revision it started from. An older one gets 409 with the name of the person who saved last.
-- **The live version** moves only when someone publishes. Pause, archive and restore leave it where it is.
+- **The live version** moves only when someone publishes. Pause, archive and restore leave it where it is. Unpublish takes it off.
 - **Deleting** is refused while the draft or live version of another item holds the guide's id in a `flowId`.
+
+Publishing (`apps/api/src/releases`, for users of the API: `docs/publishing.md`):
+
+- **Anything that changes what people see** calls `lockProject` first and `requestRelease` in the same transaction. That lock always comes before others.
+- **`Publisher`** publishes for real, checks everything that is then live together, and rolls back when there is a problem or it was only a check.
+- **`ReleaseWorker`** runs inside every instance of the API. The unique index on `building` keeps it to one build per project. The pointer is written last, under the project lock,
+  and only by a build that nobody overtook. A build whose instance disappeared is taken over after two minutes.
+- **`buildRelease`** reads only live versions and drops links to guides that are not live. Articles and updates are still empty in the file.
+- Translations are published with the item, under the keys of `Translation` in the contracts. An outdated line is still used.
 
 `pnpm test` runs without Docker. `*.int-spec.ts` runs against the local stack with `pnpm test:api`.
 

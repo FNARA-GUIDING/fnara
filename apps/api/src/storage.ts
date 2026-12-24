@@ -11,6 +11,15 @@ export interface StoredFile {
   created_at: string;
 }
 const PAGE = 500;
+const YEAR_SECONDS = 31_536_000;
+
+interface WriteOptions {
+  /** How long browsers and the CDN keep the file. */
+  maxAgeSeconds?: number;
+  /** False: refused when there is a file already. */
+  replace?: boolean;
+  timeoutMs?: number;
+}
 
 /** Supabase Storage, as the server. */
 @Injectable()
@@ -27,7 +36,7 @@ export class Storage implements OnApplicationBootstrap {
   }
 
   onApplicationBootstrap(): void {
-    if (!this.available) new Logger('Storage').warn('SUPABASE_SERVICE_ROLE_KEY is not set: pictures cannot be uploaded');
+    if (!this.available) new Logger('Storage').warn('SUPABASE_SERVICE_ROLE_KEY is not set: pictures cannot be uploaded, and nothing can be published');
   }
 
   publicUrl(bucket: 'assets' | 'releases', key: string): string {
@@ -45,10 +54,16 @@ export class Storage implements OnApplicationBootstrap {
     return this.send('GET', `/object/${bucket}/${key}`, undefined, { allowMissing: true });
   }
 
-  /** Replaces a file that is there already. Browsers keep it for a year. */
-  async write(bucket: Bucket, key: string, body: Buffer, type: string): Promise<void> {
+  async write(
+    bucket: Bucket,
+    key: string,
+    body: Buffer,
+    type: string,
+    { maxAgeSeconds = YEAR_SECONDS, replace = true, timeoutMs }: WriteOptions = {},
+  ): Promise<void> {
     await this.send('POST', `/object/${bucket}/${key}`, new Uint8Array(body), {
-      headers: { 'content-type': type, 'cache-control': 'max-age=31536000', 'x-upsert': 'true' },
+      headers: { 'content-type': type, 'cache-control': `max-age=${maxAgeSeconds}`, 'x-upsert': String(replace) },
+      timeoutMs,
     });
   }
 
@@ -84,7 +99,7 @@ export class Storage implements OnApplicationBootstrap {
     method: string,
     path: string,
     body?: string | Uint8Array<ArrayBuffer>,
-    { headers, allowMissing = false }: { headers?: Record<string, string>; allowMissing?: boolean } = {},
+    { headers, allowMissing = false, timeoutMs = 30_000 }: { headers?: Record<string, string>; allowMissing?: boolean; timeoutMs?: number } = {},
   ): Promise<Buffer | undefined> {
     const key = this.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!key) throw new ApiError('unavailable', undefined, { cause: new Error('SUPABASE_SERVICE_ROLE_KEY is not set') });
@@ -95,7 +110,7 @@ export class Storage implements OnApplicationBootstrap {
         method,
         body,
         headers: { 'content-type': 'application/json', ...headers, apikey: key, authorization: `Bearer ${key}` },
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       // Storage can still stop halfway through the body.
       answer = Buffer.from(await response.arrayBuffer());
