@@ -193,7 +193,7 @@ describe('CORS', () => {
 
   it('lets allowed websites call /sdk, and only them', async () => {
     expect(await allowed('/sdk/test', CUSTOMER)).toBe(CUSTOMER);
-    expect(await allowed('/SDK/events', CUSTOMER)).toBe(CUSTOMER);
+    expect(await allowed('/SDK/test', CUSTOMER)).toBe(CUSTOMER);
     expect(await allowed('/sdk/test', DASHBOARD)).toBeNull();
   });
 

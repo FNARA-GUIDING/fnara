@@ -14,12 +14,19 @@ const { API_URL, PROJECT_KEY, ORIGIN, DATABASE_URL, FAKE_ADDRESSES } = process.e
 if (!API_URL || !PROJECT_KEY || !ORIGIN || !DATABASE_URL) throw new Error('Set API_URL, PROJECT_KEY, ORIGIN and DATABASE_URL');
 const [rate = 500, seconds = 60, size = 50] = process.argv.slice(2).map(Number);
 
-const db = new Client({ connectionString: DATABASE_URL });
-await db.connect();
+/** Not connected while sending, so that the database can be restarted in the middle of a test. */
+async function connect() {
+  const client = new Client({ connectionString: DATABASE_URL });
+  await client.connect();
+  return client;
+}
+
+let db = await connect();
 const { rows: flows } = await db.query(
   `select f.id from flows f join project_keys k using (project_id) where k.value = $1 limit 20`,
   [PROJECT_KEY],
 );
+await db.end();
 if (!flows.length) throw new Error('The project needs a guide');
 const run = crypto.randomUUID();
 const total = Math.round((rate * seconds) / size);
@@ -64,6 +71,7 @@ const took = (performance.now() - start) / 1000;
 
 const sent = total * size;
 const until = performance.now() + 30_000;
+db = await connect();
 let stored = await count();
 while (stored < sent && performance.now() < until) {
   await wait(100);

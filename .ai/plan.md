@@ -124,7 +124,6 @@ Each app also gets its own `.env.example` or env notes.
   A route adds `@Public()` and gets its project from `@SdkProjectId()`. Keys and websites are kept in memory for 30 seconds, so a removal
   reaches every instance within a minute. Limits are counted in memory too: each instance of the API has its own.
 - **Keys.** A new project needs `ProjectKeys.create(tx, projectId, 'public')`. `signingSecrets(projectId)` gives every secret to check a signature with.
-
 - **Events.** `POST /sdk/events` checks a batch, puts it in memory and answers 202. `EventWriter` writes in groups every 200 ms, tries again while
   the database is away, and empties itself before a stop. A process that is killed loses what it had not written, at most a moment's worth when the
   database is healthy. When 50,000 events wait, the answer is 503 and the SDK sends again later. The event id makes that safe: only an event that was not

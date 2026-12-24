@@ -136,9 +136,9 @@ describe('POST /sdk/events', () => {
     await vi.waitFor(() => expect(api.names()).toEqual(['a', 'b']), 3_000);
   });
 
-  it('loses only the event that the database refuses', async () => {
+  it.each(['21000', '22P02', '23503', '54000'])('loses only the event that the database refuses with %s', async (code) => {
     api.state.before = async (group) => {
-      if (group.some((event) => event.name === 'bad')) throw Object.assign(new DatabaseError('no', 1, 'error'), { code: '23503' });
+      if (group.some((event) => event.name === 'bad')) throw Object.assign(new DatabaseError('no', 1, 'error'), { code });
     };
     await api.send([custom('a'), custom('b'), custom('bad'), custom('c')]);
     await api.writer.flush();

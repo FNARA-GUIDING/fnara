@@ -100,5 +100,5 @@ export class EventWriter implements BeforeApplicationShutdown {
   }
 }
 
-/** Class 22 and 23: a value or a reference that will not get better. Anything else may work the next time. */
-const isRefusal = (error: unknown) => error instanceof DatabaseError && /^2[23]/.test(error.code ?? '');
+/** Values, references or sizes (classes 21, 22, 23 and 54) that will not get better. Anything else may work the next time. */
+const isRefusal = (error: unknown) => error instanceof DatabaseError && /^(2[123]|54)/.test(error.code ?? '');
