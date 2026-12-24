@@ -1,3 +1,5 @@
+import type { UpdateReaction } from './updates.js';
+
 interface EventBase {
   /** UUID made by the client. The same id counts once. */
   id: string;
@@ -107,4 +109,20 @@ export interface EventBatchAnswer {
   accepted: number;
   /** Not valid, or from a clock that is far off. Sending these again does not help. */
   refused: number;
+}
+
+/** `POST /sdk/article-feedback`: whether an article helped. The last answer of a person counts. */
+export interface ArticleFeedbackRequest {
+  projectKey: string;
+  person: EventPerson;
+  articleId: string;
+  helpful: boolean;
+}
+
+/** `POST /sdk/update-reaction`. The last reaction of a person counts, and null takes it back. */
+export interface UpdateReactionRequest {
+  projectKey: string;
+  person: EventPerson;
+  updateId: string;
+  reaction: UpdateReaction | null;
 }

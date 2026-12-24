@@ -1,6 +1,8 @@
 import type { Block, Flow, FlowType, GuideDraft, Language, Release, Theme } from '@fnara/contracts';
-import { flowSchema, hasButton, hasWayOn, isTranslatable, releaseSchema } from '@fnara/contracts/schemas';
+import { flowSchema, hasButton, hasWayOn, isTranslatable, productUpdateSchema, releaseSchema } from '@fnara/contracts/schemas';
 import { z } from 'zod';
+import { articleIndex, type LiveArticle, type LiveCollection } from '../articles/article-files.js';
+import { type LiveUpdate, toProductUpdate } from '../updates/live-updates.js';
 
 /** The live version of a guide that people can see. */
 export interface LiveGuide {
@@ -20,20 +22,34 @@ export interface LiveContent {
   hoursBetween: number | null;
   languages: (Language & { isMain: boolean })[];
   guides: LiveGuide[];
+  updates: LiveUpdate[];
+  articles: LiveArticle[];
+  collections: LiveCollection[];
 }
 
+/** Where files are, from their path. */
+export interface Addresses {
+  picture: (key: string) => string;
+  article: (path: string) => string;
+}
+/** For a check, before anything is written. */
+const NOWHERE: Addresses = { picture: (key) => `https://nowhere.invalid/${key}`, article: (path) => `https://nowhere.invalid/${path}` };
+
 /** The release file. Throws a `ZodError` when the content cannot be shown to people. */
-export function buildRelease(content: LiveContent, number: number): Release {
-  const release = assemble(content, number);
-  // What comes next relies on the shape of the guides.
-  z.strictObject({ flows: z.array(flowSchema) }).parse({ flows: release.flows });
+export function buildRelease(content: LiveContent, number: number, addresses?: Addresses): Release {
+  const release = assemble(content, number, addresses);
+  // What comes next relies on the shape of the guides and updates.
+  z.strictObject({ flows: z.array(flowSchema), updates: z.array(productUpdateSchema) }).parse({ flows: release.flows, updates: release.updates });
   release.flows = withoutDeadLinks(release.flows);
+  const live = new Set(release.flows.map(({ id }) => id));
+  release.updates = release.updates.map((update) => ({ ...update, blocks: dropButtons(update.blocks, live) }));
   // A dropped link takes its own texts with it.
   return releaseSchema.parse(withKnownTexts(release));
 }
 
 /** Everything that is live, with links to paused guides still in it. */
-export function assemble({ theme, maxPerDay, hoursBetween, languages, guides }: LiveContent, number: number): Release {
+export function assemble(content: LiveContent, number: number, addresses = NOWHERE): Release {
+  const { theme, maxPerDay, hoursBetween, languages, guides, updates, articles } = content;
   const main = languages.find(({ isMain }) => isMain) ?? { code: 'en', direction: 'ltr' };
   return withKnownTexts({
     schemaVersion: 1,
@@ -44,11 +60,11 @@ export function assemble({ theme, maxPerDay, hoursBetween, languages, guides }: 
       main: { code: main.code, direction: main.direction },
       translations: languages
         .filter(({ code, isMain }) => !isMain && code !== main.code)
-        .map(({ code, direction }) => ({ code, direction, texts: Object.assign({}, ...guides.map(({ translations }) => translations[code])) as Record<string, string> })),
+        .map(({ code, direction }) => ({ code, direction, texts: Object.assign({}, ...[...guides, ...updates, ...articles].map(({ translations }) => translations[code])) as Record<string, string> })),
     },
     flows: guides.map(({ id, type, version, body }) => ({ id, type, version, targeting: body.targeting, content: body.content }) as Flow),
-    updates: [],
-    articles: { collections: [], items: [], searchFiles: {} },
+    updates: updates.map((update) => toProductUpdate(update, addresses.picture)),
+    articles: articleIndex(content, main.code, addresses.article),
   });
 }
 

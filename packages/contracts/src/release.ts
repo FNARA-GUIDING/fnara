@@ -16,6 +16,7 @@ export interface Release {
   languages: Languages;
   frequency: FrequencyLimits;
   flows: Flow[];
+  /** The newest 100. */
   updates: ProductUpdate[];
   articles: ArticleIndex;
 }
@@ -48,6 +49,7 @@ export interface Translation extends Language {
    * The key is the path to the text from the top of the release, with the `id` in place of the
    * list position: `flows.<flowId>.content.steps.<stepId>.blocks.<blockId>.text`,
    * `updates.<updateId>.title`, `articles.items.<articleId>.title`.
+   * Inside an article: `articles.items.<articleId>.blocks.<blockId>.html`. Those are in its file, never in the release.
    */
   texts: Record<string, string>;
 }
@@ -72,9 +74,10 @@ export interface ProductUpdate {
 
 /** Lists the articles. Their content and the search data are separate static files. */
 export interface ArticleIndex {
+  /** Only those with an article in them, or in a collection inside them. */
   collections: ArticleCollection[];
   items: ArticleEntry[];
-  /** Language code to address. Always has the main language when there are articles. */
+  /** Language code to address of an `ArticleSearchFile`. Always has the main language when there are articles. */
   searchFiles: Record<string, string>;
 }
 
@@ -88,7 +91,45 @@ export interface ArticleCollection {
 export interface ArticleEntry {
   id: string;
   title: string;
+  summary?: string;
   collectionId?: string;
-  /** Language code to address. Always has the main language. */
+  /** Language code to address of an `ArticleFile`. Always has the main language. Others only when something is translated. */
   files: Record<string, string>;
+}
+
+/** One article in one language. Public, and never changed after upload. */
+export interface ArticleFile {
+  id: string;
+  title: string;
+  summary?: string;
+  /** Buttons only open a page or start a flow. Leave out one whose flow is not in the release: it may be paused. */
+  blocks: ArticleBlock[];
+}
+
+export type ArticleBlock = Block | RichTextBlock;
+
+/**
+ * The only text that is markup. The API cleans it, so it can go into a page as it is. What is left:
+ * - `h2` to `h4`, `p`, `br`, `hr`, `ul`, `ol`, `li`, `blockquote`, `pre`, `strong`, `em`, `u`, `s`, `code`
+ * - `a` with an `href` that a button could open too
+ * - `img` with `src` and `alt`
+ * - `aside data-tone="info"`, `"tip"` or `"warning"`: a callout
+ */
+export interface RichTextBlock {
+  type: 'html';
+  id: string;
+  html: string;
+}
+
+/** To search the articles in one language. Loaded when someone searches. */
+export interface ArticleSearchFile {
+  items: ArticleSearchEntry[];
+}
+
+export interface ArticleSearchEntry {
+  id: string;
+  title: string;
+  summary?: string;
+  /** Every word in the content once, in lowercase, with spaces between. Not a text to show. */
+  words: string;
 }

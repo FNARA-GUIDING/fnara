@@ -13,10 +13,10 @@ import {
 import { targetingSchema } from './targeting.js';
 
 /** Postgres refuses a NUL character. Half an emoji is left when a text is cut at a fixed length; JSON with it is refused too. */
-const isStorable = (value: string) => !value.includes('\0') && !/\p{Surrogate}/u.test(value);
-const NOT_STORABLE = 'Contains a broken character. Remove it and try again';
+export const isStorable = (value: string) => !value.includes('\0') && !/\p{Surrogate}/u.test(value);
+export const NOT_STORABLE = 'Contains a broken character. Remove it and try again';
 
-const nameSchema = z.string().trim().min(1, 'Must not be empty').max(200).refine(isStorable, NOT_STORABLE);
+export const nameSchema = z.string().trim().min(1, 'Must not be empty').max(200).refine(isStorable, NOT_STORABLE);
 /** Up to the largest integer of Postgres. */
 const revisionSchema = z.number().int().positive().max(2_147_483_647);
 
@@ -56,15 +56,20 @@ export interface DraftProblem {
  * What stops a draft from being saved: a wrong shape, an unknown field, too much content, ids that are missing or used
  * twice, or a character that cannot be stored. What is only unfinished passes, and `finishedGuideSchemas` refuses it at publishing.
  */
-export function checkGuideDraft(type: FlowType, draft: unknown): DraftProblem[] {
-  const { error } = finishedGuideSchemas[type].safeParse(draft);
+export const checkGuideDraft = (type: FlowType, draft: unknown): DraftProblem[] => checkDraft(finishedGuideSchemas[type], draft);
+
+/** `finished`: the schema of a draft that can be published. */
+export function checkDraft(finished: z.ZodType, draft: unknown): DraftProblem[] {
+  const { error } = finished.safeParse(draft);
   const wrong = (error?.issues ?? []).filter((issue) => !isUnfinished(issue));
   return wrong.length > 0 ? wrong.map(({ path, message }) => ({ path, message })) : problemsInside(draft);
 }
 
+/** Made by the editor or picked from a list, so never halfway. Saved texts, results and columns of the database refer to them. */
+const NEVER_TYPED = new Set<PropertyKey>(['id', 'assetId', 'labelIds', 'publishAt']);
+
 function isUnfinished(issue: z.core.$ZodIssue): boolean {
-  // Ids are made by the editor, never typed. Saved texts and results refer to them.
-  if (issue.path.at(-1) === 'id') return false;
+  if (issue.path.some((part) => NEVER_TYPED.has(part))) return false;
   switch (issue.code) {
     case 'invalid_format':
     case 'custom':
