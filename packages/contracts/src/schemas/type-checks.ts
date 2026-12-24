@@ -134,4 +134,6 @@ export type _SchemaTypeChecks = [
   Assert<Equal<z.infer<typeof schemas.createUpdateSchema>, types.CreateUpdate>>,
   Assert<Equal<z.infer<typeof schemas.saveUpdatesPageSettingsSchema>, types.SaveUpdatesPageSettings>>,
   Assert<Equal<z.infer<typeof schemas.pageReactionSchema>, types.PageReaction>>,
+  Assert<Equal<z.infer<typeof schemas.resultsQuerySchema>, types.ResultsQuery>>,
+  Assert<Equal<z.infer<typeof schemas.surveyRepliesQuerySchema>, types.SurveyRepliesQuery>>,
 ];

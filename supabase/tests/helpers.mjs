@@ -97,6 +97,8 @@ begin
   update projects set live_release_id = live where id = p;
   insert into end_users (project_id, external_id) values (p, 'person') returning id into person;
   insert into flow_progress (project_id, end_user_id, flow_id) values (p, person, guide);
+  insert into person_days values (p, person, '{[2026-12-01,2026-12-03)}', '{[2026-12-01,2026-12-03)}', '{[2026-12-02,2026-12-03)}');
+  insert into guide_person_days values (p, guide, 'guide_shown', '', '', person, '{[2026-12-01,2026-12-03)}');
   insert into attribute_definitions (project_id, name, type) values (p, 'plan', 'text');
   insert into event_definitions (project_id, name) values (p, 'paid');
   insert into survey_responses (project_id, flow_id, end_user_id) values (p, guide, person) returning id into response;
