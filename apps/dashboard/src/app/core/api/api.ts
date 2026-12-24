@@ -6,6 +6,8 @@ import { AuthService } from '../auth/auth.service';
 import { ApiFailure } from './api-failure';
 
 type Query = Record<string, string | undefined>;
+/** `timeout`: give up after this many milliseconds, and count it as `unreachable`. */
+type Limit = { timeout?: number };
 
 /**
  * Every call to our API: adds the sign-in and turns whatever goes wrong into an `ApiFailure`. When the API does not
@@ -18,30 +20,32 @@ export class Api {
   private readonly auth = inject(AuthService);
   private readonly toasts = inject(Toasts);
 
-  get<T>(path: string, { query = {}, signal }: { query?: Query; signal?: AbortSignal } = {}): Promise<T> {
+  get<T>(path: string, { query = {}, signal, timeout }: { query?: Query; signal?: AbortSignal } & Limit = {}): Promise<T> {
     const given = Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== undefined);
-    return this.send<T>('GET', given.length ? `${path}?${new URLSearchParams(given)}` : path, undefined, signal);
+    return this.send<T>('GET', given.length ? `${path}?${new URLSearchParams(given)}` : path, undefined, { signal, timeout });
   }
 
   /** A CSV answer comes as a `Blob`. */
-  post<T>(path: string, body?: unknown): Promise<T> {
-    return this.send<T>('POST', path, body);
+  post<T>(path: string, body?: unknown, limit?: Limit): Promise<T> {
+    return this.send<T>('POST', path, body, limit);
   }
 
-  put<T>(path: string, body: unknown): Promise<T> {
-    return this.send<T>('PUT', path, body);
+  put<T>(path: string, body: unknown, limit?: Limit): Promise<T> {
+    return this.send<T>('PUT', path, body, limit);
   }
 
-  patch<T>(path: string, body: unknown): Promise<T> {
-    return this.send<T>('PATCH', path, body);
+  patch<T>(path: string, body: unknown, limit?: Limit): Promise<T> {
+    return this.send<T>('PATCH', path, body, limit);
   }
 
-  delete<T = void>(path: string, body?: unknown): Promise<T> {
-    return this.send<T>('DELETE', path, body);
+  delete<T = void>(path: string, body?: unknown, limit?: Limit): Promise<T> {
+    return this.send<T>('DELETE', path, body, limit);
   }
 
-  private async send<T>(method: string, path: string, body: unknown, signal?: AbortSignal): Promise<T> {
-    const token = await this.auth.accessToken();
+  private async send<T>(method: string, path: string, body: unknown, { signal, timeout }: { signal?: AbortSignal } & Limit = {}): Promise<T> {
+    // From here on: renewing the sign-in can hang too.
+    const late = timeout ? AbortSignal.timeout(timeout) : undefined;
+    const token = await unless(late, this.auth.accessToken());
     // The sign-in could not be renewed. When it was refused, and not just out of reach, the person is on their way to the sign-in page.
     if (!token) throw unreachable();
 
@@ -50,7 +54,7 @@ export class Api {
     try {
       response = await fetch(environment.apiUrl + path, {
         method,
-        signal,
+        signal: signal && late ? AbortSignal.any([signal, late]) : (signal ?? late),
         headers: { authorization: `Bearer ${token}`, ...(body !== undefined && { 'content-type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
@@ -72,6 +76,10 @@ export class Api {
     throw isErrorBody(answer) ? new ApiFailure(answer) : unreachable();
   }
 }
+
+/** The value, or null when the time is up first. */
+const unless = <T>(late: AbortSignal | undefined, value: Promise<T>): Promise<T | null> =>
+  late ? Promise.race([value, new Promise<null>((resolve) => late.addEventListener('abort', () => resolve(null), { once: true }))]) : value;
 
 const unreachable = () => new ApiFailure({ code: 'unreachable', message: 'We could not reach the server. Check your connection and try again.', fields: [] });
 

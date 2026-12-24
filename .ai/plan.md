@@ -227,6 +227,8 @@ Publishing (`apps/api/src/releases`, for users of the API: `docs/publishing.md`)
   Outside a workspace: `/welcome` (first run) and `/workspaces`. Another workspace starts all its pages anew (`WorkspaceReuse`).
 - **`CurrentWorkspace`** is there for every page of a workspace: `apiPath('/guides')` for the API, `url('guides')` for links,
   and `waiting.reload()` after a change that has to be published.
+- **Guides** (`app/guides`). A tab of a guide page injects `GuideEditor`: it reads `draft()` and gives every change to `change()`, which saves it,
+  keeps a copy in the browser until the server has it, and asks before it would overwrite a teammate. The routes of the tabs are in `guide-page/guide-page.routes.ts`.
 - **Calls to the API** go through `Api`. It adds the sign-in, turns every problem into an `ApiFailure`, and sends people whose sign-in ended to the sign-in page and back.
   Load with `resource()` and pass the `abortSignal`. Until there is a value, `<app-load-state [of]="…">` shows that it loads, or what went wrong with "Try again".
 - **Users.** What somebody searches for there is often a name or an email, so the filters of the list are in `PeopleView` and never in the address.

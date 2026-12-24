@@ -5,8 +5,8 @@ import type {
   Guide,
   GuideChanges,
   GuideFilters,
-  GuideSummary,
-  GuideVersion,
+  GuideHistoryEntry,
+  GuideListItem,
   RestoreGuideVersion,
   SaveGuideDraft,
   UpdateGuide,
@@ -23,7 +23,7 @@ export class GuidesController {
   constructor(private readonly guides: GuidesService) {}
 
   @Get()
-  list(@CurrentProjectId() projectId: string, @Query({ schema: guideFiltersSchema }) filters: GuideFilters): Promise<GuideSummary[]> {
+  list(@CurrentProjectId() projectId: string, @Query({ schema: guideFiltersSchema }) filters: GuideFilters): Promise<GuideListItem[]> {
     return this.guides.list(projectId, filters);
   }
 
@@ -101,7 +101,7 @@ export class GuidesController {
   }
 
   @Get(':guideId/versions')
-  versions(@CurrentProjectId() projectId: string, @GuideId() id: string): Promise<GuideVersion[]> {
+  versions(@CurrentProjectId() projectId: string, @GuideId() id: string): Promise<GuideHistoryEntry[]> {
     return this.guides.versions(projectId, id);
   }
 

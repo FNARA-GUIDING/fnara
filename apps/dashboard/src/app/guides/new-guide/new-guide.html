@@ -1,0 +1,44 @@
+<app-dialog heading="New guide" (closed)="closed.emit()">
+  <form (submit)="create($event)">
+    <div class="grid max-h-[65dvh] gap-5 overflow-y-auto px-5 pt-4 pb-5">
+      <div class="grid gap-2.5 min-[561px]:grid-cols-2" role="group" aria-label="Type">
+        @for (entry of types; track entry[0]) {
+          <button
+            type="button"
+            class="flex items-start gap-3 rounded-md border border-line-strong bg-surface p-3 text-start hover:bg-surface-sunken aria-pressed:border-primary aria-pressed:bg-primary-tint aria-pressed:ring-1 aria-pressed:ring-primary"
+            [attr.aria-pressed]="type() === entry[0]"
+            [attr.autofocus]="$first ? '' : null"
+            (click)="type.set(entry[0])"
+          >
+            <app-icon-tile [name]="entry[1].icon" />
+            <span class="min-w-0">
+              <span class="block font-medium">{{ entry[1].label }}</span>
+              <span class="block text-small text-ink-muted">{{ entry[1].what }}</span>
+            </span>
+          </button>
+        }
+      </div>
+      <div class="field">
+        <label for="guide-name">Name</label>
+        <input pInputText id="guide-name" autocomplete="off" maxlength="200" placeholder="Welcome tour" aria-describedby="guide-name-hint" [value]="name()" (input)="name.set($any($event.target).value)" />
+        <p class="hint" id="guide-name-hint">Only your team sees this.</p>
+      </div>
+      <div class="field">
+        <label for="guide-folder">Folder</label>
+        <select class="select" id="guide-folder" (change)="folder.set($any($event.target).value)">
+          <option value="">No folder</option>
+          @for (entry of folders(); track entry.id) {
+            <option [value]="entry.id">{{ entry.name }}</option>
+          }
+        </select>
+      </div>
+      @if (failure()) {
+        <p class="field-error" role="alert">{{ failure() }}</p>
+      }
+    </div>
+    <footer class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">
+      <p-button type="button" severity="secondary" label="Cancel" (onClick)="close()" />
+      <p-button type="submit" label="Create guide" [loading]="busy()" />
+    </footer>
+  </form>
+</app-dialog>

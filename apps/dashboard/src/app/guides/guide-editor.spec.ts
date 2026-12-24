@@ -1,0 +1,609 @@
+import { TestBed } from '@angular/core/testing';
+import type { Guide } from '@fnara/contracts';
+import { Api } from '../core/api/api';
+import { ApiFailure } from '../core/api/api-failure';
+import { AuthService } from '../core/auth/auth.service';
+import { CurrentWorkspace } from '../core/workspaces/current-workspace';
+import { Toasts } from '../ui/toasts/toasts';
+import { GuideEditor, RETRY_AFTER_MS, SAVE_AFTER_MS, SAVE_TIMEOUT_MS } from './guide-editor';
+
+const targeting = { pages: [], people: { match: 'all', rules: [] }, trigger: { type: 'page_load' }, repeat: 'once', delaySeconds: 0, priority: 50 };
+const draft = (title: string) => ({ targeting, content: { thankYou: title, questions: [] } }) as unknown as Guide['draft'];
+const title = (value: Guide['draft']) => (value.content as { thankYou: string }).thankYou;
+
+const fail = (code: ApiFailure['code'], message = 'No.') => new ApiFailure({ code, message, fields: [] });
+
+/** Keeps one guide as the API does: a save names the revision it started from. */
+class Server {
+  guide = { id: 'g', name: 'Survey', type: 'survey', stage: 'draft', draft: draft('Thanks'), revision: 1, savedBy: 'Sam' } as unknown as Guide;
+  offline = false;
+  /** The next save or rename arrives, but its answer does not. */
+  loseAnswer = false;
+  /** The next save or rename arrives, and the request never ends. */
+  hang = false;
+
+  private check(): void {
+    if (this.offline) throw fail('unreachable');
+  }
+  private answer = () => structuredClone(this.guide);
+
+  get = async () => (this.check(), this.answer());
+  /** Restores an old version. */
+  post: (path?: string) => Promise<Guide> = async () => {
+    this.teammate(draft('Old version'), 'Me');
+    return this.answer();
+  };
+  patch = async (_: string, { name }: { name: string }) => {
+    this.check();
+    this.guide = { ...this.guide, name };
+    await this.wait();
+    this.lose();
+    return this.answer();
+  };
+  put = async (_: string, { revision, draft }: { revision: number; draft: Guide['draft'] }) => {
+    this.check();
+    if (revision !== this.guide.revision) throw fail('conflict', `${this.guide.savedBy} saved this guide after you opened it. Reload to get the latest version.`);
+    this.teammate(draft, 'Me');
+    await this.wait();
+    this.lose();
+    return this.answer();
+  };
+
+  private wait(): Promise<void> | void {
+    if (!this.hang) return;
+    this.hang = false;
+    return new Promise<void>(() => undefined);
+  }
+
+  private lose(): void {
+    if (!this.loseAnswer) return;
+    this.loseAnswer = false;
+    throw fail('unreachable');
+  }
+
+  teammate(draft: Guide['draft'], savedBy = 'Kim'): void {
+    this.guide = { ...this.guide, draft, savedBy, revision: this.guide.revision + 1 } as Guide;
+  }
+}
+
+describe('GuideEditor', () => {
+  let server: Server;
+
+  /** Like a new page load: only what the browser and the server kept is left. */
+  async function open(): Promise<GuideEditor> {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        GuideEditor,
+        { provide: Api, useValue: server },
+        { provide: AuthService, useValue: { account: () => ({ id: 'me' }) } },
+        { provide: CurrentWorkspace, useValue: { apiPath: (path: string) => path, waiting: { reload: () => true } } },
+      ],
+    });
+    const editor = TestBed.inject(GuideEditor);
+    editor.open(await server.get());
+    await vi.advanceTimersByTimeAsync(0);
+    return editor;
+  }
+
+  const type = (editor: GuideEditor, text: string) => editor.change(() => draft(text));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    server = new Server();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('saves after a pause, and says so', async () => {
+    const editor = await open();
+    type(editor, 'Th');
+    type(editor, 'Thank you');
+    expect(editor.state()).toBe('unsaved');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(title(server.guide.draft)).toBe('Thank you');
+    expect(server.guide.revision).toBe(2);
+    expect(editor.state()).toBe('saved');
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('keeps what was typed without a network, also across a reload, and saves it when the server answers', async () => {
+    const editor = await open();
+    server.offline = true;
+    type(editor, 'Typed offline');
+    editor.rename('New name');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(editor.state()).toBe('unsaved');
+    expect(title(editor.draft())).toBe('Typed offline');
+
+    server.offline = false;
+    server.put = async () => Promise.reject(fail('unavailable'));
+    server.patch = async () => Promise.reject(fail('unavailable'));
+    const again = await open();
+    expect(title(again.draft())).toBe('Typed offline');
+    expect(again.name()).toBe('New name');
+    expect(again.state()).toBe('unsaved');
+
+    server = Object.assign(new Server(), { guide: server.guide });
+    const third = await open();
+    expect(title(server.guide.draft)).toBe('Typed offline');
+    expect(server.guide.name).toBe('New name');
+    expect(third.state()).toBe('saved');
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('tries again by itself', async () => {
+    const editor = await open();
+    server.offline = true;
+    type(editor, 'Later');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    server.offline = false;
+    await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+    expect(title(server.guide.draft)).toBe('Later');
+    expect(editor.state()).toBe('saved');
+  });
+
+  it('saves the old name again when it is typed back while the new one is on its way', async () => {
+    const editor = await open();
+    const patch = server.patch;
+    server.patch = async (path, change) => {
+      server.patch = patch;
+      editor.rename('Survey');
+      return patch(path, change);
+    };
+    editor.rename('Longer survey');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS * 2);
+    expect(server.guide.name).toBe('Survey');
+    expect(editor.state()).toBe('saved');
+  });
+
+  it('knows its own save when only the answer got lost', async () => {
+    const editor = await open();
+    server.loseAnswer = true;
+    type(editor, 'Once');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(editor.state()).toBe('unsaved');
+    await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+    expect(editor.conflict()).toBe('');
+    expect(editor.state()).toBe('saved');
+    expect(server.guide.revision).toBe(2);
+  });
+
+  it('does not overwrite a teammate until asked, and can keep its own version', async () => {
+    const editor = await open();
+    server.teammate(draft('Theirs'));
+    type(editor, 'Mine');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(editor.conflict()).toBe('Kim saved this guide after you opened it.');
+    type(editor, 'Mine, longer');
+    await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+    expect(title(server.guide.draft)).toBe('Theirs');
+
+    // Also after a reload.
+    const again = await open();
+    expect(title(again.draft())).toBe('Mine, longer');
+    expect(again.conflict()).toContain('Kim saved this guide');
+    await again.keepMine();
+    expect(title(server.guide.draft)).toBe('Mine, longer');
+    expect(again.state()).toBe('saved');
+  });
+
+  it('can take the version of the teammate, and Undo brings its own back', async () => {
+    const editor = await open();
+    server.teammate(draft('Theirs'));
+    type(editor, 'Mine');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    await editor.takeTheirs();
+    expect(title(editor.draft())).toBe('Theirs');
+    expect(editor.state()).toBe('saved');
+    TestBed.inject(Toasts).undo();
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(title(server.guide.draft)).toBe('Mine');
+  });
+
+  it('saves at once when the page is left', async () => {
+    const editor = await open();
+    type(editor, 'Quick');
+    await editor.close();
+    expect(title(server.guide.draft)).toBe('Quick');
+  });
+
+  it('saves a name that was typed during a conflict once their version is loaded', async () => {
+    const editor = await open();
+    server.teammate(draft('Theirs'));
+    type(editor, 'Mine');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    editor.rename('Typed name');
+    await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+    await editor.takeTheirs();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.guide.name).toBe('Typed name');
+    expect(title(server.guide.draft)).toBe('Theirs');
+    expect(editor.state()).toBe('saved');
+  });
+
+  it('takes the name of the teammate with their version, and Undo brings its own back', async () => {
+    const editor = await open();
+    server.teammate(draft('Theirs'));
+    server.guide.name = 'Their name';
+    type(editor, 'Mine');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    editor.rename('My name');
+    await editor.takeTheirs();
+    expect(editor.name()).toBe('Their name');
+    expect(editor.state()).toBe('saved');
+    TestBed.inject(Toasts).undo();
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(server.guide.name).toBe('My name');
+    expect(title(server.guide.draft)).toBe('Mine');
+  });
+
+  it('knows its own earlier save when typing went on after the answer got lost', async () => {
+    const editor = await open();
+    server.loseAnswer = true;
+    type(editor, 'Once');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    server.offline = true;
+    type(editor, 'Once more');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    server.offline = false;
+    await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+    expect(editor.conflict()).toBe('');
+    expect(title(server.guide.draft)).toBe('Once more');
+    expect(editor.state()).toBe('saved');
+  });
+
+  it('knows its own earlier save also after a reload', async () => {
+    const editor = await open();
+    server.loseAnswer = true;
+    type(editor, 'Once');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    server.offline = true;
+    type(editor, 'Once more');
+    server.offline = false;
+    const again = await open();
+    expect(again.conflict()).toBe('');
+    expect(title(server.guide.draft)).toBe('Once more');
+  });
+
+  for (const reload of [false, true]) {
+    it(`lets a later name of a teammate win over one typed offline, says so, and can undo${reload ? ', after a reload' : ''}`, async () => {
+      let editor = await open();
+      server.offline = true;
+      editor.rename('Typed offline');
+      await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+      server.offline = false;
+      server.guide.name = 'Their name';
+      if (reload) editor = await open();
+      else await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+      expect(server.guide.name).toBe('Their name');
+      expect(editor.name()).toBe('Their name');
+      expect(editor.state()).toBe('saved');
+      expect(TestBed.inject(Toasts).current()?.text).toContain('A teammate renamed this guide to “Their name”');
+      TestBed.inject(Toasts).undo();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(server.guide.name).toBe('Typed offline');
+    });
+  }
+
+  it('does not take its own name for a teammate when only the answer got lost', async () => {
+    const editor = await open();
+    server.loseAnswer = true;
+    editor.rename('First');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    editor.rename('Survey');
+    await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+    expect(server.guide.name).toBe('Survey');
+    expect(editor.state()).toBe('saved');
+    expect(TestBed.inject(Toasts).current()).toBeNull();
+  });
+
+  it('keeps a name typed after a send that never ended, also across a reload', async () => {
+    const editor = await open();
+    server.hang = true;
+    editor.rename('Quarterly sc');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    editor.rename('Quarterly score');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    const again = await open();
+    expect(again.name()).toBe('Quarterly score');
+    expect(server.guide.name).toBe('Quarterly score');
+    expect(again.state()).toBe('saved');
+    expect(TestBed.inject(Toasts).current()).toBeNull();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('keeps a draft typed after a send that never ended, without a conflict', async () => {
+    const editor = await open();
+    server.hang = true;
+    type(editor, 'Once');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    type(editor, 'Once more');
+    const again = await open();
+    expect(again.conflict()).toBe('');
+    expect(title(again.draft())).toBe('Once more');
+    expect(title(server.guide.draft)).toBe('Once more');
+    expect(again.state()).toBe('saved');
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('does not take what the server refused for its own save', async () => {
+    const editor = await open();
+    server.put = async () => Promise.reject(fail('invalid_input'));
+    server.patch = async () => Promise.reject(fail('invalid_input'));
+    editor.rename('Refused');
+    type(editor, 'Refused');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    const kept = () => JSON.parse(localStorage.getItem('fnara.unsaved.me.g')!) as { sent: unknown[]; nameSent: unknown[] };
+    expect(kept().nameSent).toEqual([]);
+    // The name went first and stopped the save.
+    editor.rename('Survey');
+    await editor.flush();
+    expect(kept().sent).toEqual([]);
+  });
+
+  it('leaves the copy of a newer editor alone when its own send ends after the page was left', async () => {
+    const editor = await open();
+    let drop!: () => void;
+    server.put = () => new Promise((_, reject) => (drop = () => reject(fail('unreachable'))));
+    type(editor, 'Old');
+    void editor.close();
+    await vi.advanceTimersByTimeAsync(0);
+    server.offline = false;
+    const newer = await open();
+    type(newer, 'Newer');
+    const copy = localStorage.getItem('fnara.unsaved.me.g');
+    drop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(localStorage.getItem('fnara.unsaved.me.g')).toBe(copy);
+  });
+
+  /** The next save or rename reaches the server, and its answer waits until the test ends it. */
+  function holdNext(method: 'patch' | 'put') {
+    const send = server[method] as (path: string, body: unknown) => Promise<Guide>;
+    let end!: (failed: boolean) => void;
+    Object.assign(server, {
+      [method]: (path: string, body: unknown) => {
+        Object.assign(server, { [method]: send });
+        const answer = send(path, body);
+        return new Promise<Guide>((resolve, reject) => (end = (failed) => (failed ? reject(fail('unreachable')) : resolve(answer))));
+      },
+    });
+    return (failed: boolean) => end(failed);
+  }
+
+  for (const failed of [false, true]) {
+    const ending = failed ? 'fails' : 'succeeds';
+
+    it(`sends nothing from a page that was left once a newer one saved, when its old rename ${ending}`, async () => {
+      const editor = await open();
+      const end = holdNext('patch');
+      editor.rename('A');
+      await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+      editor.rename('AB');
+      void editor.close();
+      const newer = await open();
+      const toasts = TestBed.inject(Toasts);
+      newer.rename('ABC');
+      await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+      expect(newer.state()).toBe('saved');
+      const shown = vi.spyOn(Toasts.prototype, 'show');
+      end(failed);
+      await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+      expect(server.guide.name).toBe('ABC');
+      expect(shown).not.toHaveBeenCalled();
+      expect(toasts.current()).toBeNull();
+      expect(localStorage.length).toBe(0);
+    });
+
+    it(`sends no older draft from a page that was left once a newer one saved, when its old save ${ending}`, async () => {
+      const editor = await open();
+      const end = holdNext('put');
+      type(editor, 'A');
+      await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+      type(editor, 'AB');
+      void editor.close();
+      const newer = await open();
+      type(newer, 'ABC');
+      await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+      const revision = server.guide.revision;
+      const shown = vi.spyOn(Toasts.prototype, 'show');
+      end(failed);
+      await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+      expect(title(server.guide.draft)).toBe('ABC');
+      expect(server.guide.revision).toBe(revision);
+      expect(shown).not.toHaveBeenCalled();
+    });
+  }
+
+  it('still sends what was typed last when a page is left and nothing newer is open', async () => {
+    const editor = await open();
+    const end = holdNext('patch');
+    editor.rename('A');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    editor.rename('AB');
+    const closed = editor.close();
+    end(false);
+    await closed;
+    expect(server.guide.name).toBe('AB');
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('gives every call of a save a time limit', async () => {
+    const editor = await open();
+    const calls = [vi.spyOn(server, 'put'), vi.spyOn(server, 'patch')];
+    editor.rename('Name');
+    type(editor, 'Text');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    for (const call of calls) expect((call.mock.calls[0] as unknown[])[2]).toEqual({ timeout: SAVE_TIMEOUT_MS });
+  });
+
+  it('does not say that the browser keeps changes it refused', async () => {
+    const editor = await open();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full');
+    });
+    server.offline = true;
+    type(editor, 'Only here');
+    await editor.close();
+    expect(TestBed.inject(Toasts).current()?.text).toBe('Your last changes were not saved.');
+  });
+
+  it('removes its older copy once saved, although the browser refused a later one', async () => {
+    const editor = await open();
+    type(editor, 'Kept');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full');
+    });
+    type(editor, 'Not kept');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(editor.state()).toBe('saved');
+    expect(localStorage.length).toBe(0);
+  });
+
+  /** The next call of `method` gets its answer when the test says so. */
+  function later(method: 'get' | 'post') {
+    const send = server[method] as (...args: unknown[]) => Promise<Guide>;
+    let answer!: () => void;
+    Object.assign(server, {
+      [method]: (...args: unknown[]) => {
+        Object.assign(server, { [method]: send });
+        return new Promise<Guide>((resolve) => (answer = () => resolve(send(...args))));
+      },
+    });
+    return () => answer();
+  }
+
+  it('puts an old version in the draft, and gives the one it replaced', async () => {
+    const editor = await open();
+    const before = await editor.restore(1);
+    expect(title(before as Guide['draft'])).toBe('Thanks');
+    expect(title(editor.draft())).toBe('Old version');
+    expect(editor.state()).toBe('saved');
+  });
+
+  it('gives an Undo for each restore that changed the draft, and none for one that did not', async () => {
+    const editor = await open();
+    const versions: Record<string, string> = { '/guides/g/versions/1/restore': 'First', '/guides/g/versions/2/restore': 'Second' };
+    server.post = async (path) => {
+      server.teammate(draft(versions[path!]!), 'Me');
+      return structuredClone(server.guide);
+    };
+    const replaced = async (version: number) => {
+      const before = await editor.restore(version);
+      return typeof before === 'object' ? title(before) : before;
+    };
+    expect(await replaced(1)).toBe('Thanks');
+    expect(await replaced(2)).toBe('First');
+    expect(await replaced(2)).toBe('unchanged');
+    // The same for a second click before the first answer.
+    const answer = later('post');
+    const first = replaced(1);
+    await vi.advanceTimersByTimeAsync(0);
+    const second = replaced(1);
+    answer();
+    expect(await Promise.all([first, second])).toEqual(['Second', 'unchanged']);
+  });
+
+  it('keeps an emptied name empty while a save ends, and brings the latest name back on leaving', async () => {
+    const editor = await open();
+    const put = server.put;
+    let answer!: () => void;
+    server.put = (path, change) => new Promise((resolve) => (answer = () => resolve(put(path, change))));
+    type(editor, 'Text');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    server.guide.name = 'Their name';
+    editor.rename('');
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.name()).toBe('');
+    editor.endRename();
+    expect(editor.name()).toBe('Their name');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(server.guide.name).toBe('Their name');
+    expect(editor.state()).toBe('saved');
+  });
+
+  it('keeps what is typed while a version is being restored', async () => {
+    const editor = await open();
+    const answer = later('post');
+    const restored = editor.restore(1);
+    await vi.advanceTimersByTimeAsync(0);
+    type(editor, 'Typed meanwhile');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    answer();
+    expect(await restored).toBeUndefined();
+    expect(TestBed.inject(Toasts).current()?.text).toContain('your changes were kept');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(title(editor.draft())).toBe('Typed meanwhile');
+    expect(title(server.guide.draft)).toBe('Typed meanwhile');
+    expect(editor.conflict()).toBe('');
+    expect(editor.state()).toBe('saved');
+  });
+
+  it('shows the new name of a teammate that comes with the answer to a save', async () => {
+    const editor = await open();
+    server.guide.name = 'Their name';
+    type(editor, 'Mine');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(editor.name()).toBe('Their name');
+  });
+
+  it('shows the new name of a teammate when it keeps its own draft', async () => {
+    const editor = await open();
+    server.teammate(draft('Theirs'));
+    server.guide.name = 'Their name';
+    type(editor, 'Mine');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    const put = server.put;
+    server.put = async () => Promise.reject(fail('unavailable'));
+    await editor.keepMine();
+    // Before any save answers.
+    expect(editor.name()).toBe('Their name');
+    server.put = put;
+  });
+
+  it('can bring back what was typed while their version was on its way', async () => {
+    const editor = await open();
+    server.teammate(draft('Theirs'));
+    type(editor, 'Mine');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    const answer = later('get');
+    const taken = editor.takeTheirs();
+    type(editor, 'Mine, longer');
+    answer();
+    await taken;
+    expect(title(editor.draft())).toBe('Theirs');
+    TestBed.inject(Toasts).undo();
+    expect(title(editor.draft())).toBe('Mine, longer');
+  });
+
+  it('takes from a late answer only what a newer save does not know better', async () => {
+    const editor = await open();
+    const old = await server.get();
+    server.guide = { ...server.guide, stage: 'published', hasUnpublishedChanges: true };
+    type(editor, 'Newer');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    editor.apply({ ...old, stage: 'paused', folderId: 'f', hasUnpublishedChanges: false } as Guide);
+    expect(editor.guide()).toMatchObject({ stage: 'paused', folderId: 'f', revision: 2, hasUnpublishedChanges: true });
+    expect(title(editor.guide()!.draft)).toBe('Newer');
+    expect(title(editor.draft())).toBe('Newer');
+  });
+
+  it('sends and keeps nothing of a guide that was deleted', async () => {
+    const editor = await open();
+    server.offline = true;
+    type(editor, 'Gone');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    server.offline = false;
+    editor.discard();
+    await editor.close();
+    await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+    expect(title(server.guide.draft)).toBe('Thanks');
+    expect(localStorage.length).toBe(0);
+    expect(TestBed.inject(Toasts).current()).toBeNull();
+  });
+});

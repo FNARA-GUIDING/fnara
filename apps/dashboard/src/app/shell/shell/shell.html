@@ -85,7 +85,7 @@
           <a class="ms-auto" pButton severity="secondary" [routerLink]="current.url('publish')">Publish</a>
         }
       </header>
-      <main class="mx-auto max-w-[1244px] px-4 py-5 min-[861px]:px-5 min-[861px]:py-8 min-[1001px]:px-8">
+      <main [class]="flush() ? '' : 'mx-auto max-w-[1244px] px-4 py-5 min-[861px]:px-5 min-[861px]:py-8 min-[1001px]:px-8'">
         <router-outlet />
       </main>
     </div>
