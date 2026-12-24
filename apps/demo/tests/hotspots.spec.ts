@@ -207,7 +207,7 @@ test('twenty hotspots do not slow down scrolling', async ({ page }) => {
   const ids = Array.from({ length: 20 }, (_, i) => `h${i}`);
   // A page of a normal size around them.
   const rows = Array.from({ length: 1500 }, (_, i) => `<p>Row ${i} <button ${i >= 5 && i < 25 ? `id="h${i - 5}"` : ''}>Open</button></p>`).join('');
-  /** How long the scripts and styles of the page take in a frame while it scrolls, in the middle and at worst. */
+  /** How long the scripts and styles of the page take in the middle one of 90 frames while it scrolls. */
   const measure = () =>
     page.evaluate(async () => {
       const times: number[] = [];
@@ -226,20 +226,30 @@ test('twenty hotspots do not slow down scrolling', async ({ page }) => {
         );
       }
       times.sort((a, b) => a - b);
-      return { middle: times[45]!, most: times[85]! };
+      return times[45]!;
     });
+  const browser = await page.context().newCDPSession(page);
+  await browser.send('Performance.enable');
+  const styleCount = async () => (await browser.send('Performance.getMetrics')).metrics.find(({ name }) => name === 'RecalcStyleCount')!.value;
+  /** The quickest of three rounds, as other work on the machine only adds time, and how often a frame works out the styles. */
+  const rounds = async () => {
+    const before = await styleCount();
+    const times = [await measure(), await measure(), await measure()];
+    return { time: Math.min(...times), styles: ((await styleCount()) - before) / (3 * 90) };
+  };
   await open(page, [], rows, { targeting: { trigger: { type: 'manual' } } });
-  const without = await measure();
+  const without = await rounds();
   await forgetRelease(page);
   await open(page, ids.map((id) => spot(id)), '', {});
   await page.locator('#extra').first().evaluate((box, html) => (box.innerHTML = html), rows);
   await expect(beacon(page, 'h19')).toBeAttached();
   await expect(beacon(page, 'h0')).toBeVisible();
-  const withThem = await measure();
+  const withThem = await rounds();
   test.info().annotations.push({ type: 'frame', description: JSON.stringify({ without, withThem }) });
-  // What a frame has at 60 a second. A longer one is lag that people see. Not compared with the page alone: on a slow
-  // test machine that difference grows, although nobody would notice.
-  expect(withThem.middle).toBeLessThan(16.7);
+  // All reads, then all writes: about 2. Going back and forth makes it one for each hotspot. The same on every machine.
+  expect(withThem.styles - without.styles).toBeLessThan(5);
+  // Depends on the machine, so only roughly: the time of a whole frame.
+  expect(withThem.time - without.time).toBeLessThan(16.7);
 });
 
 test.describe('on a phone', () => {
