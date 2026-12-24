@@ -85,6 +85,8 @@ Each app also gets its own `.env.example` or env notes.
 - Hotspots: `localStorage` holds which ones were opened (`apps/sdk/src/opened.ts`), until all were opened or someone else signs in.
   Beacons are placed once per frame, reading everything before writing. Elements are looked for at most every 200 ms.
   An element inside a native modal dialog or popover of the site gets no beacon: the browser draws those above everything else.
+- Surveys: keep their place the same way tours do, so a reload goes on at the same question. A tour, a message and a survey
+  have the class `solo`: one that comes by itself does not start over another (`isTaken` in `apps/sdk/src/layer.ts`).
 - Tours: one on the page at a time. `sessionStorage` holds the steps seen in this tab, so an open tour goes on after a page load,
   for 30 minutes and until someone else signs in.
   The overlay root is a manual popover, so a page that moves or filters its body does not move the card. Browsers without
