@@ -27,7 +27,12 @@ export const workspaceRoutes: Routes = [
   soon('updates', 'Product updates', 'You will tell people here what is new.'),
   { path: 'users', loadChildren: () => import('../people/people.routes').then((m) => m.peopleRoutes) },
   soon('install', 'Install', 'You will find the snippet for your app here.'),
-  soon('settings', 'Settings', 'You will change the name, websites, look and team of this workspace here.'),
+  {
+    path: 'settings',
+    title: 'Settings · Fnara',
+    loadComponent: () => import('../settings/settings/settings').then((m) => m.Settings),
+    loadChildren: () => import('../settings/settings.routes').then((m) => m.settingsRoutes),
+  },
   soon('publish', 'Publish', 'You will review here what changed, and publish it.'),
   soon('docs', 'Docs', 'You will find out here how everything works.'),
   { path: '**', redirectTo: 'overview' },

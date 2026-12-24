@@ -18,6 +18,9 @@ export class CurrentWorkspace {
     return mine.hasValue() ? mine.value()?.find(({ id }) => id === this.id) : undefined;
   });
 
+  /** Owners also manage members, keys and deletion. The API refuses it to editors, so this only decides what to show. */
+  readonly isOwner = computed(() => this.workspace()?.role === 'owner');
+
   /** How many changes wait to be published. Call `waiting.reload()` after a change that people do not see yet. */
   readonly waiting = resource({
     params: () => (this.workspace() ? this.id : undefined),

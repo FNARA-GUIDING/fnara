@@ -1,0 +1,97 @@
+@if (problem(); as problem) {
+  <app-callout tone="danger">{{ problem }}</app-callout>
+}
+
+<app-panel heading="Members" flush>
+  @if (members.hasValue()) {
+    <ul>
+      @for (member of members.value(); track member.accountId) {
+        <li class="flex flex-wrap items-center gap-3.5 border-t border-line px-5 py-3.5 first:border-t-0">
+          <app-avatar [name]="member.name" />
+          <div class="min-w-0 flex-[1_1_220px] wrap-anywhere">
+            <p class="font-medium">{{ member.name }}{{ member.accountId === me() ? ' (you)' : '' }}</p>
+            <p class="text-ink-muted">{{ member.email }}</p>
+          </div>
+          @if (current.isOwner() && !(member.role === 'owner' && oneOwner())) {
+            <select #role class="select !w-auto" [attr.aria-label]="'Role of ' + member.name" [disabled]="busy()" (change)="changeRole(member, role)">
+              <option value="owner" [selected]="member.role === 'owner'">Owner</option>
+              <option value="editor" [selected]="member.role === 'editor'">Editor</option>
+            </select>
+          } @else {
+            <app-badge>{{ roles[member.role] }}</app-badge>
+          }
+          @if (member.accountId === me()) {
+            @if (!(member.role === 'owner' && oneOwner())) {
+              <p-button size="small" severity="secondary" label="Leave" ariaLabel="Leave workspace" [disabled]="busy()" (onClick)="leave()" />
+            }
+          } @else if (current.isOwner()) {
+            <p-button size="small" severity="secondary" label="Remove" [ariaLabel]="'Remove ' + member.name" [disabled]="busy()" (onClick)="remove(member)" />
+          }
+        </li>
+      }
+    </ul>
+    <p class="border-t border-line px-5 py-4 text-small text-ink-muted">
+      Owners manage members, keys and deletion. Editors do everything else, publishing included.
+      @if (oneOwner()) {
+        A workspace always has an owner, so the only one cannot leave.
+      }
+    </p>
+  } @else {
+    <div class="px-5"><app-load-state [of]="members" /></div>
+  }
+</app-panel>
+
+@if (current.isOwner()) {
+  <app-panel heading="Invitations" flush>
+    <form class="p-5" novalidate (submit)="$event.preventDefault(); invite(email.value, newRole.value)">
+      <div class="flex flex-wrap items-end gap-2">
+        <div class="field flex-[1_1_220px]">
+          <label for="invite-email">Email</label>
+          <input
+            #email
+            pInputText
+            id="invite-email"
+            type="email"
+            maxlength="254"
+            placeholder="sara@acme.com"
+            autocomplete="off"
+            aria-describedby="invite-hint"
+            [attr.aria-invalid]="wrongEmail() ? true : null"
+          />
+        </div>
+        <div class="field">
+          <label for="invite-role">Role</label>
+          <select #newRole class="select" id="invite-role">
+            <option value="editor">Editor</option>
+            <option value="owner">Owner</option>
+          </select>
+        </div>
+        <p-button type="submit" label="Send invitation" [loading]="busy()" />
+      </div>
+      <p class="mt-1.5" [class]="wrongEmail() ? 'field-error' : 'hint'" id="invite-hint">
+        {{ wrongEmail() ?? 'The link works once, for 7 days, and only for this address.' }}
+      </p>
+    </form>
+    @if (invitations.hasValue()) {
+      <ul>
+        @for (invitation of invitations.value(); track invitation.id) {
+          <li class="flex flex-wrap items-center gap-3.5 border-t border-line px-5 py-3.5">
+            <div class="min-w-0 flex-[1_1_220px] wrap-anywhere">
+              <p class="font-medium">{{ invitation.email }}</p>
+              <p class="text-ink-muted">
+                {{ roles[invitation.role] }}, {{ expired(invitation) ? 'link expired on' : 'link works until' }} {{ invitation.expiresAt | date: 'd MMM y' }}
+              </p>
+            </div>
+            @if (expired(invitation)) {
+              <app-badge tone="warning">Expired</app-badge>
+            }
+            <p-button size="small" severity="secondary" label="Send again" [ariaLabel]="'Send again to ' + invitation.email" [disabled]="busy()" (onClick)="resend(invitation)" />
+            <p-button size="small" severity="secondary" [text]="true" label="Cancel" [ariaLabel]="'Cancel invitation for ' + invitation.email" [disabled]="busy()" (onClick)="cancel(invitation)" />
+          </li>
+        }
+      </ul>
+    } @else {
+      <div class="border-t border-line px-5"><app-load-state [of]="invitations" /></div>
+    }
+  </app-panel>
+}
