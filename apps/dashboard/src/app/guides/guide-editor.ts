@@ -13,6 +13,9 @@ export type Draft = Guide['draft'];
 export const SAVE_AFTER_MS = 800;
 /** Before a save that did not reach the server is tried again. */
 export const RETRY_AFTER_MS = 5000;
+/** After this long without an answer, a save counts as not reaching the server. */
+export const SAVE_TIMEOUT_MS = 15_000;
+const LIMIT = { timeout: SAVE_TIMEOUT_MS };
 
 /** What this browser keeps of changes that the server does not have yet. */
 interface Unsaved {
@@ -59,6 +62,8 @@ const whoSaved = (error: ApiFailure) => error.message.replace(/ Reload to .*$/, 
  *
  * Nothing that was typed gets lost: each change is kept in the browser until the server has it, so it also survives a
  * reload without a network. When a teammate saved first, nothing is overwritten until the person chooses.
+ *
+ * A page that was left can still be saving. Once a newer editor of the guide holds the copy, the old one sends nothing.
  *
  * A name has no revision. One that could not be sent at once gives way to a teammate's rename, and Undo brings it back.
  */
@@ -237,7 +242,7 @@ export class GuideEditor {
     this.closed = true;
     const saved = await this.flush();
     clearTimeout(this.timer);
-    if (!saved) this.toasts.show(this.keepFailed ? 'Your last changes were not saved.' : 'Not saved yet. Your changes are kept in this browser.');
+    if (!saved && !this.leftBehind()) this.toasts.show(this.keepFailed ? 'Your last changes were not saved.' : 'Not saved yet. Your changes are kept in this browser.');
   }
 
   private later(): void {
@@ -257,11 +262,17 @@ export class GuideEditor {
     void this.current.waiting.reload();
   }
 
+  /** A closed editor whose copy a newer one of the same guide has taken over, or already saved. */
+  private leftBehind(): boolean {
+    return this.closed && this.read() !== this.kept;
+  }
+
   private async save(): Promise<void> {
+    if (this.leftBehind()) return;
     this.saving.set(true);
     try {
       if (this.nameChanged()) await this.saveName();
-      if (this.draftChanged()) await this.saveDraft(this.draft());
+      if (this.draftChanged() && !this.leftBehind()) await this.saveDraft(this.draft());
       this.keep();
       this.problem.set('');
       // Typed on while it was saving.
@@ -282,7 +293,8 @@ export class GuideEditor {
 
   private async saveName(): Promise<void> {
     if (this.nameLate) {
-      const latest = await this.api.get<Guide>(this.path());
+      const latest = await this.api.get<Guide>(this.path(), LIMIT);
+      if (this.leftBehind()) return;
       const theirs = latest.name !== this.nameWas && latest.name !== this.name().trim() && !this.nameSent.includes(latest.name);
       if (theirs && this.nameChanged()) {
         const mine = this.name();
@@ -302,7 +314,7 @@ export class GuideEditor {
     this.keep();
     let guide: Guide;
     try {
-      guide = await this.api.patch<Guide>(this.path(), { name });
+      guide = await this.api.patch<Guide>(this.path(), { name }, LIMIT);
     } catch (error) {
       this.nameLate = true;
       // Refused: the server does not have it.
@@ -328,7 +340,8 @@ export class GuideEditor {
     } catch (error) {
       if (!(error instanceof ApiFailure && error.code === 'conflict')) throw error;
       // It can be our own save: the server got it, and the answer got lost with the network.
-      guide = await this.api.get<Guide>(this.path());
+      guide = await this.api.get<Guide>(this.path(), LIMIT);
+      if (this.leftBehind()) return;
       if (!same(guide.draft, draft)) {
         if (!this.wasSent(guide.draft)) throw error;
         // An earlier one of ours: what was typed since goes on top.
@@ -349,7 +362,7 @@ export class GuideEditor {
     this.sent = remember(sentBefore, draft);
     this.keep();
     try {
-      return await this.api.put<Guide>(this.path('/draft'), { revision: this.revision, draft });
+      return await this.api.put<Guide>(this.path('/draft'), { revision: this.revision, draft }, LIMIT);
     } catch (error) {
       if (!unanswered(error)) {
         this.sent = sentBefore;
@@ -403,7 +416,7 @@ export class GuideEditor {
     try {
       if (unsaved) {
         // A closed editor must not replace what a newer one of the same guide keeps.
-        if (this.closed && this.read() !== this.kept) return;
+        if (this.leftBehind()) return;
         const copy = JSON.stringify(unsaved);
         localStorage.setItem(this.key, copy);
         this.kept = copy;

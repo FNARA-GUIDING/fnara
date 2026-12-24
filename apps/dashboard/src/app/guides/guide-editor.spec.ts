@@ -5,7 +5,7 @@ import { ApiFailure } from '../core/api/api-failure';
 import { AuthService } from '../core/auth/auth.service';
 import { CurrentWorkspace } from '../core/workspaces/current-workspace';
 import { Toasts } from '../ui/toasts/toasts';
-import { GuideEditor, RETRY_AFTER_MS, SAVE_AFTER_MS } from './guide-editor';
+import { GuideEditor, RETRY_AFTER_MS, SAVE_AFTER_MS, SAVE_TIMEOUT_MS } from './guide-editor';
 
 const targeting = { pages: [], people: { match: 'all', rules: [] }, trigger: { type: 'page_load' }, repeat: 'once', delaySeconds: 0, priority: 50 };
 const draft = (title: string) => ({ targeting, content: { thankYou: title, questions: [] } }) as unknown as Guide['draft'];
@@ -354,6 +354,86 @@ describe('GuideEditor', () => {
     drop();
     await vi.advanceTimersByTimeAsync(0);
     expect(localStorage.getItem('fnara.unsaved.me.g')).toBe(copy);
+  });
+
+  /** The next save or rename reaches the server, and its answer waits until the test ends it. */
+  function holdNext(method: 'patch' | 'put') {
+    const send = server[method] as (path: string, body: unknown) => Promise<Guide>;
+    let end!: (failed: boolean) => void;
+    Object.assign(server, {
+      [method]: (path: string, body: unknown) => {
+        Object.assign(server, { [method]: send });
+        const answer = send(path, body);
+        return new Promise<Guide>((resolve, reject) => (end = (failed) => (failed ? reject(fail('unreachable')) : resolve(answer))));
+      },
+    });
+    return (failed: boolean) => end(failed);
+  }
+
+  for (const failed of [false, true]) {
+    const ending = failed ? 'fails' : 'succeeds';
+
+    it(`sends nothing from a page that was left once a newer one saved, when its old rename ${ending}`, async () => {
+      const editor = await open();
+      const end = holdNext('patch');
+      editor.rename('A');
+      await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+      editor.rename('AB');
+      void editor.close();
+      const newer = await open();
+      const toasts = TestBed.inject(Toasts);
+      newer.rename('ABC');
+      await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+      expect(newer.state()).toBe('saved');
+      const shown = vi.spyOn(Toasts.prototype, 'show');
+      end(failed);
+      await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+      expect(server.guide.name).toBe('ABC');
+      expect(shown).not.toHaveBeenCalled();
+      expect(toasts.current()).toBeNull();
+      expect(localStorage.length).toBe(0);
+    });
+
+    it(`sends no older draft from a page that was left once a newer one saved, when its old save ${ending}`, async () => {
+      const editor = await open();
+      const end = holdNext('put');
+      type(editor, 'A');
+      await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+      type(editor, 'AB');
+      void editor.close();
+      const newer = await open();
+      type(newer, 'ABC');
+      await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+      const revision = server.guide.revision;
+      const shown = vi.spyOn(Toasts.prototype, 'show');
+      end(failed);
+      await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+      expect(title(server.guide.draft)).toBe('ABC');
+      expect(server.guide.revision).toBe(revision);
+      expect(shown).not.toHaveBeenCalled();
+    });
+  }
+
+  it('still sends what was typed last when a page is left and nothing newer is open', async () => {
+    const editor = await open();
+    const end = holdNext('patch');
+    editor.rename('A');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    editor.rename('AB');
+    const closed = editor.close();
+    end(false);
+    await closed;
+    expect(server.guide.name).toBe('AB');
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('gives every call of a save a time limit', async () => {
+    const editor = await open();
+    const calls = [vi.spyOn(server, 'put'), vi.spyOn(server, 'patch')];
+    editor.rename('Name');
+    type(editor, 'Text');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    for (const call of calls) expect((call.mock.calls[0] as unknown[])[2]).toEqual({ timeout: SAVE_TIMEOUT_MS });
   });
 
   it('does not say that the browser keeps changes it refused', async () => {
