@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { dateTimeSchema, eventNameSchema, text } from './common.js';
+import { dateTimeSchema, eventNameSchema } from './common.js';
 import { elementTargetSchema } from './element.js';
 import { traitNameSchema } from './person.js';
 
@@ -59,7 +59,8 @@ function hasTooManyWays(pattern: string): boolean {
 export const pageRuleSchema = z
   .strictObject({
     op: z.enum(['path_is', 'path_starts_with', 'url_contains', 'url_not_contains', 'url_matches', 'has_param']),
-    value: text(500),
+    // Stops at a value that is too long: on a long pattern the checks below take seconds.
+    value: z.string().max(500, { abort: true }).regex(/\S/, 'Must not be empty'),
     join: z.enum(['and', 'or']),
   })
   .refine((r) => !r.op.startsWith('path_') || /^\/[^?#]*$/.test(r.value), {
