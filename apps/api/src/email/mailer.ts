@@ -12,7 +12,7 @@ export abstract class Mailer {
   abstract send(email: Email): Promise<void>;
 }
 
-/** For development: the email, with its secret link, goes to the log. */
+/** For development (`API_EMAIL=log`): the email, with its secret link, goes to the log. */
 @Injectable()
 export class LogMailer extends Mailer {
   private readonly logger = new Logger('Email');
@@ -22,7 +22,7 @@ export class LogMailer extends Mailer {
   }
 }
 
-/** For production until a provider is chosen: a log there must not hold links that let people in. */
+/** Everywhere else until a provider is chosen: a log there must not hold links that let people in. */
 @Injectable()
 export class MissingMailer extends Mailer {
   async send(): Promise<void> {

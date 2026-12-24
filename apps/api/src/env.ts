@@ -31,6 +31,8 @@ function databaseProblem(address: string): string | undefined {
 
 const envSchema = z.object({
   NODE_ENV: z.string().optional(),
+  /** `log` writes emails, with their secret links, to the log. Unset: sending fails, because there is no provider yet. */
+  API_EMAIL: z.enum(['log']).optional(),
   API_PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   /** Comma-separated origins of the dashboard. Links in emails open the first one. */
   API_CORS_ORIGINS: originsSchema.prefault('http://localhost:4200'),

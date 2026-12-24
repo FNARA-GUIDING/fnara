@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { httpUrlSchema, text } from './common.js';
+import { text } from './common.js';
+import { originSchema } from './websites.js';
 
 export const memberRoleSchema = z.enum(['owner', 'editor']);
 
@@ -8,10 +9,10 @@ const nameSchema = text(100)
   .regex(/^\P{Cc}*$/u, 'Use one line, without control characters')
   .trim();
 
-/** Zod checks the parsed host, where `%2A` is `*` too. */
-const websiteSchema = httpUrlSchema.pipe(z.url({ hostname: /^[^*]+$/, error: 'Use the full address of your app, without "*"' }));
+/** The address of one app. A wildcard can be allowed later. */
+const firstWebsiteSchema = originSchema.refine((origin) => !origin.includes('*'), 'Use the full address of your app, without "*"');
 
-export const newWorkspaceSchema = z.object({ name: nameSchema, website: websiteSchema });
+export const newWorkspaceSchema = z.object({ name: nameSchema, website: firstWebsiteSchema });
 export const workspaceChangeSchema = z.object({ name: nameSchema });
 export const memberChangeSchema = z.object({ role: memberRoleSchema });
 export const newInvitationSchema = z.object({ email: z.email('Use an email address').max(254).toLowerCase(), role: memberRoleSchema });

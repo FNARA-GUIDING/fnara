@@ -1,9 +1,10 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { ApiErrorBody, Invitation, Member, MemberRole, Workspace } from '@fnara/contracts';
+import type { ApiErrorBody, Invitation, Member, MemberRole, ProjectKey, Workspace } from '@fnara/contracts';
 import type { Client } from 'pg';
 import type { MockInstance } from 'vitest';
 import { Mailer } from '../email/mailer.js';
 import { connectAsAdmin, env, type Person, signUp } from '../testing/local-stack.js';
+import { SdkController } from '../testing/sdk.controller.js';
 import { startApp } from '../testing/test-app.js';
 
 // Against the local stack (`pnpm dev:db`). Everything made here is deleted at the end.
@@ -24,7 +25,7 @@ let guest: Person;
 beforeAll(async () => {
   admin = await connectAsAdmin();
   [owner, editor, other, guest] = await Promise.all(['owner', 'editor', 'other', 'invited'].map((name) => signUp(`${name}-${run}`))) as [Person, Person, Person, Person];
-  ({ app, call } = await startApp(env));
+  ({ app, call } = await startApp(env, { controllers: [SdkController], emailLimits: { sender: 1_000, recipient: 1_000 } }));
   send = vi.spyOn(app.get(Mailer), 'send');
 });
 beforeEach(() => send.mockReset().mockResolvedValue());
@@ -126,7 +127,7 @@ describe('who may do what', () => {
 });
 
 describe('a workspace', () => {
-  it('is created with its owner, first website and main language', async () => {
+  it('is created with its owner, first website, main language and public key', async () => {
     const { status, body } = await request<Workspace>(other, 'POST', '/v1/projects', { name: ` Mine ${run} `, website: 'https://App.example.com:443/login?next=/#top' });
     expect(status).toBe(201);
     expect(body).toEqual({ id: expect.any(String) as string, name: `Mine ${run}`, role: 'owner' });
@@ -135,14 +136,26 @@ describe('a workspace', () => {
     expect(await roles(path)).toEqual({ [other.id]: 'owner' });
     expect((await admin.query('select origin from allowed_origins where project_id = $1', [body.id])).rows).toEqual([{ origin: 'https://app.example.com' }]);
     expect((await admin.query('select code, is_main from project_languages where project_id = $1', [body.id])).rows).toEqual([{ code: 'en', is_main: true }]);
+    const keys = (await request<ProjectKey[]>(other, 'GET', `${path}/keys`)).body;
+    expect(keys).toEqual([{ kind: 'public', value: expect.stringMatching(/^pk_/) as string, createdAt: expect.any(String) as string, validUntil: null }]);
     expect((await request<Workspace[]>(other, 'GET', '/v1/projects')).body).toContainEqual(body);
     expect((await request<Workspace[]>(guest, 'GET', '/v1/projects')).body).toEqual([]);
   });
 
   it('says what is wrong with the name and the website', async () => {
-    const { status, body } = await request(owner, 'POST', '/v1/projects', { name: ' ', website: 'example' });
+    const { status, body } = await request(owner, 'POST', '/v1/projects', { name: ' ', website: 'https://*.example.com' });
     expect(status).toBe(400);
     expect(body.fields.map((f) => f.path)).toEqual(['name', 'website']);
+  });
+
+  it('is known to the SDK from the start, and no longer once deleted', async () => {
+    const { body } = await request<Workspace>(owner, 'POST', '/v1/projects', { name: `Sdk ${run}`, website: 'app.example.com' });
+    const [key] = (await request<ProjectKey[]>(owner, 'GET', `/v1/projects/${body.id}/keys`)).body;
+    const event = async () =>
+      (await call('/sdk/events', { method: 'POST', headers: { origin: 'https://app.example.com', 'content-type': 'application/json' }, body: JSON.stringify({ projectKey: key!.value }) })).status;
+    expect(await event()).toBe(201);
+    await request(owner, 'DELETE', `/v1/projects/${body.id}`);
+    expect(await event()).toBe(401);
   });
 
   it('is renamed and deleted', async () => {
@@ -305,6 +318,34 @@ describe('an invitation', () => {
     expect(await again(editor.email)).toMatchObject({ status: 409, body: { message: expect.stringContaining('already a member') as string } });
     expect(await again(invited)).toMatchObject({ status: 409, body: { message: expect.stringContaining('already invited') as string } });
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('is refused after too many emails, and nothing changes', async () => {
+    const path = await workspace();
+    const strict = await startApp(env, { emailLimits: { sender: 9, recipient: 2 } });
+    const mails = vi.spyOn(strict.app.get(Mailer), 'send').mockResolvedValue();
+    const post = async (route: string, body?: unknown) => {
+      const response = await strict.call(route, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${owner.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return { status: response.status, body: (await response.json()) as Invitation & ApiErrorBody };
+    };
+    try {
+      const { id } = (await post(`${path}/invitations`, { email: invited, role: 'editor' })).body;
+      expect((await post(`${path}/invitations/${id}/resend`)).status).toBe(200);
+      expect(await post(`${path}/invitations/${id}/resend`)).toMatchObject({ status: 429, body: { code: 'too_many_requests' } });
+      expect(mails).toHaveBeenCalledTimes(2);
+      // The link sent last still works.
+      expect((await accept(guest, /#token=([\w-]+)/.exec(mails.mock.lastCall![0].text)![1]!)).status).toBe(200);
+      // Another workspace is no way around it.
+      const second = await workspace();
+      expect((await post(`${second}/invitations`, { email: invited, role: 'editor' })).status).toBe(429);
+      expect((await request(owner, 'GET', `${second}/invitations`)).body).toEqual([]);
+    } finally {
+      await strict.app.close();
+    }
   });
 
   it('is kept when the email fails, and can be sent again', async () => {

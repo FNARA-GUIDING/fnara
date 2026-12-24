@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import type { AddressInfo } from 'node:net';
 import { AppModule, configureApp } from '../app.module.js';
 import { Database, type Queryable } from '../database.js';
+import { EMAIL_LIMITS, type EmailLimitValues } from '../email/email-limits.js';
 import type { Env } from '../env.js';
 import { AppLogger } from '../http/app-logger.js';
 import { type WebsiteCheck, WEBSITE_CHECK } from '../http/cors.js';
@@ -15,14 +16,16 @@ interface Options {
   database?: Queryable;
   mayCallSdk?: WebsiteCheck;
   limits?: Limits;
+  emailLimits?: EmailLimitValues;
 }
 
 /** The real application on a free port, with extra controllers. */
-export async function startApp(env: Env, { controllers = [], database, mayCallSdk, limits }: Options = {}) {
+export async function startApp(env: Env, { controllers = [], database, mayCallSdk, limits, emailLimits }: Options = {}) {
   const builder = Test.createTestingModule({ imports: [AppModule.with(env)], controllers });
   if (database) builder.overrideProvider(Database).useValue(database);
   if (mayCallSdk) builder.overrideProvider(WEBSITE_CHECK).useValue(mayCallSdk);
   if (limits) builder.overrideProvider(LIMITS).useValue(limits);
+  if (emailLimits) builder.overrideProvider(EMAIL_LIMITS).useValue(emailLimits);
   const app = (await builder.compile()).createNestApplication<NestExpressApplication>({ logger: new AppLogger({ json: true }) });
   configureApp(app);
   await app.listen(0, '127.0.0.1');

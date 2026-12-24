@@ -8,6 +8,11 @@ export interface Queryable {
   query<Row extends QueryResultRow>(text: string, values?: unknown[]): Promise<Row[]>;
 }
 
+interface TransactionOptions {
+  /** How long one statement may take, instead of 15 seconds. */
+  seconds?: number;
+}
+
 @Injectable()
 export class Database implements Queryable, OnApplicationShutdown {
   private readonly logger = new Logger('Database');
@@ -39,10 +44,11 @@ export class Database implements Queryable, OnApplicationShutdown {
   }
 
   /** Commits when `work` resolves, rolls back when it throws. Use only `tx` inside. */
-  async transaction<T>(work: (tx: Queryable) => Promise<T>): Promise<T> {
+  async transaction<T>(work: (tx: Queryable) => Promise<T>, { seconds }: TransactionOptions = {}): Promise<T> {
     return this.withClient(async (client) => {
       await this.run(client, 'begin');
-      const result = await work({ query: async <Row extends QueryResultRow>(text: string, values?: unknown[]) => (await this.run<Row>(client, text, values)).rows });
+      if (seconds) await this.run(client, `set local statement_timeout = '${seconds}s'`);
+      const result = await work({ query: async <Row extends QueryResultRow>(text: string, values?: unknown[]) => (await this.run<Row>(client, text, values, seconds)).rows });
       // Postgres answers "rollback" to a commit after a failed statement whose error was swallowed.
       const { command } = await this.run(client, 'commit');
       if (command !== 'COMMIT') throw new Error('The transaction was rolled back: a statement in it had failed');
@@ -55,9 +61,11 @@ export class Database implements Queryable, OnApplicationShutdown {
   }
 
   /** A connection that broke or stopped answering is our problem: 503, and nobody uses it again. */
-  private async run<Row extends QueryResultRow>(client: PoolClient, text: string, values?: unknown[]): Promise<QueryResult<Row>> {
+  private async run<Row extends QueryResultRow>(client: PoolClient, text: string, values?: unknown[], seconds?: number): Promise<QueryResult<Row>> {
+    // Postgres gets 5 seconds more to answer than the statement may take, like in the pool. The types of pg do not know this option.
+    const statement = { text, values, ...(seconds && { query_timeout: (seconds + 5) * 1000 }) };
     try {
-      return await client.query<Row>(text, values);
+      return await client.query<Row>(statement);
     } catch (cause) {
       const ended = cause instanceof DatabaseError && (cause.severity === 'FATAL' || cause.severity === 'PANIC');
       // `query_timeout` has no code of its own.

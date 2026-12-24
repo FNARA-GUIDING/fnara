@@ -33,6 +33,7 @@ describe('loadEnv', () => {
     ["Supabase's own administrator", { API_DATABASE_URL: 'postgres://supabase_admin:x@db/postgres' }],
     ['another kind of address', { API_DATABASE_URL: 'https://fnara_api:x@db/postgres' }],
     ['a short secret', { SUPABASE_JWT_SECRET: 'short' }],
+    ['an unknown way to send email', { API_EMAIL: 'smtp' }],
     ['no origin', { API_CORS_ORIGINS: ',' }],
     ['a secrets key that is too short', { API_SECRETS_KEY: Buffer.alloc(16).toString('base64') }],
     ['a negative number of proxies', { API_PROXY_HOPS: '-1' }],

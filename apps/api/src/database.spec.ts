@@ -85,6 +85,17 @@ describe('a server that stops answering', () => {
     expect(connections[0]!.statements).toEqual(['begin', 'select']);
   });
 
+  it('holds a transaction that asked for more time only that long', async () => {
+    await start((socket, statement) => statement !== 'select' && healthy(socket, statement), healthy);
+    const settled = vi.fn();
+    const result = expect(db.transaction((tx) => tx.query('select'), { seconds: 60 }).finally(settled)).rejects.toMatchObject({ status: 503 });
+    await wait('select', 64);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    await result;
+    expect(connections[0]!.statements).toEqual(['begin', "set local statement_timeout = '60s'", 'select']);
+  });
+
   it('is not used again when only the rollback fails', async () => {
     const failure = new Error('stop');
     await start((socket, statement) => statement === 'begin' && healthy(socket, statement), healthy);

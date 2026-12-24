@@ -5,6 +5,7 @@ import { invitationAnswerSchema, newInvitationSchema } from '@fnara/contracts/sc
 import { z } from 'zod';
 import { CurrentAccount, CurrentProjectId, OwnerOnly } from '../access/access.js';
 import { Database } from '../database.js';
+import { EmailLimits } from '../email/email-limits.js';
 import { Mailer } from '../email/mailer.js';
 import { ENV, type Env } from '../env.js';
 import { ApiError } from '../http/api-error.js';
@@ -27,6 +28,7 @@ export class InvitationsController {
   constructor(
     private readonly db: Database,
     private readonly mailer: Mailer,
+    private readonly limits: EmailLimits,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -59,6 +61,7 @@ export class InvitationsController {
         [projectId, email, role, hash(token), caller.id],
       );
       if (!row) throw new ApiError('conflict', 'This address is already invited. Send the invitation again, or cancel it first.');
+      this.count(caller, row.email);
       return toInvitation(row);
     });
     await this.send(projectId, caller, invitation, token);
@@ -80,6 +83,7 @@ export class InvitationsController {
         [projectId, id, hash(token)],
       );
       if (!row) throw notOpen();
+      this.count(caller, row.email);
       return toInvitation(row);
     });
     await this.send(projectId, caller, invitation, token);
@@ -97,6 +101,13 @@ export class InvitationsController {
       const [cancelled] = await tx.query('delete from invitations where project_id = $1 and id = $2 and accepted_at is null returning id', [projectId, id]);
       if (!cancelled) throw notOpen();
     });
+  }
+
+  /** Last in the transaction: throwing undoes the change, and what was refused before does not count. */
+  private count(caller: Account, email: string): void {
+    if (!this.limits.allow(caller.id, email)) {
+      throw new ApiError('too_many_requests', 'Too many invitations were sent by you or to this address. Try again in an hour.');
+    }
   }
 
   /** After the commit, so a slow provider holds no lock. When it fails, the invitation stays and can be sent again. */

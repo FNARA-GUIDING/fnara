@@ -4,10 +4,19 @@ import { newWorkspaceSchema, workspaceChangeSchema } from '@fnara/contracts/sche
 import { CurrentAccount, CurrentProjectId, CurrentRole, OwnerOnly } from '../access/access.js';
 import { Database } from '../database.js';
 import { ApiError } from '../http/api-error.js';
+import { ProjectKeys } from '../keys/project-keys.js';
+import { KnownKeys } from '../sdk/known-keys.js';
+
+/** Enough for millions of events. */
+const DELETE_SECONDS = 600;
 
 @Controller('v1/projects')
 export class WorkspacesController {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly keys: ProjectKeys,
+    private readonly knownKeys: KnownKeys,
+  ) {}
 
   /** The caller's own. */
   @Get()
@@ -24,9 +33,10 @@ export class WorkspacesController {
     return this.db.transaction(async (tx) => {
       const [project] = (await tx.query<{ id: string }>('insert into projects (name) values ($1) returning id', [name])) as [{ id: string }];
       await tx.query(`insert into memberships (project_id, account_id, role) values ($1, $2, 'owner')`, [project.id, account.id]);
-      await tx.query('insert into allowed_origins (project_id, origin) values ($1, $2)', [project.id, new URL(website).origin]);
+      await tx.query('insert into allowed_origins (project_id, origin) values ($1, $2)', [project.id, website]);
       // Every release has a main language.
       await tx.query(`insert into project_languages (project_id, code, is_main) values ($1, 'en', true)`, [project.id]);
+      await this.keys.create(tx, project.id, 'public');
       return { id: project.id, name, role: 'owner' };
     });
   }
@@ -50,7 +60,8 @@ export class WorkspacesController {
   @Delete(':projectId')
   @HttpCode(204)
   async remove(@CurrentProjectId() id: string): Promise<void> {
-    await this.db.query('delete from projects where id = $1', [id]);
+    await this.db.transaction((tx) => tx.query('delete from projects where id = $1', [id]), { seconds: DELETE_SECONDS });
+    this.knownKeys.forget();
   }
 }
 

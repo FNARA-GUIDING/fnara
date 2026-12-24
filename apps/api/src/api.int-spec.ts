@@ -222,6 +222,13 @@ describe('the database', () => {
     ).rejects.toMatchObject({ code: '57014' });
   });
 
+  it('gives a transaction more time when it asks, and only that one', async () => {
+    const timeout = `select current_setting('statement_timeout') as value`;
+    expect(await db.transaction((tx) => tx.query(timeout), { seconds: 600 })).toEqual([{ value: '10min' }]);
+    // More than the pool holds, so the same connection is among them.
+    expect(new Set((await Promise.all(Array.from({ length: 30 }, () => db.query<{ value: string }>(timeout)))).map(([row]) => row!.value))).toEqual(new Set(['15s']));
+  });
+
   it.each(['create table public.mine (id int)', 'select * from auth.users', 'set role postgres', 'truncate public.folders'])('refuses the API: %s', async (statement) => {
     await expect(db.query(statement)).rejects.toMatchObject({ code: '42501' });
   });
