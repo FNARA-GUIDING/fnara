@@ -35,7 +35,8 @@ afterAll(async () => {
   await app?.close();
   await admin.query('delete from auth.users where id = $1', [editor?.id]);
   await admin.end();
-});
+  // The 100,000 people of the speed test take a while to delete.
+}, 60_000);
 
 async function newProject(member = true): Promise<string> {
   const { rows } = await admin.query<{ id: string }>('insert into projects (name) values ($1) returning id', [run]);
@@ -117,7 +118,17 @@ describe('the list', () => {
     expect(await found({ search: '0%_s' })).toEqual(['u-2']);
     expect(await found({ search: 'visitor' })).toEqual(['visitor-3']);
     // Neither the name of a trait, nor a character with a meaning in SQL.
-    for (const nothing of ['email', 'f%a', 'true', "'"]) expect(await found({ search: nothing })).toEqual([]);
+    for (const nothing of ['email', 'f%a', 'true', "'", '[', ',', '"nordfjord']) expect(await found({ search: nothing })).toEqual([]);
+  });
+
+  it('finds an id or a trait with a backslash or a quote', async () => {
+    await addPerson('CORP\\ann', { traits: { path: 'C:\\new "x"' }, lastDaysAgo: 1 });
+    await addPerson('x"y', { traits: { list: '[a, b]' }, lastDaysAgo: 2 });
+    expect(await found({ search: 'corp\\ann' })).toEqual(['CORP\\ann']);
+    expect(await found({ search: 'c:\\new "X' })).toEqual(['CORP\\ann']);
+    expect(await found({ search: 'x"y' })).toEqual(['x"y']);
+    expect(await found({ search: '[a, ' })).toEqual(['x"y']);
+    expect(await found({ search: '\\\\' })).toEqual([]);
   });
 
   it('follows a change of the traits', async () => {
@@ -172,12 +183,22 @@ describe('the list', () => {
   it('filters by rules exactly like the audience of a guide', async () => {
     const withRules = cases.filter(({ release }) => release.flows.length === 1 && release.flows[0]!.targeting.people.rules.length > 0);
     // More than the shared cases have: texts that Postgres cannot read as a date or a number must not stop the search.
-    const texts = ['2026-13-45', '2026-01-02T25:00', '1e999', '1e5', ' 7 ', '.5', '-3', '5.', 'NaN', 'Infinity', '--1', '2026-06-01T10:00:00+02:00'];
-    const rules = [{ op: 'greater_than', value: 1 }, { op: 'less_than', value: 1 }, { op: 'greater_than', value: '2026-01-01' }, { op: 'less_than', value: '2026-06-01T08:30:00Z' }] as const;
+    const texts = ['2026-13-45', '2026-01-02T25:00', '1e999', '1e5', ' 7 ', '.5', '-3', '5.', 'NaN', 'Infinity', '--1', '2026-06-01T10:00:00+02:00', '2026-06-01T10:00:60Z', '2026-06-01T24:00',
+      // Spaces and digits outside ASCII. JavaScript skips some of these spaces and reads none of these digits.
+      '\u00a07', '\u20037', '\ufeff7\u3000', '\u00857', '\u0663', '\u0662\u0660\u0662\u0666-01-02', '\u00a0', '7\n', '1 2'];
+    const rules = [
+      { op: 'greater_than', value: 1 }, { op: 'less_than', value: 1 }, { op: 'greater_than', value: '2026-01-01' }, { op: 'less_than', value: '2026-06-01T08:30:00Z' },
+      // At the edge of the calendar.
+      ...['0000-01-01', '0001-01-01T00:00:00+14:00', '9999-12-31T23:59:59-14:00'].flatMap((value) => [{ op: 'greater_than', value } as const, { op: 'less_than', value } as const]),
+    ] as const;
+    // As a number and as text, which JavaScript and Postgres do not always write in the same way.
+    const same = [1e21, 1e-7, 1e308, 1.5, 0, -3, '1e+21', '1e21', '1000000000000000000000', '0.0000001', '1e-7', '1.0', '1.5', 'Infinity', 'NaN', true, 'true', 'null', '"', '\\'];
     const base = withRules[0]!;
     const inputs = [
       ...withRules.map(({ release, situation }) => ({ people: release.flows[0]!.targeting.people, traits: situation.traits })),
       ...texts.flatMap((t) => rules.map((rule) => ({ people: { match: 'all' as const, rules: [{ trait: 't', ...rule }] }, traits: { t } }))),
+      ...same.flatMap((t) => same.map((value) => ({ people: { match: 'all' as const, rules: [{ trait: 't', op: 'is' as const, value }] }, traits: { t } }))),
+      ...same.map((value) => ({ people: { match: 'all' as const, rules: [{ trait: 't', op: 'is_not' as const, value }] }, traits: { t: 1e21 } })),
     ];
     expect(inputs.length).toBeGreaterThan(90);
     await addPerson('person');
@@ -191,7 +212,7 @@ describe('the list', () => {
       if ((counts.all === 1) !== expected) wrong.push({ people, traits, expected });
     }
     expect(wrong).toEqual([]);
-  }, 30_000);
+  }, 60_000);
 
   it('lists the attributes to filter by', async () => {
     await identify('ann', { traits: { plan: 'pro', seats: 3 } });
