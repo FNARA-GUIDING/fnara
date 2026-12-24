@@ -65,6 +65,10 @@
   --danger-tint: #f9dbe6;
   --danger-ink: #851539;
 
+  /* Lines and bars. Two series that lie next to each other also differ in shape, not only in color. */
+  --chart-1: var(--violet-600);
+  --chart-2: #1493a8;
+
   --scrim: rgba(20, 14, 44, 0.52);
   --shadow-overlay: 0 2px 6px rgba(30, 20, 70, 0.1), 0 18px 44px rgba(30, 20, 70, 0.18);
 

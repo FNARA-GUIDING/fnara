@@ -17,6 +17,16 @@ function safeStorage(area: () => Storage) {
         return false;
       }
     },
+    /** Every key that starts like this. */
+    keys(prefix: string): string[] {
+      try {
+        const store = area();
+        const all = Array.from({ length: store.length }, (_, i) => store.key(i));
+        return all.filter((key): key is string => !!key?.startsWith(prefix));
+      } catch {
+        return [];
+      }
+    },
     remove(key: string): void {
       try {
         area().removeItem(key);

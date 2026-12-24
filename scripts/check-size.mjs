@@ -8,9 +8,14 @@ const budgets = {
   'fnara.js': 15 * KB,
   'fnara.mjs': 15 * KB,
   // Loaded only when a page needs one.
+  'fnara-tour.js': 9 * KB,
+  'fnara-announcement.js': 8 * KB,
   'fnara-survey.js': 8 * KB,
   'fnara-checklist.js': 8 * KB,
-  'fnara-resource-center.js': 12 * KB,
+  'fnara-hotspot.js': 8 * KB,
+  'fnara-resource-center.js': 6 * KB,
+  // Loaded when someone presses the button of the resource center.
+  'fnara-resource-panel.js': 12 * KB,
 };
 
 let failed = false;

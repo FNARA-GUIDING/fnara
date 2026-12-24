@@ -1,0 +1,17 @@
+<app-panel [heading]="heading()">
+  <button
+    panelEnd
+    pButton
+    type="button"
+    size="small"
+    severity="secondary"
+    [attr.aria-label]="(table() ? 'Show as chart: ' : 'Show as table: ') + heading()"
+    (click)="table.set(!table())"
+  >
+    {{ table() ? 'Show as chart' : 'Show as table' }}
+  </button>
+  @if (text()) {
+    <p class="mb-4 max-w-[68ch] text-ink-muted">{{ text() }}</p>
+  }
+  <ng-content />
+</app-panel>

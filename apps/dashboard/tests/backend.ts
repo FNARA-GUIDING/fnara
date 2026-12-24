@@ -41,6 +41,16 @@ export const guides = () => [
   guide(7, 'Last winter', 'announcement', { stage: 'archived' }),
 ];
 
+/** Answer of `GET …/overview`. `last` has who saw and who completed a guide on the last days, today at the end. */
+export function overview(days: number, more: Record<string, unknown> = {}, last: [reached: number, completed: number][] = []) {
+  const nobody = { now: 0, before: 0 };
+  const perDay = Array.from({ length: days }, (_, i) => {
+    const [reached, completed] = last[i - days + last.length] ?? [0, 0];
+    return { day: new Date(Date.now() - (days - 1 - i) * 24 * HOUR).toISOString().slice(0, 10), reached, completed };
+  });
+  return { days, active: nobody, reached: nobody, completed: nobody, perDay, needsLook: [], ...more };
+}
+
 const inAnHour = () => Math.floor(Date.now() / 1000) + 3600;
 const session = () => ({ access_token: 'a.e30.c', token_type: 'bearer', expires_in: 3600, expires_at: inAnHour(), refresh_token: 'r', user });
 
@@ -98,6 +108,8 @@ export class Backend {
     if (pathname === '/v1/projects') return route.fulfill({ json: this.workspaces });
     if (!this.workspaces.some(({ id }) => pathname.includes(id))) return fail(404, 'not_found');
     if (pathname.endsWith('/changes') && !pathname.includes('/guides/')) return route.fulfill({ json: { count: this.waiting } });
+    if (pathname.endsWith('/overview')) return route.fulfill({ json: overview(Number(searchParams.get('days'))) });
+    if (pathname.endsWith('/people/search')) return route.fulfill({ json: { people: [], pageSize: 50, counts: { all: 0, new: 0, active: 0, inactive: 0 } } });
     if (pathname.endsWith('/search')) {
       this.calls.push(`search ${searchParams.get('text')}`);
       return route.fulfill({ json: { guides: [], articles: [], people: [], ...this.found } });

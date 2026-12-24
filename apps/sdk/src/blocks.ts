@@ -11,9 +11,11 @@ const opensApp = (url: string) => /^(mailto|tel):/i.test(url);
 /** Opens in this tab: not a new tab, an email or a phone call. */
 export const opensHere = ({ url, newTab }: OpenPageAction): boolean => !newTab && !opensApp(url);
 
+/** The publisher checks this too. Never run a script that came with a guide. */
+export const isSafe = (url: string) => /^(https?:|mailto:|tel:|\/)/i.test(url);
+
 export function openPage({ url, newTab }: OpenPageAction): void {
-  // The publisher checks this too. Never run a script that came with a guide.
-  if (!/^(https?:|mailto:|tel:|\/)/i.test(url)) return;
+  if (!isSafe(url)) return;
   if (newTab && !opensApp(url)) open(url, '_blank', 'noopener');
   else location.assign(url);
 }

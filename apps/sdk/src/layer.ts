@@ -1,5 +1,5 @@
 import type { Language, Theme } from '@fnara/contracts';
-import { addStyles } from '@fnara/ui-primitives';
+import { addStyles, OVERLAY_ROOT_ID } from '@fnara/ui-primitives';
 import { el } from './dom.js';
 
 /**
@@ -23,6 +23,8 @@ h2{font-size:17px;line-height:23px;font-weight:700}
 h2:first-child{padding-inline-end:28px}
 p{opacity:.86}
 p:first-child{padding-inline-end:28px}
+/* A line in the main language may run against the layer, so the close button can be at its start. */
+:is(h2,p)[dir]:first-child{padding-inline:28px}
 img,.video{display:block;width:100%;border:0;border-radius:calc(var(--fnara-radius)*.6)}
 img{max-height:40vh;object-fit:contain}
 .video{aspect-ratio:16/9;background:#000}
@@ -73,6 +75,12 @@ export function mountLayer(root: ShadowRoot, layer: HTMLElement): void {
   addStyles(root, CSS);
   root.append(layer);
 }
+
+/**
+ * Guides that want the person for themselves: a tour, a message in the center and a survey. They have the class `solo`.
+ * One that comes by itself does not start over another. A new page load or an event gives it another chance.
+ */
+export const isTaken = (): boolean => !!document.getElementById(OVERLAY_ROOT_ID)?.shadowRoot?.querySelector('.solo');
 
 /** Leaves nothing on the page once the last guide is gone. */
 export function removeLayer(layer: HTMLElement): void {

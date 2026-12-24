@@ -68,7 +68,9 @@ describe('core', () => {
     history.pushState(null, '', '/projects');
     await settle();
     expect(player).toHaveBeenCalledExactlyOnceWith(release.flows.find((f) => f.id === TOUR), expect.anything());
-    expect(requests).toEqual([POINTER, pointer.url]);
+    // `identify` goes to the API (#22). What to show still comes from the release alone.
+    expect(requests.filter((url) => !url.startsWith(API))).toEqual([POINTER, pointer.url]);
+    expect(requests.filter((url) => url.startsWith(API))).toEqual([`${API}/sdk/identify`]);
   });
 
   it('chooses again on every page change, identify and event', async () => {
@@ -183,6 +185,30 @@ describe('core', () => {
     expect(core.events.entries.map(({ person, event }) => [person.id, event.type])).toEqual([['u1', 'guide_shown']]);
     expect(loadPlayer).toHaveBeenCalledOnce();
     expect(sessionStorage).toHaveLength(0);
+  });
+
+  it('remembers opened hotspots over a page load, until someone else signs in or the person is forgotten', async () => {
+    const openedNow = async (core: Core) => {
+      player.mockClear();
+      core.start(TOUR);
+      await settle();
+      return context().opened;
+    };
+    const first = create();
+    first.identify('u1');
+    expect(await openedNow(first)).toEqual([]);
+    context().saveOpened(['filter']);
+
+    const second = create();
+    expect(await openedNow(second)).toEqual(['filter']);
+    const { saveOpened } = context();
+    second.identify('u2');
+    // A guide of the person before.
+    saveOpened(['filter']);
+    expect(await openedNow(second)).toEqual([]);
+    context().saveOpened(['sync']);
+    second.reset();
+    expect(await openedNow(second)).toEqual([]);
   });
 
   it('goes on with an open tour after a page load, until someone else signs in', async () => {

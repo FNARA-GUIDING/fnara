@@ -74,11 +74,23 @@ Each app also gets its own `.env.example` or env notes.
   They may not import `@fnara/contracts/schemas`, any app, or any third-party runtime package.
 - `ui-primitives` is used only by `sdk` and `studio`.
 - Enforced by ESLint and by `scripts/check-boundaries.mjs` in CI.
-- `sdk` size budget: 15 KB minified and gzipped for the core. Survey, checklist and resource center are separate
-  files, loaded when a page needs one, with their own budgets. All checked by `scripts/check-size.mjs`.
+- `sdk` size budget: 15 KB minified and gzipped for the core. Each guide type is a separate file,
+  loaded when a page needs it, with its own budget. The tour file is loaded as soon as the release holds a tour.
+  All checked by `scripts/check-size.mjs`. A bundled SDK needs `filesUrl` for them.
 - `sdk` loads `studio` at runtime by injecting a script, never by static import.
 - Shadow roots: `#fnara-overlay-root` and `#fnara-banner-root`. Styles go in with `addStyles`, never as a `<style>` element or a
   `style` attribute, and nothing is built with `innerHTML`: both break on sites with a strict content security policy.
+- Announcements: the message uses the overlay root, the banner the banner root. A banner that pushes puts a border on `html` and
+  moves what the site fixed at that edge (`apps/sdk/src/push.ts`), and puts everything back when it goes.
+- Hotspots: `localStorage` holds which ones were opened (`apps/sdk/src/opened.ts`), until all were opened or someone else signs in.
+  Beacons are placed once per frame, reading everything before writing. Elements are looked for at most every 200 ms.
+  An element inside a native modal dialog or popover of the site gets no beacon: the browser draws those above everything else.
+- Checklists: the core ticks items off (`apps/sdk/src/checklist-items.ts`), because an event can come before the list shows. Items
+  finished before the first showing are reported when it shows. A button in a corner has `data-corner` (`corner.ts`).
+- Resource center: `fnara-resource-center.js` is only the button, always the lowest in its corner, and `fnara-resource-panel.js` is loaded when
+  someone presses it. `guide_shown` means that the panel was opened. A section with nothing to show is left out (`resource-sections.ts`).
+- Surveys: keep their place the same way tours do, so a reload goes on at the same question. A tour, a message and a survey
+  have the class `solo`: one that comes by itself does not start over another (`isTaken` in `apps/sdk/src/layer.ts`).
 - Tours: one on the page at a time. `sessionStorage` holds the steps seen in this tab, so an open tour goes on after a page load,
   for 30 minutes and until someone else signs in.
   The overlay root is a manual popover, so a page that moves or filters its body does not move the card. Browsers without
@@ -89,6 +101,28 @@ Each app also gets its own `.env.example` or env notes.
   focus or a press goes outside. If the focus is in there, the card does not take it.
   A page that the browser kept for its back button drops its guides and starts over from storage.
   Known limit: not when the dialog itself is inside a shadow root, or for a popover around the iframe that holds the element.
+
+## SDK: sending and remembering
+
+- **Events** go to `apiUrl` in batches of one person, every 5 seconds, at 50, and at once when the page is hidden or left.
+  The body is a plain string, so there is no CORS preflight. Without `apiUrl` nothing is sent or stored.
+- **Failures.** Network errors, timeouts, 429 and 5xx: back-off up to 5 minutes. 400 and 413: the batch is dropped.
+  A 401 or 403 that the page can read stops it, for a signed person only that person. A bad key or a website that is not listed
+  gets an answer without CORS headers, which looks like a network error: the back-off covers it. At most 500 events, for 7 days.
+- **Leaving.** `fetch` with `keepalive`, not `sendBeacon`: a beacon says `Origin: null` under a strict referrer policy, which the API
+  refuses. At most 64 KB can be under way. `sendBeacon` only where `keepalive` is missing.
+- **Stored copies** go only when the API has answered. A page that is gone hears no answer, so the next one sends again: the same id
+  counts once, and a lost event does not come back.
+- **Storage.** One `localStorage` key for each unsent event, so tabs lose nothing. A known person is stored pseudonymously, as a
+  fingerprint without id or hash, and their events wait for the same person to be identified again.
+- **Limits.** What the contract would refuse is cut or left out before it is sent: long or surplus traits, and a hash that is not 64 hex digits.
+- **Identify** once in a visit, or when the person or a trait changed, or (at most 3 times) while the server has not confirmed an ending. Only when this browser has no progress of the person do guides wait, at most 1 second.
+  After an `identify` that failed or took longer, pages do not wait for 5 minutes.
+- **Progress.** The furthest state wins. But once the server had an entry and nothing of the flow is on the way, its answer rules,
+  so "Reset guide" works. A finished or dismissed guide that the server never confirmed stays so.
+  A reset is followed from the person's next visit (30 minutes without activity), not from the next page: only then is the
+  server asked again, and its answer counts from the next page or event. Not for people who never sign in.
+- **Tabs.** A Web Lock keeps a guide that is open in one tab out of the others. Plain HTTP pages have no locks.
 
 ## Database
 

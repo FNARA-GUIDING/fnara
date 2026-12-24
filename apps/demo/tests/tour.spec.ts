@@ -35,9 +35,9 @@ const progressOf = (page: Page) =>
 type Sdk = { Fnara: { start(id: string): void; reset(): void } };
 const start = (page: Page) => page.evaluate(() => (window as unknown as Sdk).Fnara.start('welcome-tour'));
 
-/** Nothing of the tour is left, and the page can be used. */
+/** Nothing of the tour is left, and the page can be used. The buttons in the corners belong to other guides. */
 async function expectNoTrace(page: Page) {
-  await expect(page.locator('#fnara-overlay-root')).toHaveCount(0);
+  await expect(page.locator('#fnara-overlay-root .layer:not(:has(.corner))')).toHaveCount(0);
   await page.getByRole('heading', { level: 1 }).click({ trial: true });
 }
 

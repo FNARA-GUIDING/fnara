@@ -3,7 +3,8 @@ import { center, place, type Rect } from '@fnara/ui-primitives';
 import { openPage, opensHere, renderBlocks } from './blocks.js';
 import { button, el } from './dom.js';
 import { isVisible } from './finder.js';
-import { createLayer, mountLayer, removeLayer } from './layer.js';
+import { focused, moveTo, rectOf, viewRect, zoomOf } from './geometry.js';
+import { createLayer, isTaken, mountLayer, removeLayer } from './layer.js';
 import { createReader } from './language.js';
 import { isOtherPage, watchLeaving } from './leaving.js';
 import { locate, sleep } from './locate.js';
@@ -39,66 +40,23 @@ const MODAL = ':is(dialog:modal)';
 const DIALOG = `${MODAL},[role=dialog],[role=alertdialog],[popover]`;
 const POPUP = `${DIALOG},dialog,[role=menu],[role=listbox]`;
 
-/** The CSS `zoom` of the element and all around it. */
-function zoomOf(element: Element): number {
-  // Not in Chrome before 128 and Safari before 26.4.
-  if (element.currentCSSZoom) return element.currentCSSZoom;
-  let zoom = 1;
-  for (let at: Element | null = element; at; at = at.parentElement) zoom *= +getComputedStyle(at).zoom || 1;
-  return zoom;
-}
-
-/** Where the element is in this window, also from inside an iframe. */
-function rectOf(element: Element): Rect {
-  const frame = element.ownerDocument !== document && element.ownerDocument.defaultView?.frameElement;
-  const zoom = frame ? zoomOf(frame) : 1;
-  // Browsers without `currentCSSZoom` leave the zoom out of a rect, and do not pass it on to what is in an iframe.
-  const scale = element.currentCSSZoom ? zoom : zoomOf(element);
-  const rect = element.getBoundingClientRect();
-  const around = frame && rectOf(frame);
-  return {
-    left: rect.left * scale + (around ? around.left + frame.clientLeft * zoom : 0),
-    top: rect.top * scale + (around ? around.top + frame.clientTop * zoom : 0),
-    width: rect.width * scale,
-    height: rect.height * scale,
-  };
-}
-
-/** What the person sees: less than the window when a phone shows its keyboard. */
-function viewRect(): Rect {
-  const view = globalThis.visualViewport;
-  if (!view) return { left: 0, top: 0, width: innerWidth, height: innerHeight };
-  return { left: view.offsetLeft, top: view.offsetTop, width: view.width, height: view.height };
-}
-
-function moveTo(element: HTMLElement, { left, top }: { left: number; top: number }): void {
-  element.style.left = `${left}px`;
-  element.style.top = `${top}px`;
-}
-
 /** The open modal dialog of the site that is above the others: a point hits nothing outside of it, because that is dead. */
 function topDialog(): Element | null | undefined {
   return document.elementFromPoint?.(0, 0)?.closest(MODAL) ?? [...document.querySelectorAll(MODAL)].pop();
-}
-
-/** What has the focus, also inside a shadow root of the page. */
-function focused(): Element | null {
-  let element = document.activeElement;
-  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
-  return element === document.body ? null : element;
 }
 
 /** Only one tour is on the page. This makes room for another. */
 let closeOpenTour: (() => void) | undefined;
 
 export const playTour: Player<TourFlow> = (flow, context) => {
-  if (closeOpenTour && !context.asked) return undefined;
+  if (!context.asked && (closeOpenTour || isTaken())) return undefined;
   closeOpenTour?.();
 
   const { steps, showBack, showProgress } = flow.content;
   const reader = createReader(context.release);
   const { words } = reader;
   const layer = createLayer(context.release.theme, reader.language);
+  layer.classList.add('solo');
   /** Says the steps that do not take the focus. */
   const status = el('div', 'status');
   status.setAttribute('role', 'status');

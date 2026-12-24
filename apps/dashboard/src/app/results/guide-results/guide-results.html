@@ -1,0 +1,49 @@
+<div class="flex flex-wrap items-center justify-between gap-3">
+  <app-days-picker [days]="days()" />
+  <p class="text-small text-ink-muted">People, not views: somebody who saw it twice counts once. Days are in UTC.</p>
+</div>
+
+@if (results.error() || !shown()) {
+  <app-load-state [of]="results" />
+} @else {
+  <div class="grid min-w-0 gap-5" [class.opacity-60]="results.isLoading()" [attr.aria-busy]="results.isLoading()">
+    @if (empty()) {
+      <app-panel flush>
+        <app-empty-state icon="chart" [heading]="'Nobody saw this guide in the last ' + shown()!.days + ' days'" [text]="why()" />
+      </app-panel>
+    } @else {
+      <app-stats [items]="stats()" />
+      @if (chart(); as chart) {
+        <app-chart-panel #panel [heading]="chart.heading" [text]="chart.text">
+          @if (chart.bars.length) {
+            <app-bars [bars]="chart.bars" [kind]="chart.kind" [whole]="shown()!.seen.now" wholeText="Of those who saw the guide" [table]="panel.table()" />
+          } @else {
+            <p>Nothing yet.</p>
+          }
+        </app-chart-panel>
+      }
+      @for (question of questions(); track question.id) {
+        @if (question.charts.length) {
+          <app-chart-panel #panel [heading]="question.name" [text]="question.text">
+            @if (question.figure; as figure) {
+              <p class="mb-5">
+                <b class="block font-display text-figure font-semibold tabular-nums">{{ figure.value }}</b>
+                <span class="text-small text-ink-muted">{{ figure.label }}</span>
+              </p>
+            }
+            <div class="grid gap-8">
+              @for (chart of question.charts; track chart.kind) {
+                <app-bars [bars]="chart.bars" [kind]="chart.kind" [compact]="chart.compact ?? false" [whole]="question.people" wholeText="Of those who answered" [table]="panel.table()" />
+              }
+            </div>
+          </app-chart-panel>
+        } @else {
+          <app-panel [heading]="question.name"><p class="text-ink-muted">{{ question.text }}</p></app-panel>
+        }
+      }
+    }
+  </div>
+  @if (shown()!.type === 'survey') {
+    <app-survey-replies [guideId]="guideId()" />
+  }
+}

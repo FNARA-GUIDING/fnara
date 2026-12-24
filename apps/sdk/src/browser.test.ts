@@ -45,7 +45,7 @@ describe('script tag', () => {
     stub.reset();
     stub.loadStudio();
     await import('./browser.js');
-    expect(createCore).toHaveBeenCalledExactlyOnceWith({ projectKey: 'PROJECT_KEY', pointerUrl: 'POINTER_URL' });
+    expect(createCore).toHaveBeenCalledExactlyOnceWith({ projectKey: 'PROJECT_KEY', pointerUrl: 'POINTER_URL', apiUrl: 'API_URL' });
     expect(core.identify).toHaveBeenCalledExactlyOnceWith('u1', { plan: 'pro' }, { hash: 'abc' });
     expect(core.track).toHaveBeenCalledExactlyOnceWith('opened');
     expect(core.start).toHaveBeenCalledExactlyOnceWith('welcome-tour');
