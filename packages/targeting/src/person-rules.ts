@@ -1,11 +1,4 @@
-import type { PersonRule, PersonRules, Traits, TraitValue } from '@fnara/contracts';
-
-export interface PersonRuleCheck {
-  rule: PersonRule;
-  passed: boolean;
-  /** What the person has. `null` when it is missing. */
-  value: TraitValue;
-}
+import type { PersonRule, PersonRuleCheck, PersonRules, Traits, TraitValue } from '@fnara/contracts';
 
 const ISO_DATE = /^\d{4}-\d\d-\d\d(T\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?)?$/;
 

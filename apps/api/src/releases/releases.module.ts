@@ -9,5 +9,6 @@ import { ReleasesService } from './releases.service.js';
 @Module({
   controllers: [ReleasesController, ReleaseSettingsController],
   providers: [{ provide: RELEASE_POLL_MS, useValue: DEFAULT_RELEASE_POLL_MS }, Publisher, ReleaseFiles, ReleasesService, ReleaseWorker],
+  exports: [ReleaseFiles],
 })
 export class ReleasesModule {}

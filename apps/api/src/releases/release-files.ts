@@ -34,6 +34,12 @@ export class ReleaseFiles {
     });
   }
 
+  /** Undefined when there is no such file. */
+  async read(key: string): Promise<Release | undefined> {
+    const file = await this.storage.read('releases', key);
+    return file && (JSON.parse(file.toString()) as Release);
+  }
+
   async remove(key: string): Promise<void> {
     await this.storage.remove('releases', [key]);
   }

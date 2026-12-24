@@ -1,6 +1,16 @@
-import type { Flow, FrequencyLimits, Release, Targeting, Traits, Trigger } from '@fnara/contracts';
-import { checkPageRules, pageMatches, type PageRuleCheck } from './page-rules.js';
-import { checkPersonRules, personMatches, type PersonRuleCheck } from './person-rules.js';
+import type {
+  CheckResult as Result,
+  Flow,
+  FlowHistory,
+  FrequencyLimits,
+  Release,
+  Targeting,
+  TargetingCheck as Check,
+  Traits,
+  Trigger,
+} from '@fnara/contracts';
+import { checkPageRules, pageMatches } from './page-rules.js';
+import { checkPersonRules, personMatches } from './person-rules.js';
 
 const HOUR_MS = 3_600_000;
 
@@ -13,16 +23,6 @@ export type Cause =
   /** The element of the flows asked about was clicked, or appeared. Pass only those flows to `decideFlows`. */
   | { type: 'click' }
   | { type: 'element' };
-
-/** What the person did with one flow. */
-export interface FlowHistory {
-  /** The furthest state so far. */
-  state: 'started' | 'completed' | 'dismissed';
-  /** When it last came up. Unix epoch milliseconds, like every time here. A guide left open that goes on keeps its time. */
-  shownAt: number;
-  /** When it was last finished or closed. */
-  endedAt?: number;
-}
 
 export interface Situation {
   cause: Cause;
@@ -37,22 +37,6 @@ export interface Situation {
   /** By flow id. No entry: never shown. */
   history: Record<string, FlowHistory>;
 }
-
-/** `waiting`: may still pass for this person. `failed`: will not, unless the person or the guide changes. */
-export type Result = 'passed' | 'waiting' | 'failed';
-
-/** One condition, with what decided it. */
-export type Check = { result: Result } & (
-  | { type: 'end' | 'start'; at: string }
-  | { type: 'person'; rules: PersonRuleCheck[] }
-  | { type: 'repeat'; history?: FlowHistory }
-  | { type: 'page'; rules: PageRuleCheck[] }
-  /** `shown`: other guides the person saw in the last 24 hours. */
-  | { type: 'max_per_day'; shown: number }
-  /** `lastAt`: when the person last saw another guide. */
-  | { type: 'hours_between'; lastAt?: number }
-  | { type: 'trigger'; trigger: Trigger }
-);
 
 export interface Decision {
   flow: Flow;
