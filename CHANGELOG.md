@@ -14,6 +14,7 @@ The Release workflow folds Unreleased into a dated version entry.
 - API: guides and folders. Drafts are saved apart from the live version and never overwrite a teammate's, with history, restore, pause, archive, duplicate and a list of what publishing would change.
 - API: upload pictures up to 20 MB straight to storage. The file itself is checked before it gets an address, smaller copies are made, and pictures that nothing uses are removed after a week. It needs `SUPABASE_SERVICE_ROLE_KEY` (docs/env.md).
 - API: allowed websites per workspace, with a list of websites that were turned away, public keys and signing secrets that can be replaced while the old one still works, and rate limits for `/sdk`. New settings: `API_SECRETS_KEY` and `API_PROXY_HOPS` (docs/env.md).
+- API: publish one or many guides together, after a check that names what to fix. Publish, pause, resume, unpublish and changes to theme, limits or languages reach websites in under a minute, as a static file. A failed build leaves the previous release in place, and you can go back to an earlier one. The file is public: never put secrets in audience rules (docs/publishing.md).
 
 ### Changed
 - Database: `flows` and `flow_versions` are now content items with versions, and `events` replaces `telemetry_events`. The service-role key no longer opens the tables.
