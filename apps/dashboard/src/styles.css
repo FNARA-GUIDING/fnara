@@ -89,6 +89,16 @@
     opacity: 0.6;
   }
 
+  /* The focus stays on the list of a menu, so the ring goes around the current item. */
+  .p-menu-list {
+    outline: none;
+  }
+
+  .p-menu-item.p-focus .p-menu-item-content {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
   /*
    * A form field:
    * <div class="field"><label for="x">Name</label><input pInputText id="x" aria-describedby="x-hint" /><p class="hint" id="x-hint">…</p></div>

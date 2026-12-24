@@ -7,7 +7,7 @@
     "build": "ng build",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "lint": "eslint src tests && node ../../scripts/check-colors.mjs",
-    "test": "ng test",
+    "test": "ng test && node --test ../../scripts/check-colors.test.mjs",
     "test:browser": "playwright test",
     "dev": "ng serve",
     "build:deploy": "node ../../scripts/write-dashboard-env.mjs && ng build --configuration deploy"

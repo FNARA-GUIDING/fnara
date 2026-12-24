@@ -126,7 +126,8 @@
   <p-button size="small" severity="secondary" aria-haspopup="menu" [disabled]="blocks().length >= maxBlocks" (onClick)="menu.toggle($event)">
     <app-icon name="plus" [size]="16" />Add block
   </p-button>
-  <p-menu #menu [model]="menuItems()" [popup]="true" appendTo="body">
+  <!-- Not animated: PrimeNG closes a menu that is opened again while it still fades out. -->
+  <p-menu #menu [model]="menuItems()" [popup]="true" appendTo="body" [motionOptions]="{ disabled: true }" (onShow)="startAtFirstItem(menu)">
     <ng-template #item let-item>
       <!-- A link, because that is what the menu presses on Enter. -->
       <a class="p-menu-item-link text-ink no-underline" tabindex="-1"><app-icon [name]="item.icon" [size]="16" />{{ item.label }}</a>

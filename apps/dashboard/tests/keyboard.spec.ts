@@ -64,6 +64,49 @@ test('a press beside the confirm dialog closes it', async ({ page }) => {
   await expect(page.getByRole('alertdialog')).toBeHidden();
 });
 
+test('the Add block menu shows the current item from the start, and opens again right after Escape', async ({ page }) => {
+  await page.goto('/samples');
+  const opener = page.getByRole('button', { name: 'Add block' });
+  const menu = page.getByRole('menu');
+  // Which items have the ring, as it looks on the page.
+  const ringed = () =>
+    menu.locator('.p-menu-item-content').evaluateAll((items) =>
+      items
+        .filter((item) => {
+          const { outlineWidth, outlineStyle, outlineColor } = getComputedStyle(item);
+          return `${outlineWidth} ${outlineStyle} ${outlineColor}` === '2px solid rgb(97, 68, 220)';
+        })
+        .map((item) => item.textContent!.trim()),
+    );
+
+  // With the mouse no item is current until an arrow key is pressed.
+  await opener.click();
+  await expect(menu).toBeVisible();
+  expect(await ringed()).toEqual([]);
+  await press(page, 'ArrowDown');
+  await expect.poll(ringed).toEqual(['Title']);
+  await press(page, 'Escape');
+  await expect(menu).toBeHidden();
+
+  await expect(opener).toBeFocused();
+  await press(page, 'Enter');
+  await expect(menu).toBeVisible();
+  await expect.poll(ringed).toEqual(['Title']);
+  await press(page, 'ArrowDown');
+  await expect.poll(ringed).toEqual(['Text']);
+
+  for (const pause of [50, 100, 150, 200, 300]) {
+    await press(page, 'Escape');
+    await expect(opener).toBeFocused();
+    await page.waitForTimeout(pause);
+    await press(page, 'Enter');
+    // Long enough for a late close to show.
+    await page.waitForTimeout(300);
+    await expect(menu, `opened again after ${pause} ms`).toBeVisible();
+    await expect.poll(ringed).toEqual(['Title']);
+  }
+});
+
 test('blocks are added, moved and removed by keyboard, and Undo brings one back', async ({ page }) => {
   await page.goto('/samples');
   const editor = page.locator('app-block-editor');
@@ -72,7 +115,7 @@ test('blocks are added, moved and removed by keyboard, and Undo brings one back'
   await editor.getByRole('button', { name: 'Add block' }).focus();
   await press(page, 'Enter');
   await expect(page.getByRole('menu')).toBeVisible();
-  await press(page, 'ArrowDown', 'ArrowDown', 'Enter');
+  await press(page, 'ArrowDown', 'Enter');
   await expect(rows).toHaveCount(4);
   await expect(editor.getByLabel('Text', { exact: true })).toBeFocused();
   await page.keyboard.type('One more thing');

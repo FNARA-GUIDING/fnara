@@ -4,7 +4,7 @@ import { linkUrlSchema, youtubeUrlSchema } from '@fnara/contracts/schemas';
 import type { MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
-import { MenuModule } from 'primeng/menu';
+import { Menu, MenuModule } from 'primeng/menu';
 import { TextareaModule } from 'primeng/textarea';
 import { Icon } from '../icon/icon';
 import type { IconName } from '../icon/icons';
@@ -152,6 +152,11 @@ export class BlockEditor {
     this.focus('p-button[aria-haspopup] button');
     const toast = this.toasts.show('Block removed', () => this.blocks.update((blocks) => insertAt(blocks, index, block)));
     this.removed = { id: block.id, toast };
+  }
+
+  /** PrimeNG waits for an arrow key, so somebody who opens the menu by keyboard would not see where the focus is. */
+  protected startAtFirstItem(menu: Menu): void {
+    if (document.activeElement?.matches(':focus-visible')) menu.changeFocusedOptionIndex(0);
   }
 
   private withdrawUndo(): void {

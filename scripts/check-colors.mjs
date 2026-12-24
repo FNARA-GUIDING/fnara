@@ -3,11 +3,27 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const NAMED = 'white|black|red|green|blue|yellow|orange|purple|pink|brown|gray|grey|gold|navy|teal';
+/** Every color that CSS has a name for. */
+const NAMED = `
+  aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue
+  chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen
+  darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue
+  darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick
+  floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink
+  indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan
+  lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray
+  lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid
+  mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream
+  mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen
+  paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue
+  saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen
+  steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen
+`.trim().split(/\s+/).join('|');
 const COLORS = [
-  /(?<![&.\w/-])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b/i,
+  // Not the `#add` of a link to a place on the page.
+  /(?<![&.\w/-]|(?:href|routerLink)\]?=["']+|url\(["']?)#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b/i,
   /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/i,
-  new RegExp(String.raw`\b(?:color|background|border|outline|fill|stroke|shadow)[\w-]*["']?\s*[:=]\s*["']?[^;"'\n]*\b(?:${NAMED})\b(?!-)`, 'i'),
+  new RegExp(String.raw`\b(?:color|background|border|outline|fill|stroke|shadow)[\w-]*["'\]]*\s*[:=]\s*["']*[^;"'\n]*(?<![\w-])(?:${NAMED})\b(?!-)`, 'i'),
   // Tailwind: `text-[red]`, and `text-red-600` from a palette the theme leaves out.
   new RegExp(String.raw`\b(?:text|bg|border|ring|outline|fill|stroke|from|via|to|accent)-(?:\[(?:${NAMED})\]|(?:white|black)\b|[a-z]+-(?:50|[1-9]00|950)\b)`),
 ];
