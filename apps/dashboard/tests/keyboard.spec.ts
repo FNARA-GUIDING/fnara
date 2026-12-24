@@ -55,6 +55,33 @@ test('the confirm dialog keeps the focus, closes on Escape and gives the focus b
   await expect(dialog).toBeHidden();
 });
 
+// The browser sends `close` a moment after the dialog closed. The next question is asked right in between here.
+for (const how of ['Escape', 'Cancel']) {
+  test(`a question asked right after ${how} closed the one before stays open`, async ({ page }) => {
+    await page.goto('/samples');
+    const opener = page.getByRole('main').getByRole('button', { name: 'Delete workspace' });
+    await opener.click();
+    const dialog = page.getByRole('alertdialog', { name: 'Delete this workspace?' });
+    await expect(dialog).toBeVisible();
+    await opener.evaluate((button) => {
+      const shown = document.querySelector('dialog')!;
+      new MutationObserver((_, observer) => {
+        if (shown.open) return;
+        observer.disconnect();
+        (button as HTMLElement).click();
+        shown.addEventListener('close', () => (shown.dataset['late'] = 'arrived'), { once: true });
+      }).observe(shown, { attributes: true, attributeFilter: ['open'] });
+    });
+    if (how === 'Escape') await press(page, 'Escape');
+    else await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.locator('dialog[data-late]')).toHaveCount(1);
+    await expect(dialog).toBeVisible();
+    // And this one can be closed as usual.
+    await press(page, 'Escape');
+    await expect(dialog).toBeHidden();
+  });
+}
+
 test('a press beside the confirm dialog closes it', async ({ page }) => {
   await page.goto('/samples');
   await page.getByRole('button', { name: 'Delete workspace' }).click();
