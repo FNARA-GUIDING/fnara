@@ -126,5 +126,5 @@
   <app-new-guide [folders]="folderList()" (closed)="creating.set(false)" />
 }
 @if (editingFolders()) {
-  <app-folders (closed)="foldersClosed()" />
+  <app-folders (closed)="foldersClosed($event)" />
 }

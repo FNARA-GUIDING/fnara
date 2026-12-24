@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, resource } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, resource, signal } from '@angular/core';
 import type { GuideChanges, GuideHistoryEntry } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { Api } from '../../core/api/api';
@@ -7,7 +7,7 @@ import { Badge } from '../../ui/badge/badge';
 import { Icon } from '../../ui/icon/icon';
 import { LoadState } from '../../ui/load-state/load-state';
 import { Panel } from '../../ui/panel/panel';
-import { Toasts } from '../../ui/toasts/toasts';
+import { type Toast, Toasts } from '../../ui/toasts/toasts';
 import { ago } from '../ago';
 import { GuideActions } from '../guide-actions';
 import { GuideEditor } from '../guide-editor';
@@ -45,12 +45,23 @@ export class GuideHistory {
     },
   });
 
+  protected readonly restoring = signal(false);
+  /** The last restore that can be undone. */
+  private restored?: { version: number; toast: Toast };
+
   protected publish(): void {
     void this.actions.publish(() => this.guide());
   }
 
   protected async restore(version: number): Promise<void> {
+    this.restoring.set(true);
     const before = await this.editor.restore(version);
-    if (before) this.toasts.show(`Version ${version} is now your draft`, () => this.editor.change(() => before));
+    this.restoring.set(false);
+    if (before === 'unchanged') {
+      // The Undo of the restore that put it there has to stay.
+      if (this.restored?.version !== version || this.restored.toast !== this.toasts.current()) this.toasts.show(`Version ${version} is already your draft`);
+    } else if (before) {
+      this.restored = { version, toast: this.toasts.show(`Version ${version} is now your draft`, () => this.editor.change(() => before)) };
+    }
   }
 }

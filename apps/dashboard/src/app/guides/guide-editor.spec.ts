@@ -29,7 +29,7 @@ class Server {
 
   get = async () => (this.check(), this.answer());
   /** Restores an old version. */
-  post = async () => {
+  post: (path?: string) => Promise<Guide> = async () => {
     this.teammate(draft('Old version'), 'Me');
     return this.answer();
   };
@@ -480,8 +480,50 @@ describe('GuideEditor', () => {
   it('puts an old version in the draft, and gives the one it replaced', async () => {
     const editor = await open();
     const before = await editor.restore(1);
-    expect(title(before!)).toBe('Thanks');
+    expect(title(before as Guide['draft'])).toBe('Thanks');
     expect(title(editor.draft())).toBe('Old version');
+    expect(editor.state()).toBe('saved');
+  });
+
+  it('gives an Undo for each restore that changed the draft, and none for one that did not', async () => {
+    const editor = await open();
+    const versions: Record<string, string> = { '/guides/g/versions/1/restore': 'First', '/guides/g/versions/2/restore': 'Second' };
+    server.post = async (path) => {
+      server.teammate(draft(versions[path!]!), 'Me');
+      return structuredClone(server.guide);
+    };
+    const replaced = async (version: number) => {
+      const before = await editor.restore(version);
+      return typeof before === 'object' ? title(before) : before;
+    };
+    expect(await replaced(1)).toBe('Thanks');
+    expect(await replaced(2)).toBe('First');
+    expect(await replaced(2)).toBe('unchanged');
+    // The same for a second click before the first answer.
+    const answer = later('post');
+    const first = replaced(1);
+    await vi.advanceTimersByTimeAsync(0);
+    const second = replaced(1);
+    answer();
+    expect(await Promise.all([first, second])).toEqual(['Second', 'unchanged']);
+  });
+
+  it('keeps an emptied name empty while a save ends, and brings the latest name back on leaving', async () => {
+    const editor = await open();
+    const put = server.put;
+    let answer!: () => void;
+    server.put = (path, change) => new Promise((resolve) => (answer = () => resolve(put(path, change))));
+    type(editor, 'Text');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    server.guide.name = 'Their name';
+    editor.rename('');
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.name()).toBe('');
+    editor.endRename();
+    expect(editor.name()).toBe('Their name');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(server.guide.name).toBe('Their name');
     expect(editor.state()).toBe('saved');
   });
 

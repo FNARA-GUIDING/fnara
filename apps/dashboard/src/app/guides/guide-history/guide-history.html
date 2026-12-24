@@ -37,7 +37,7 @@
             </ul>
             @if (!version.isLive || guide().hasUnpublishedChanges) {
               <div>
-                <p-button size="small" severity="secondary" [ariaLabel]="'Restore to draft: version ' + version.number" (onClick)="restore(version.number)">
+                <p-button size="small" severity="secondary" [ariaLabel]="'Restore to draft: version ' + version.number" [disabled]="restoring()" (onClick)="restore(version.number)">
                   <app-icon name="history" [size]="14" />Restore to draft
                 </p-button>
               </div>

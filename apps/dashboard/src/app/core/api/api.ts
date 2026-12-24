@@ -38,8 +38,8 @@ export class Api {
     return this.send<T>('PATCH', path, body, limit);
   }
 
-  delete<T = void>(path: string, body?: unknown): Promise<T> {
-    return this.send<T>('DELETE', path, body);
+  delete<T = void>(path: string, body?: unknown, limit?: Limit): Promise<T> {
+    return this.send<T>('DELETE', path, body, limit);
   }
 
   private async send<T>(method: string, path: string, body: unknown, { signal, timeout }: { signal?: AbortSignal } & Limit = {}): Promise<T> {

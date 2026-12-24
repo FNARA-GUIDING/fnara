@@ -196,21 +196,24 @@ export class GuideEditor {
     if (guide.revision === this.revision && !this.draftChanged() && !same(draftWas, guide.draft)) this.draft.set(guide.draft);
   }
 
-  /** Copies an old version into the draft. Gives the draft it replaced, or nothing when it did not work. */
-  async restore(version: number): Promise<Draft | undefined> {
+  /**
+   * Copies an old version into the draft. Gives the draft it replaced, `unchanged` when the draft already was like that
+   * version, as after a second click, or nothing when it did not work.
+   */
+  async restore(version: number): Promise<Draft | 'unchanged' | undefined> {
     if (!(await this.flush())) {
       this.toasts.show('Your changes are not saved yet. Try again in a moment.');
       return;
     }
     const before = this.draft();
-    let restored = false;
+    let replaced: Draft | 'unchanged' | undefined;
     // Counts as a save under way: what is typed meanwhile is sent after it, not beside it.
     this.running = this.api
       .post<Guide>(this.path(`/versions/${version}/restore`), { revision: this.revision }, LIMIT)
       .then((guide) => {
         if (this.draft() === before) {
+          replaced = same(before, guide.draft) ? 'unchanged' : before;
           this.take(guide);
-          restored = true;
           return;
         }
         // Typed on meanwhile: that stays, and is saved over the restored version.
@@ -227,7 +230,7 @@ export class GuideEditor {
       })
       .finally(() => (this.running = undefined));
     await this.running;
-    return restored ? before : undefined;
+    return replaced;
   }
 
   /** After a conflict: saves this version over the teammate's. */
@@ -301,7 +304,8 @@ export class GuideEditor {
   /** What the server says, and with it the name, unless this person changed it. */
   private show(guide: Guide): void {
     this.guide.set(guide);
-    if (!this.nameChanged()) this.name.set(guide.name);
+    // An emptied field stays empty while the person is at it: leaving it brings the name back.
+    if (!this.nameChanged() && this.name().trim()) this.name.set(guide.name);
   }
 
   /** Shows the server's draft in place of this one. */

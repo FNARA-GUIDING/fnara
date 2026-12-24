@@ -333,6 +333,93 @@ test('the history says who published what, and restores into the draft', async (
   await expect.poll(() => (backend.guides[2]!.draft['content'] as { thankYou: string }).thankYou).toBe('Thanks');
 });
 
+const thankYou = (backend: Backend) => (backend.guides[2]!.draft['content'] as { thankYou: string }).thankYou;
+
+for (const delay of [0, 300]) {
+  test(`a double click on restore keeps the Undo of the draft, with an answer after ${delay} ms`, async ({ page }) => {
+    const backend = await start(page, `guides/${nps}/history`);
+    await page.route('**/versions/1/restore', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      await route.fallback();
+    });
+    await page.getByRole('button', { name: 'Restore to draft: version 1' }).dblclick();
+    await expect(toast(page)).toContainText('Version 1 is now your draft');
+    // Whatever the second click started is through by now.
+    await page.waitForTimeout(1000);
+    await toast(page).getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(() => thankYou(backend)).toBe('Thanks');
+    await page.waitForTimeout(1000);
+    expect(thankYou(backend)).toBe('Thanks');
+  });
+}
+
+test('restore waits for the restore under way, and says when there is nothing to change', async ({ page }) => {
+  await start(page, `guides/${nps}/history`);
+  let answer: (() => Promise<void>) | undefined;
+  await page.route('**/versions/1/restore', (route) => {
+    answer = () => route.fallback();
+  });
+  const restore = page.getByRole('button', { name: 'Restore to draft: version 1' });
+  await restore.click();
+  await expect(restore).toBeDisabled();
+  await expect.poll(() => !!answer).toBe(true);
+  await answer!();
+  await expect(toast(page)).toContainText('Version 1 is now your draft');
+  // The toast goes by itself.
+  await expect(toast(page).getByRole('button', { name: 'Undo' })).toBeHidden({ timeout: 15_000 });
+  answer = undefined;
+  await restore.click();
+  await expect.poll(() => !!answer).toBe(true);
+  await answer!();
+  await expect(toast(page)).toContainText('Version 1 is already your draft');
+});
+
+/** Holds back the answers of one method on the folders. */
+const slowFolders = (page: Page, method: string, delay: number) =>
+  page.route('**/folders{,/*}', async (route) => {
+    if (route.request().method() === method) await new Promise((resolve) => setTimeout(resolve, delay));
+    await route.fallback();
+  });
+const folderOption = (page: Page, name: string) => page.getByLabel('Folder', { exact: true }).getByRole('option', { name, exact: true });
+
+for (const way of ['Done', 'Close']) {
+  test(`a folder that is added just before ${way} is in the list, without an error`, async ({ page }) => {
+    await start(page);
+    await slowFolders(page, 'POST', 500);
+    await page.getByRole('button', { name: 'Folders' }).click();
+    const added = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().endsWith('/folders'));
+    await page.getByRole('button', { name: 'Add folder' }).click();
+    await page.getByRole('button', { name: way, exact: true }).click();
+    await added;
+    await expect(folderOption(page, 'New folder')).toBeAttached();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByText('Something went wrong')).toHaveCount(0);
+  });
+}
+
+test('Done waits for a folder that is being deleted', async ({ page }) => {
+  await start(page);
+  await slowFolders(page, 'DELETE', 500);
+  await page.getByRole('button', { name: 'Folders' }).click();
+  await page.getByRole('button', { name: 'Delete folder First week' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete folder' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(folderOption(page, 'First week')).toHaveCount(0);
+});
+
+test('the folders can be opened again while a rename is still under way', async ({ page }) => {
+  await start(page);
+  await slowFolders(page, 'PATCH', 3000);
+  const open = page.getByRole('button', { name: 'Folders' });
+  await open.click();
+  await page.getByRole('textbox', { name: 'Folder name: First week' }).fill('Second week');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await open.click();
+  await expect(page.getByRole('dialog', { name: 'Folders' })).toBeVisible({ timeout: 1000 });
+  await expect(folderOption(page, 'Second week')).toBeAttached();
+});
+
 test('a guide that was deleted says so', async ({ page }) => {
   await start(page, 'guides/00000000-0000-0000-0000-0000000000ff');
   await expect(page.getByRole('heading', { name: 'This guide is gone' })).toBeVisible();

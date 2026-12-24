@@ -152,8 +152,10 @@ export class GuideList {
     this.menuPanel().toggle(event);
   }
 
-  protected foldersClosed(): void {
+  /** The lists are asked again once the changes of the dialog are through. It can be opened again before that. */
+  protected async foldersClosed(pending?: Promise<unknown>): Promise<void> {
     this.editingFolders.set(false);
+    await pending;
     this.folders.reload();
     this.guides.reload();
   }
