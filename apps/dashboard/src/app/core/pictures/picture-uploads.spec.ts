@@ -65,6 +65,19 @@ describe('PictureUploads', () => {
     await expect(sent).rejects.toMatchObject({ code: 'unreachable' });
   });
 
+  it('sends no file when it is given up while it asks where to', async () => {
+    vi.stubGlobal('XMLHttpRequest', FakeRequest);
+    let answer!: (upload: unknown) => void;
+    const post = vi.fn().mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    TestBed.configureTestingModule({ providers: [{ provide: Api, useValue: { post } }] });
+    const cancel = new AbortController();
+    const sent = TestBed.inject(PictureUploads).send('/assets', file, { signal: cancel.signal, onProgress: () => {} });
+    cancel.abort();
+    answer({ id: 'asset-1', uploadUrl: 'https://storage.example/asset-1' });
+    await expect(sent).rejects.toThrow();
+    expect(FakeRequest.last).toBeUndefined();
+  });
+
   it('stops sending when it is given up', async () => {
     const { sent, cancel, request } = await send();
     cancel.abort();

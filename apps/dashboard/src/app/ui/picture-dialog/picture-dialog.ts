@@ -1,11 +1,8 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, inject, signal, viewChild } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { NavigationStart, Router } from '@angular/router';
-import type { PictureType } from '@fnara/contracts';
-import { MAX_PICTURE_BYTES, newPictureSchema, pictureTypeSchema } from '@fnara/contracts/schemas';
+import type { Picture, PictureType } from '@fnara/contracts';
+import { MAX_PICTURE_BYTES, MAX_SVG_BYTES, newPictureSchema, pictureTypeSchema } from '@fnara/contracts/schemas';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
-import { filter } from 'rxjs';
 import { ApiFailure, failureMessage } from '../../core/api/api-failure';
 import { PictureUploads } from '../../core/pictures/picture-uploads';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
@@ -17,6 +14,9 @@ export interface ChosenPicture {
   url: string;
   alt: string;
 }
+
+/** The narrowest copy that is at least this wide, or else the picture itself. */
+const sharpEnough = ({ url, variants }: Picture, width: number) => variants.find((variant) => variant.width >= width)?.url ?? url;
 
 /** Where the person is in the dialog. */
 type Stage =
@@ -36,11 +36,13 @@ const NAMES: Record<PictureType, string> = {
 };
 
 const TYPES = pictureTypeSchema.options;
-const LIMITS = `${TYPES.slice(0, -1).map((type) => NAMES[type]).join(', ')} or ${NAMES[TYPES.at(-1)!]}, up to ${MAX_PICTURE_BYTES / 1024 / 1024}\u00a0MB.`;
+/** Not broken between the number and its unit. */
+const megabytes = (bytes: number) => `${bytes / 1024 / 1024}\u00a0MB`;
+const LIMITS = `${TYPES.slice(0, -1).map((type) => NAMES[type]).join(', ')} or ${NAMES[TYPES.at(-1)!]}, up to ${megabytes(MAX_PICTURE_BYTES)} (SVG up to ${megabytes(MAX_SVG_BYTES)}).`;
 
 /**
  * Asks for a picture: the person uploads a file of theirs to the workspace and says what it shows. Put one
- * `<app-picture-dialog #pictures />` on a page of a workspace, and call `pictures.ask(current)`. Whoever may see the
+ * `<app-picture-dialog #pictures />` on a page of a workspace, and call `pictures.ask(current, width)`. Whoever may see the
  * page may upload, as in the API: every member of the workspace.
  */
 @Component({
@@ -69,25 +71,22 @@ export class PictureDialog {
 
   private answer?: (picture: ChosenPicture | null) => void;
   private result: ChosenPicture | null = null;
+  private width = 0;
   private attempt?: AbortController;
 
   constructor() {
-    // The dialog is about the page it was opened on.
-    inject(Router)
-      .events.pipe(
-        filter((event) => event instanceof NavigationStart),
-        takeUntilDestroyed(),
-      )
-      .subscribe(() => this.finish(null));
+    // Leaving the page takes the dialog with it, and ends what is under way.
     inject(DestroyRef).onDestroy(() => this.finish(null));
   }
 
   /**
    * The picture the person chose, or null when they changed their mind or left the page. `now` is what is there to be
-   * replaced, with an empty `url` when there is nothing yet.
+   * replaced, with an empty `url` when there is nothing yet. `width`: how many pixels of a screen the picture has to
+   * fill where it goes. The address is that of the smallest copy that is sharp enough there.
    */
-  readonly ask = (now: ChosenPicture): Promise<ChosenPicture | null> => {
+  ask(now: ChosenPicture, width: number): Promise<ChosenPicture | null> {
     this.finish(null);
+    this.width = width;
     this.result = null;
     this.alt.set(now.alt);
     this.decorative.set(!!now.url && !now.alt);
@@ -96,7 +95,7 @@ export class PictureDialog {
     this.stage.set({ at: 'choose' });
     this.open.set(true);
     return new Promise((resolve) => (this.answer = resolve));
-  };
+  }
 
   /** Closing the dialog first gives the focus back to where it was. */
   protected close(result: ChosenPicture | null = null): void {
@@ -178,8 +177,8 @@ export class PictureDialog {
       }
       if (signal.aborted) return;
       this.go({ at: 'checking', name });
-      const { url } = await this.uploads.check(assets, sent);
-      if (!signal.aborted) this.go({ at: 'describe', url });
+      const picture = await this.uploads.check(assets, sent);
+      if (!signal.aborted) this.go({ at: 'describe', url: sharpEnough(picture, this.width) });
     } catch (error) {
       if (signal.aborted) return;
       // The file itself was refused: sending it again would not help.

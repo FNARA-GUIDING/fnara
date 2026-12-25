@@ -18,6 +18,7 @@ const step = (id: string, title: string): TourStep => ({
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const boat = { name: 'boat.png', mimeType: 'image/png', buffer: png };
 const address = 'https://files.example/boat.png';
+const copy = (width: number) => `https://files.example/boat-${width}.png`;
 
 /** Holds an answer back until the test lets it go. */
 const gate = () => {
@@ -38,6 +39,10 @@ class Pictures {
   /** The next checks that do not get through. */
   unreachable = 0;
   refusal?: string;
+  /** The next checks that find no file. */
+  missing = 0;
+  /** The widths of the smaller copies that the check answers with. */
+  variants: number[] = [];
 
   async answer(page: Page): Promise<void> {
     await page.route(/\/assets(\/|$)/, (route) => this.api(route));
@@ -56,8 +61,9 @@ class Pictures {
     this.calls.push('check');
     await this.checking;
     if (this.unreachable-- > 0) return route.abort();
+    if (this.missing-- > 0) return route.fulfill({ status: 409, json: { code: 'conflict', message: 'The file has not arrived yet. Upload it first.', fields: [], requestId: 'r' } });
     if (this.refusal) return route.fulfill({ status: 400, json: { code: 'invalid_input', message: 'No.', fields: [{ path: 'file', message: this.refusal }], requestId: 'r' } });
-    return route.fulfill({ json: { id: 'asset-1', url: address, type: 'image/png', size: png.length, width: 1, height: 1, variants: [] } });
+    return route.fulfill({ json: { id: 'asset-1', url: address, type: 'image/png', size: png.length, width: 1, height: 1, variants: this.variants.map((width) => ({ width, url: copy(width) })) } });
   }
 
   private async put(route: Route): Promise<void> {
@@ -103,7 +109,7 @@ test('a picture is uploaded, described and put into the block, by keyboard', asy
   // Listened for from here: asked for right before a key press, the browser is not always ready to hand it over.
   const chooser = page.waitForEvent('filechooser');
   await addBlock(page);
-  await expect(dialog(page)).toContainText('PNG, JPEG, GIF, WebP, AVIF or SVG, up to 20 MB.');
+  await expect(dialog(page)).toContainText('PNG, JPEG, GIF, WebP, AVIF or SVG, up to 20 MB (SVG up to 2 MB).');
   await expect(button(page, 'Choose a file')).toBeFocused();
   const stored = gate();
   const checked = gate();
@@ -132,10 +138,27 @@ test('a picture is uploaded, described and put into the block, by keyboard', asy
   expect(pictures.calls).toEqual([`start {"type":"image/png","size":${png.length}}`, 'put image/png', 'check']);
 });
 
+for (const [widths, stored] of [
+  [[320, 640, 1280], copy(1280)],
+  [[320, 640], address],
+] as const) {
+  test(`a tour stores the smallest copy that is sharp on its widest card, of ${widths.join(', ')}`, async ({ page }) => {
+    const { pictures, images } = await open(page);
+    pictures.variants = [...widths];
+    await addBlock(page);
+    await give(page);
+    await alt(page).fill('A boat');
+    await button(page, 'Add picture').click();
+    await expect.poll(() => images()[0]).toEqual([{ url: stored, alt: 'A boat' }]);
+  });
+}
+
 test('a picture that is only decoration is saved without a description, and replacing asks with that', async ({ page }) => {
   const { images } = await open(page);
   await addBlock(page);
   await give(page);
+  // What was typed before does not count then.
+  await alt(page).fill('A boat');
   await dialog(page).getByLabel('Only decoration').check();
   await expect(alt(page)).toBeDisabled();
   await button(page, 'Add picture').click();
@@ -209,6 +232,43 @@ test('a lost upload and a lost check can be tried again, and a refused file says
   await expect(button(page, 'Choose a file')).toBeFocused();
 });
 
+test('a file that did not arrive after all is sent again', async ({ page }) => {
+  const { pictures } = await open(page);
+  await addBlock(page);
+  pictures.missing = 1;
+  await give(page);
+  await expect(dialog(page).getByRole('alert')).toHaveText('The file has not arrived yet. Upload it first.');
+  pictures.calls.length = 0;
+  await button(page, 'Try again').click();
+  await expect(alt(page)).toBeVisible();
+  expect(pictures.calls.map((call) => call.split(' ')[0])).toEqual(['start', 'put', 'check']);
+});
+
+for (const [outcome, unreachable] of [
+  ['passes', 0],
+  ['gets lost', 1],
+] as const) {
+  test(`a check that was given up and then ${outcome} does not reach the next dialog`, async ({ page }) => {
+    const { pictures } = await open(page);
+    await addBlock(page);
+    const checked = gate();
+    pictures.checking = checked.released;
+    pictures.unreachable = unreachable;
+    await give(page);
+    await expect.poll(() => pictures.calls).toContain('check');
+    await button(page, 'Cancel').click();
+    await button(page, 'Choose picture').click();
+    await expect(button(page, 'Choose a file')).toBeVisible();
+    const answered = unreachable ? page.waitForEvent('requestfailed', (request) => request.url().endsWith('/check')) : page.waitForResponse(/assets\/asset-1\/check/);
+    checked.release();
+    await answered;
+    // What the answer changes would be on the page by now.
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done))));
+    await expect(button(page, 'Choose a file')).toBeVisible();
+    await expect(dialog(page).getByRole('alert')).toHaveCount(0);
+  });
+}
+
 /** The answers of an upload that was given up must not do anything. */
 for (const [way, leave] of [
   ['Cancel', (page: Page) => button(page, 'Cancel').click()],
@@ -221,7 +281,9 @@ for (const [way, leave] of [
     pictures.storage = stored.released;
     await give(page);
     await expect.poll(() => pictures.calls.length).toBe(2);
+    const given = page.waitForEvent('requestfailed', (request) => request.method() === 'PUT');
     await leave(page);
+    await given;
     await expect(dialog(page)).toBeHidden();
     stored.release();
     await expect.poll(() => images()[0]).toEqual([{ url: '', alt: '' }]);
@@ -232,6 +294,26 @@ for (const [way, leave] of [
     await expect(button(page, 'Choose a file')).toBeVisible();
   });
 }
+
+test('leaving while it uploads ends the upload', async ({ page }) => {
+  const { pictures, images } = await open(page);
+  await page.getByRole('link', { name: 'History', exact: true }).click();
+  await page.getByRole('link', { name: 'Content', exact: true }).click();
+  await addBlock(page);
+  const stored = gate();
+  pictures.storage = stored.released;
+  await give(page);
+  await expect.poll(() => pictures.calls.length).toBe(2);
+  const given = page.waitForEvent('requestfailed', (request) => request.method() === 'PUT');
+  await page.goBack();
+  await given;
+  await expect(dialog(page)).toBeHidden();
+  stored.release();
+  await page.getByRole('link', { name: 'Content', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Steps', exact: true })).toBeVisible();
+  await expect.poll(() => images()).toEqual([[{ url: '', alt: '' }], []]);
+  expect(pictures.calls).not.toContain('check');
+});
 
 test('going back while it is checked closes the dialog, and the picture goes nowhere', async ({ page }) => {
   const { pictures, images } = await open(page);
