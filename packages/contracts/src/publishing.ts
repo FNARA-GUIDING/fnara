@@ -28,7 +28,7 @@ export interface PublishResult {
 
 /** Answer of `GET /v1/projects/:projectId/changes`. */
 export interface WaitingChanges {
-  /** Live guides, articles and updates whose draft was saved after they were published. */
+  /** Live guides, articles and updates whose draft was saved after they were published, and not discarded since. */
   count: number;
 }
 

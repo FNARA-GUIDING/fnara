@@ -1,0 +1,87 @@
+<app-panel heading="On your website">
+  <h3 #top tabindex="-1" class="sr-only">Releases</h3>
+  <p class="sr-only" role="status">{{ news() }}</p>
+  @if (watch.releases()) {
+    <div class="grid gap-4">
+      @if (failed(); as release) {
+        <app-callout tone="danger">
+          <p class="font-medium">Release {{ release.number }} failed.</p>
+          <p>
+            @if (live(); as live) {
+              People keep the previous one, release {{ live.number }}.
+            } @else {
+              Nothing is on your website yet.
+            }
+          </p>
+          @if (release.error) {
+            <p class="mt-1 break-words">{{ release.error }}</p>
+          }
+          <!-- `aria-disabled`, so that it keeps the focus while it asks. -->
+          <div class="mt-3">
+            <button pButton type="button" size="small" severity="secondary" class="aria-disabled:cursor-default aria-disabled:opacity-60" [attr.aria-disabled]="retrying() ? true : null" (click)="retry()">
+              {{ retrying() ? 'Trying…' : 'Try again' }}
+            </button>
+          </div>
+          @if (retryProblem()) {
+            <p class="mt-2">{{ retryProblem() }}</p>
+          }
+        </app-callout>
+      }
+      @if (pending(); as release) {
+        <app-callout tone="primary">
+          <p class="font-medium">Release {{ release.number }} is being prepared.</p>
+          <p>
+            @if (live(); as live) {
+              People see release {{ live.number }} until it is ready.
+            } @else {
+              People see nothing new until it is ready.
+            }
+          </p>
+          @if (release.error) {
+            <p class="mt-1 break-words">The last try did not work: {{ release.error }} It is tried again.</p>
+          }
+          @if (watch.stopped()) {
+            <p class="mt-1">This takes longer than usual.</p>
+            <p-button class="mt-3 block" size="small" severity="secondary" label="Check again" (onClick)="watch.refresh()" />
+          }
+        </app-callout>
+      }
+      @if (!latest().length) {
+        <p class="text-ink-muted">Nothing is on your website yet. It shows here after you publish.</p>
+      } @else {
+        <ol class="grid" aria-label="Latest releases">
+          @for (release of latest(); track release.number) {
+            <li class="flex flex-wrap items-center justify-between gap-2 border-t border-line py-2.5 first:border-t-0 first:pt-0 last:pb-0">
+              <div class="min-w-0">
+                <p class="font-medium">Release {{ release.number }}</p>
+                <p class="text-small break-words text-ink-muted">
+                  <time [attr.datetime]="release.requestedAt" [title]="dateTime(release.requestedAt)">{{ ago(release.requestedAt) }}</time>{{ release.requestedBy ? ' by ' + release.requestedBy : '' }}
+                </p>
+              </div>
+              @if (release.isLive) {
+                <app-badge tone="success" dot="full">Live</app-badge>
+              } @else if (release.state === 'failed') {
+                <app-badge tone="danger">Failed</app-badge>
+              } @else if (release.state !== 'ready') {
+                <app-badge tone="primary">Being prepared</app-badge>
+              }
+            </li>
+          }
+        </ol>
+        @if (live(); as live) {
+          @if (live.number < latest()[latest().length - 1].number) {
+            <p class="text-small text-ink-muted">Release {{ live.number }} is the one that is live.</p>
+          }
+        }
+      }
+    </div>
+  }
+  @if (watch.problem()) {
+    <app-callout class="mt-3" tone="danger">
+      <p>{{ watch.problem() }}</p>
+      <p-button class="mt-3 block" size="small" severity="secondary" label="Try again" (onClick)="watch.refresh()" />
+    </app-callout>
+  } @else if (!watch.releases()) {
+    <p class="animate-[appear_0s_0.4s_both] py-8 text-center text-ink-muted" role="status">Loading…</p>
+  }
+</app-panel>

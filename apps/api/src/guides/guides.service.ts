@@ -12,7 +12,7 @@ import type {
   UpdateGuide,
 } from '@fnara/contracts';
 import { checkGuideDraft } from '@fnara/contracts/schemas';
-import { changeStage, listVersions, lockItem, missing, replaceDraft, SAVED, type StageAction, versionBody } from '../content/items.js';
+import { changeStage, listVersions, liveNumber, lockItem, markDiscarded, missing, replaceDraft, SAVED, type StageAction, versionBody } from '../content/items.js';
 import { Database, type Queryable } from '../database.js';
 import { ApiError } from '../http/api-error.js';
 import { invalidInput } from '../http/input.pipe.js';
@@ -127,6 +127,17 @@ export class GuidesService {
     return this.db.transaction(async (tx) => {
       await lock(tx, projectId, id);
       return this.replaceDraft(tx, projectId, accountId, id, revision, await versionBody(tx, projectId, 'guide', id, number));
+    });
+  }
+
+  /** Puts the live version back into the draft. */
+  discard(projectId: string, accountId: string, id: string, revision: number): Promise<Guide> {
+    return this.db.transaction(async (tx) => {
+      await lock(tx, projectId, id);
+      const number = await liveNumber(tx, projectId, 'guide', id);
+      await this.replaceDraft(tx, projectId, accountId, id, revision, await versionBody(tx, projectId, 'guide', id, number));
+      await markDiscarded(tx, projectId, id);
+      return this.one(projectId, id, tx);
     });
   }
 

@@ -67,6 +67,39 @@ describe('an update', () => {
     expect(await w.ok<GuideVersion[]>('GET', `/updates/${update.id}/versions`)).toMatchObject([{ number: 1, isLive: true }]);
   });
 
+  it('gets cover, labels and date back when its changes are discarded', async () => {
+    const fresh = await label('New');
+    const update = await create('News', { cover: { assetId: await picture(), alt: 'A picture' }, labelIds: [fresh.id], publishAt: '2026-01-02T10:00:00.000Z' });
+    await w.publish(update.id);
+    const changed = await save(update, { title: 'Changed', cover: null, labelIds: [], publishAt: null });
+    const discarded = await w.ok<Update>('POST', `/updates/${update.id}/discard`, { revision: changed.revision });
+    expect(discarded).toMatchObject({ draft: update.draft, hasUnpublishedChanges: false });
+    await w.publish(update.id);
+    expect(await w.ok<GuideVersion[]>('GET', `/updates/${update.id}/versions`)).toMatchObject([{ number: 1 }]);
+  });
+
+  it('cannot be discarded once a teammate published the change', async () => {
+    const update = await create();
+    await w.publish(update.id);
+    const changed = await save(update, { title: 'Changed' });
+    await w.publish(update.id);
+    expect(await w.send('POST', `/updates/${update.id}/discard`, { revision: changed.revision })).toMatchObject({
+      status: 409,
+      body: { message: 'This update has no changes to discard. They may have been published already.' },
+    });
+    expect((await get(update.id)).revision).toBe(changed.revision);
+  });
+
+  /** As when a version is restored: the version holds the date it went out with. */
+  it('without a date has the date that people see in its draft after a discard', async () => {
+    const update = await create();
+    await w.publish(update.id);
+    const { publishAt } = await get(update.id);
+    const changed = await save(update, { title: 'Changed' });
+    const discarded = await w.ok<Update>('POST', `/updates/${update.id}/discard`, { revision: changed.revision });
+    expect(discarded.draft).toEqual({ ...update.draft, publishAt });
+  });
+
   it('without a date gets the moment it is published, and keeps that', async () => {
     const update = await create();
     expect(update.publishAt).toBeNull();
@@ -115,7 +148,7 @@ describe('an update', () => {
     await w.newProject();
     for (const [method, path, body] of [
       ['GET', `updates/${id}`], ['DELETE', `updates/${id}`], ['PUT', `updates/${id}/draft`, { revision: 2, draft }], ['POST', `updates/${id}/pause`], ['GET', `updates/${id}/changes`], ['GET', `updates/${id}/versions`],
-      ['POST', `updates/${id}/versions/1/restore`, { revision: 2 }], ['PATCH', `update-labels/${labelId}`, { text: 'A', color: '#000000' }], ['DELETE', `update-labels/${labelId}`],
+      ['POST', `updates/${id}/versions/1/restore`, { revision: 2 }], ['POST', `updates/${id}/discard`, { revision: 2 }], ['PATCH', `update-labels/${labelId}`, { text: 'A', color: '#000000' }], ['DELETE', `update-labels/${labelId}`],
     ] as [string, string, unknown?][]) expect({ path, status: (await w.send(method, `/${path}`, body)).status }).toEqual({ path, status: 404 });
     expect(await w.ok('GET', '/updates')).toEqual([]);
   });
