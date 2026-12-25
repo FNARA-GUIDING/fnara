@@ -30,9 +30,10 @@ export function setElement(type: FlowType, draft: object, slot: StudioSlot, elem
     const step = type === 'tour' ? content?.steps?.find(({ id }) => id === slot.stepId) : undefined;
     if (!step) return undefined;
     if (slot.field === 'element') {
+      const pointed = (step.element as Partial<ElementTarget> | undefined)?.selectors?.length;
       step.element = element;
-      // It points at something now.
-      if (step.placement === 'center') step.placement = 'auto';
+      // A centered step that pointed at nothing now points at something. One that had an element is centered on purpose.
+      if (!pointed && step.placement === 'center') step.placement = 'auto';
     } else {
       const part = step[slot.field];
       if (!part) return undefined;

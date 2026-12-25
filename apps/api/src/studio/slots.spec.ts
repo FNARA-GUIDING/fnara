@@ -58,6 +58,17 @@ describe('the element of a slot', () => {
     expect(after.content.steps.map((step) => [step.placement, step.element])).toEqual([['left', picked], ['center', undefined]]);
   });
 
+  it.each([
+    ['had an element', { selectors: [{ kind: 'css', value: '#old' }], grade: 'fragile' }, 'center'],
+    ['had one without selectors', old, 'auto'],
+    ['had none', undefined, 'auto'],
+  ] as const)('a centered step that %s', (_, element, placement) => {
+    const draft = drafts().tour;
+    Object.assign(draft.content.steps[0]!, { placement: 'center', element });
+    const after = setElement('tour', draft, { kind: 'step', stepId: 'welcome', field: 'element' }, picked)!;
+    expect(loose(after).content!.steps[0]).toMatchObject({ element: picked, placement });
+  });
+
   it.each(slots)('has no place in a guide that lost it: %s %o', (type, slot) => {
     const draft = drafts()[type];
     const { targeting, content } = loose(draft);

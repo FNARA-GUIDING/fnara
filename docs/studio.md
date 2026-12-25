@@ -8,12 +8,14 @@ needs a person in the dashboard. Shapes: `@fnara/contracts` (`studio.ts`).
 
 `POST /v1/projects/:projectId/guides/:guideId/studio-links` with `{ "pageUrl", "slot" }`, signed in as a member.
 It answers `{ "url" }`: the page with `#fnara-studio=<token>`, or `&fnara-studio=<token>` behind a fragment that was
-already there (the route of a single-page app). The SDK reads the token from the end of the fragment and removes it.
+already there (the route of a single-page app). A text fragment (`:~:`) is dropped. The SDK reads the token from the
+end of the fragment and removes it.
 
 - The page is `https`, or `http` on `localhost`, `127.0.0.1` or `[::1]`, without a user name, on an allowed website.
 - The slot is the one element the session may set. The guide must already ask for it (409 otherwise): the trigger starts
   on a click or an element, the step has a `reveal` or `skipWhen`, the checklist item is done when an element is clicked.
-  A step's own element can be new: a centered step then gets the placement `auto`.
+  A step's own element can be new. A centered step that had no element, or one without selectors, then gets the
+  placement `auto`. One that had an element stays centered.
 - An account gets 20 links in 10 minutes.
 
 ## The session
@@ -35,8 +37,8 @@ Which website asks is checked first, as for everything under `/sdk`, before the 
 
 - **A website that was never allowed, or was removed:** 403 without CORS headers, so the studio cannot read it and only
   sees a failed request. For up to 30 seconds after a removal, another instance of the API may still let the website
-  through: the studio routes then answer
-  their usual 401.
+  through: the studio routes then answer their usual 401. A public key that stopped working gets a 401 without CORS
+  headers too, so the studio sees only a failed request.
 - **Another allowed website of the workspace:** the usual 401, which the studio can read. The link or session still
   works on its own website.
 
@@ -51,8 +53,8 @@ For part 2:
 - A failed `/sdk/studio/start` may be tried again. A 401 then means that the link no longer works: it is used up, maybe
   by the try whose answer got lost, or has expired.
 
-Saving changes only that element in the latest draft, so it keeps what a teammate saved. Their open editor then gets the
-usual 409 and reloads. A step or item that is gone: 409.
+Saving changes that element in the latest draft, and nothing else but the placement above, so it keeps what a teammate
+saved. Their open editor then gets the usual 409 and reloads. A step or item that is gone: 409.
 
 The database keeps only SHA-256 hashes of both tokens (`builder_sessions`), and the API removes what is over every hour.
 
@@ -60,3 +62,7 @@ The database keeps only SHA-256 hashes of both tokens (`builder_sessions`), and 
 
 Scripts on the website run beside the studio. They could read the session and do what it can: read this draft and set
 this one element. Use the studio on websites whose scripts you trust.
+
+A redirect takes the fragment along. If the chosen page redirects to another website, the studio does not start, and
+scripts there could read the link, which stays unused for up to 5 minutes. Choose a page that does not redirect to another
+website.

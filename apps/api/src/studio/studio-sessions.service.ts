@@ -92,7 +92,8 @@ export class StudioSessions {
       await tx.query('select from content_items where project_id = $1 and id = $2 for update', [caller.projectId, found.flowId]);
       // Waits for an `end` that is on its way.
       await tx.query('select from builder_sessions where id = $1 for share', [found.id]);
-      // Again, now that nothing can change it.
+      // Again, now that the account, the member, the guide and the session stay as they are. The allowed websites are not
+      // locked: one that is removed from here on stops the next call.
       const [guide] = await tx.query<GuideRow & { revision: number }>(`select ${GUIDE}, i.draft_revision as revision ${LIVE}`, values(caller, session));
       if (!guide || !(await isAllowed(tx, caller.projectId, caller.origin))) throw noSession();
 
