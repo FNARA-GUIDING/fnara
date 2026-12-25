@@ -7,11 +7,21 @@ import type {
   GuideFilters,
   GuideHistoryEntry,
   GuideListItem,
+  GuideTranslations,
   RestoreGuideVersion,
   SaveGuideDraft,
+  SaveTranslation,
   UpdateGuide,
 } from '@fnara/contracts';
-import { createGuideSchema, guideFiltersSchema, restoreGuideVersionSchema, saveGuideDraftSchema, updateGuideSchema } from '@fnara/contracts/schemas';
+import {
+  createGuideSchema,
+  guideFiltersSchema,
+  languageCodeSchema,
+  restoreGuideVersionSchema,
+  saveGuideDraftSchema,
+  saveTranslationSchema,
+  updateGuideSchema,
+} from '@fnara/contracts/schemas';
 import { z } from 'zod';
 import { CurrentAccount, CurrentProjectId } from '../access/access.js';
 import { GuidesService } from './guides.service.js';
@@ -57,6 +67,23 @@ export class GuidesController {
     @Body({ schema: saveGuideDraftSchema }) save: SaveGuideDraft,
   ): Promise<Guide> {
     return this.guides.saveDraft(projectId, me.id, id, save);
+  }
+
+  @Get(':guideId/translations')
+  translations(@CurrentProjectId() projectId: string, @GuideId() id: string): Promise<GuideTranslations> {
+    return this.guides.translations(projectId, id);
+  }
+
+  /** Lines whose text is not in the draft any more are left out. */
+  @Patch(':guideId/translations/:language')
+  saveTranslation(
+    @CurrentProjectId() projectId: string,
+    @CurrentAccount() me: Account,
+    @GuideId() id: string,
+    @Param('language', { schema: languageCodeSchema }) language: string,
+    @Body({ schema: saveTranslationSchema }) save: SaveTranslation,
+  ): Promise<Guide> {
+    return this.guides.saveTranslation(projectId, me.id, id, language, save);
   }
 
   @Post(':guideId/duplicate')

@@ -120,6 +120,7 @@ export type _SchemaTypeChecks = [
   Assert<Equal<z.infer<typeof schemas.createCollectionSchema>, types.CreateCollection>>,
   Assert<Equal<z.infer<typeof schemas.updateCollectionSchema>, types.UpdateCollection>>,
   Assert<Equal<z.infer<typeof schemas.deleteCollectionSchema>, types.DeleteCollection>>,
+  Assert<Equal<z.infer<typeof schemas.saveTranslationSchema>, types.SaveTranslation>>,
   Assert<Equal<z.infer<typeof schemas.newOrderSchema>, types.NewOrder>>,
   Assert<Equal<z.infer<typeof schemas.finishedArticleSchema>, types.ArticleDraft>>,
   Assert<Equal<z.infer<typeof schemas.articleFiltersSchema>, types.ArticleFilters>>,

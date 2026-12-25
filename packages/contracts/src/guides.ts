@@ -1,5 +1,6 @@
 /** What the dashboard, the studio and the API share about editing guides ("flows" in a release). */
 import type { Flow, FlowType } from './flows.js';
+import type { Language } from './release.js';
 import type { Targeting } from './targeting.js';
 
 /** Of guides, articles and updates. Only `published` ones are shown to people. A `paused` one keeps its live version for when it is resumed. */
@@ -22,7 +23,7 @@ export interface GuideSummary {
   type: FlowType;
   stage: GuideStage;
   folderId: string | null;
-  /** The draft was saved after the live version was made, and not discarded since. Always false without a live version. */
+  /** The draft or its translations changed after the live version was made, and were not discarded since. Always false without a live version. */
   hasUnpublishedChanges: boolean;
   createdAt: string;
   savedAt: string;
@@ -106,6 +107,26 @@ export interface SaveGuideDraft {
 export interface RestoreGuideVersion {
   /** Of the draft that is replaced. */
   revision: number;
+}
+
+/** One text of a draft in another language. */
+export interface TranslatedLine {
+  text: string;
+  /** The text it was translated from. The line is outdated when that is no longer the text in the draft. */
+  source: string;
+}
+
+/** The translations that wait next to a draft. They go live together with it. */
+export interface GuideTranslations {
+  /** The language of the draft. */
+  main: Language;
+  /** The other languages of the workspace. The keys of `lines` are those of `Translation`. A text without a line is not translated. */
+  languages: (Language & { lines: Record<string, TranslatedLine> })[];
+}
+
+/** Only the lines that changed: the others stay, so two people can translate at the same time. An empty text removes the line. */
+export interface SaveTranslation {
+  lines: Record<string, TranslatedLine>;
 }
 
 export interface SaveFolder {

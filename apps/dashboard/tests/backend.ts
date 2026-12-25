@@ -67,6 +67,10 @@ export class Backend {
   found: Record<string, unknown[]> = {};
   guides: ReturnType<typeof guide>[] = [];
   folders = [folder];
+  /** Besides English. */
+  languages: { code: string; direction: 'ltr' | 'rtl' }[] = [];
+  /** Language code to the translated lines of all guides. */
+  translations: Record<string, Record<string, { text: string; source: string }>> = {};
   /** `GET /v1/projects`, for example. */
   readonly calls: string[] = [];
 
@@ -165,6 +169,17 @@ export class Backend {
       found.draft = (body['draft'] as Record<string, unknown>) ?? { ...found.draft, content: { questions: [], thankYou: 'The first one' } };
       found.revision++;
       found.hasUnpublishedChanges = found.stage !== 'draft';
+    }
+    if (action === 'translations') {
+      return route.fulfill({ json: { main: { code: 'en', direction: 'ltr' }, languages: this.languages.map((language) => ({ ...language, lines: this.translations[language.code] ?? {} })) } });
+    }
+    if (action?.startsWith('translations/')) {
+      const code = action.slice('translations/'.length);
+      if (!this.languages.some((language) => language.code === code)) return fail(404, 'not_found', 'This is not a language to translate to.');
+      this.translations[code] = { ...this.translations[code], ...(body['lines'] as Record<string, { text: string; source: string }>) };
+      found.hasUnpublishedChanges = found.stage !== 'draft';
+      found.savedAt = new Date().toISOString();
+      return route.fulfill({ json: found });
     }
     if (action === 'pause') found.stage = 'paused';
     if (action === 'resume') found.stage = 'published';

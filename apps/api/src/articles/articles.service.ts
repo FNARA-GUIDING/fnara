@@ -101,7 +101,7 @@ export class ArticlesService {
       await lockItem(tx, projectId, 'article', id);
       const number = await liveNumber(tx, projectId, 'article', id);
       await this.replace(tx, projectId, accountId, id, revision, await versionBody<ArticleDraft>(tx, projectId, 'article', id, number));
-      await markDiscarded(tx, projectId, id);
+      await markDiscarded(tx, projectId, 'article', id);
       return this.one(projectId, id, tx);
     });
   }

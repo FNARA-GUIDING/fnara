@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { GuideStage, GuideVersion } from '@fnara/contracts';
 import type { Queryable } from '../database.js';
 import { ApiError } from '../http/api-error.js';
+import { discardTranslations, TRANSLATIONS_WAIT } from './translations.js';
 
 /** What guides, articles and updates share: stages, saving a draft, and the history. The kind is also what people call it. */
 export type ContentKind = 'guide' | 'article' | 'update';
@@ -20,10 +21,12 @@ const STAGE_CHANGES: Record<StageAction, { from: GuideStage[]; to: string; refus
 /** The name to show for a row of `accounts`. */
 export const NAME = (account: string) => `coalesce(nullif(${account}.name, ''), ${account}.email)`;
 /** For `content_items i` and its live version: a draft up to this revision has nothing to publish. Null without one. */
-export const PUBLISHED_REVISION = (live: string) => `case when ${live}.id is not null then greatest(${live}.draft_revision, i.discarded_revision) end`;
+const PUBLISHED_REVISION = (live: string) => `case when ${live}.id is not null then greatest(${live}.draft_revision, i.discarded_revision) end`;
+/** For `content_items i` and its live version: whether the draft or a translation has something to publish. Null without one. */
+export const WAITS = (live: string) => `case when ${live}.id is not null then i.draft_revision > ${PUBLISHED_REVISION(live)} or ${TRANSLATIONS_WAIT(live)} end`;
 /** For `content_items i`, its live version `v` and the account `a` that saved it. */
 export const SAVED = `
-  i.stage, coalesce(i.draft_revision > ${PUBLISHED_REVISION('v')}, false) as "hasUnpublishedChanges",
+  i.stage, coalesce(${WAITS('v')}, false) as "hasUnpublishedChanges",
   i.created_at as "createdAt", i.draft_saved_at as "savedAt", ${NAME('a')} as "savedBy"`;
 
 export const missing = (kind: ContentKind) => new ApiError('not_found', `This ${kind} does not exist. It may have been deleted.`);
@@ -99,7 +102,7 @@ export function changedFields<Draft extends object>(live: Draft | null, draft: D
  */
 export async function liveNumber(tx: Queryable, projectId: string, kind: ContentKind, id: string): Promise<number> {
   const [live] = await tx.query<{ number: number; waits: boolean }>(
-    `select v.number, i.draft_revision > ${PUBLISHED_REVISION('v')} as waits from content_items i join content_versions v on v.id = i.live_version_id
+    `select v.number, ${WAITS('v')} as waits from content_items i join content_versions v on v.id = i.live_version_id
      where i.project_id = $1 and i.id = $2 and i.stage <> 'archived'`,
     [projectId, id],
   );
@@ -109,7 +112,8 @@ export async function liveNumber(tx: Queryable, projectId: string, kind: Content
 }
 
 /** After the live version was put back into the draft. */
-export async function markDiscarded(tx: Queryable, projectId: string, id: string): Promise<void> {
+export async function markDiscarded(tx: Queryable, projectId: string, kind: ContentKind, id: string): Promise<void> {
+  await discardTranslations(tx, projectId, kind, id);
   await tx.query('update content_items set discarded_revision = draft_revision where project_id = $1 and id = $2', [projectId, id]);
 }
 

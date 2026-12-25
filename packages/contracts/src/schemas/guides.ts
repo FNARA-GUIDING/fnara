@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { FlowType } from '../flows.js';
 import type { GuideDraft } from '../guides.js';
+import { recordOf } from './common.js';
 import {
   announcementContentSchema,
   checklistContentSchema,
@@ -33,6 +34,12 @@ export const createGuideSchema = z.strictObject({ type: flowTypeSchema, name: na
 export const updateGuideSchema = z.strictObject({ name: nameSchema.optional(), folderId: z.guid().nullable().optional() });
 export const saveGuideDraftSchema = z.strictObject({ revision: revisionSchema, draft: z.record(z.string(), z.unknown()) });
 export const restoreGuideVersionSchema = z.strictObject({ revision: revisionSchema });
+
+const line = (max: number) => z.string().max(max).refine(isStorable, NOT_STORABLE);
+export const saveTranslationSchema = z.strictObject({
+  // A text in a release has at most 4000 characters.
+  lines: recordOf(line(1000), z.strictObject({ text: line(4000), source: line(4000) })),
+});
 export const saveFolderSchema = z.strictObject({ name: nameSchema });
 
 const body = <C extends z.ZodType>(content: C) => z.strictObject({ targeting: targetingSchema, content });

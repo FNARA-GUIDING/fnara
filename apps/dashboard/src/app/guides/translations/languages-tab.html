@@ -1,0 +1,97 @@
+@if (language(); as language) {
+  @let main = translations.main()!;
+  @let name = nameOf(language.code);
+  <app-panel heading="Languages">
+    <a panelEnd [routerLink]="current.url('settings/languages')">Languages of the workspace</a>
+    <div class="grid gap-4">
+      <div class="flex flex-wrap gap-2" role="group" aria-label="Language to translate to">
+        @for (one of languages(); track one.code) {
+          <button
+            type="button"
+            class="grid min-w-40 cursor-pointer content-start gap-0.5 rounded-md border border-line bg-surface px-3.5 py-2.5 text-start hover:border-line-strong aria-pressed:border-primary aria-pressed:bg-primary-tint"
+            [attr.aria-pressed]="one.code === language.code"
+            (click)="pick(one.code)"
+          >
+            <span class="font-medium">{{ nameOf(one.code) }}</span>
+            <span class="text-small text-ink-muted">{{ one.translated }} of {{ one.total }} translated</span>
+            @if (one.outdated) {
+              <span class="text-small text-warning-ink">{{ one.outdated }} outdated</span>
+            }
+          </button>
+        }
+      </div>
+      <p class="hint">
+        Where a text is not translated, people see it in {{ nameOf(main.code) }}. An outdated translation is still shown. Translations go live when you publish the guide.
+      </p>
+      <label class="flex w-fit items-center gap-2">
+        <input #only type="checkbox" class="size-5 shrink-0 accent-primary" [checked]="onlyOpen()" (change)="onlyOpen.set(only.checked)" />
+        Only what is missing or outdated
+      </label>
+    </div>
+  </app-panel>
+
+  <!-- New fields for each language: what is typed just as another one is picked must not land in that one. -->
+  @for (code of [language.code]; track code) {
+    @for (group of shown(); track group.name) {
+      <app-panel [heading]="group.name" flush>
+        <ul>
+          @for (line of group.lines; track line.key) {
+            <li class="grid gap-x-6 gap-y-3 border-b border-line px-5 py-4 last:border-b-0 min-[861px]:grid-cols-2">
+              <div class="min-w-0">
+                <p class="field-label">{{ line.label }}</p>
+                <p class="mt-1.5 wrap-anywhere whitespace-pre-line" [id]="line.id + '-source'" [lang]="main.code" [dir]="main.direction">{{ line.text }}</p>
+              </div>
+              <div class="field min-w-0">
+                <div class="flex min-h-6 flex-wrap items-center justify-between gap-2">
+                  <label class="field-label" [for]="line.id"><span class="sr-only">{{ group.name }}, {{ line.label }}, </span>{{ name }}</label>
+                  @if (line.was !== undefined) {
+                    <app-badge tone="warning">Outdated</app-badge>
+                  } @else if (line.state === 'missing') {
+                    <app-badge>Not translated</app-badge>
+                  }
+                </div>
+                <textarea
+                  #field
+                  pTextarea
+                  maxlength="4000"
+                  autocomplete="off"
+                  [id]="line.id"
+                  [rows]="line.rows"
+                  [lang]="code"
+                  [dir]="language.direction"
+                  [attr.aria-describedby]="line.id + '-source' + (line.was !== undefined ? ' ' + line.id + '-was' : '')"
+                  [value]="line.translated"
+                  (focus)="focus(line, line.was)"
+                  (input)="write(line, field.value)"
+                  (blur)="blur()"
+                ></textarea>
+                @if (line.was !== undefined) {
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <p class="hint min-w-0 wrap-anywhere" [id]="line.id + '-was'">
+                      It was translated from: <span [lang]="main.code"><bdi>{{ line.was }}</bdi></span>
+                    </p>
+                    @if (line.state === 'outdated') {
+                      <p-button size="small" severity="secondary" label="It still fits" [ariaLabel]="'It still fits: ' + group.name + ', ' + line.label" (onClick)="keep(line, field)" />
+                    }
+                  </div>
+                }
+              </div>
+            </li>
+          }
+        </ul>
+      </app-panel>
+    } @empty {
+      <app-empty-state
+        icon="languages"
+        [heading]="language.total ? 'Everything is translated' : 'Nothing to translate yet'"
+        [text]="language.total ? 'No text is missing or outdated in ' + name + '.' : 'Write the guide first. Its texts then appear here.'"
+      />
+    }
+  }
+} @else if (translations.loaded.hasValue()) {
+  <app-empty-state icon="languages" heading="No other languages yet" text="Add a language to the workspace, then translate this guide here.">
+    <a pButton [routerLink]="current.url('settings/languages')">Add a language</a>
+  </app-empty-state>
+} @else {
+  <app-load-state [of]="translations.loaded" />
+}

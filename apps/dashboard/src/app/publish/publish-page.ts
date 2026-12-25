@@ -254,7 +254,7 @@ export class PublishPage {
       }
       const yes = await this.confirm.ask({
         title: `Discard changes to “${name}”?`,
-        text: 'The draft goes back to what is live now. The unpublished changes are lost, and this cannot be undone. Translations stay as they are.',
+        text: 'The draft and its translations go back to what is live now. The unpublished changes are lost, and this cannot be undone.',
         action: 'Discard changes',
         danger: true,
       });

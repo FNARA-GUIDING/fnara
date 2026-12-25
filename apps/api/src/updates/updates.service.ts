@@ -81,7 +81,7 @@ export class UpdatesService {
       await lockItem(tx, projectId, 'update', id);
       const number = await liveNumber(tx, projectId, 'update', id);
       await this.replace(tx, projectId, accountId, id, revision, await versionBody<UpdateDraft>(tx, projectId, 'update', id, number));
-      await markDiscarded(tx, projectId, id);
+      await markDiscarded(tx, projectId, 'update', id);
       return this.one(projectId, id, tx);
     });
   }
