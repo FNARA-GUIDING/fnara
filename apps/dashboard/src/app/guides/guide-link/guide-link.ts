@@ -19,11 +19,13 @@ export class GuideLink {
   readonly name = input.required<string>();
   /** Those that do not fit here. */
   readonly without = input<FlowType[]>([]);
+  /** Only this type fits here. */
+  readonly only = input<FlowType>();
   readonly chosen = output<string>();
 
   protected readonly others = inject(OtherGuides);
   private readonly host: HTMLElement = inject(ElementRef).nativeElement;
-  protected readonly guides = computed(() => this.others.list().filter(({ type }) => !this.without().includes(type)));
+  protected readonly guides = computed(() => this.others.list().filter(({ type }) => !this.without().includes(type) && type === (this.only() ?? type)));
   /** Not one of those: archived, deleted, or the list is not there yet. */
   protected readonly unlisted = computed(() => {
     const id = this.flowId();

@@ -6,6 +6,7 @@ The Release workflow folds Unreleased into a dated version entry.
 ## [Unreleased]
 
 ### Added
+- Dashboard: write the resource center. Sections for guides, a checklist, articles, what's new, links and contact, with search and tabs on or off, and the text and corner of its button. It says when another resource center is live already, and marks links to guides that cannot start.
 - Dashboard: write checklists. Each item starts a guide, opens a page or does nothing, and is done when it is clicked, a guide is finished, your site sends an event, or an element is clicked. An item that leads to a guide that cannot start, such as one that is not published, is marked in the list.
 - Dashboard: write hotspots and surveys. Several hotspots in one guide, each with its element, look, side and tip. Surveys with up to 20 questions of five types, their choices or scale, and a thank-you message. Reorder, duplicate or delete with Undo, and see in the list what is not finished.
 - Dashboard: write announcements. Choose a message in three sizes or a banner at the top or bottom, its color, whether it covers the page or makes room for itself, and whether it can be closed. A message that nobody could close is marked.

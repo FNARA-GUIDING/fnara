@@ -1,0 +1,93 @@
+@if (liveOne(); as liveOne) {
+  <app-callout class="mb-5" tone="warning">
+    <p>A workspace can have one live resource center, and “{{ liveOne }}” is live now. Pause that one before you publish this one.</p>
+  </app-callout>
+}
+<app-editor-frame listName="sections" [contentName]="contentName()">
+  <app-part-list
+    frameList
+    heading="Sections"
+    noun="section"
+    [parts]="parts"
+    [kinds]="kinds"
+    [copy]="copy"
+    [nameOf]="nameOf"
+    [problemOf]="problemOf"
+    [max]="max"
+    [version]="editor.draftReplaced()"
+  />
+
+  @if (parts.selected(); as section) {
+    <app-panel [heading]="contentName()!">
+      <span panelEnd class="text-ink-muted">{{ types[section.type].label }}</span>
+      <!-- New controls for each section: a key that comes just as another one is picked must not stay in a field of that one. -->
+      @for (id of [section.id]; track id) {
+        <app-section-fields [section]="section" (changed)="parts.edit(id, $event)" />
+      }
+    </app-panel>
+  }
+
+  <app-panel frameSide heading="Whole resource center">
+    @let noTitle = !content()?.title?.trim();
+    @let noLabel = !content()?.button?.label?.trim();
+    <div class="grid gap-4">
+      <div class="field">
+        <label for="center-title">Name</label>
+        <input
+          #title
+          pInputText
+          id="center-title"
+          autocomplete="off"
+          maxlength="120"
+          dir="auto"
+          aria-describedby="center-title-hint"
+          [attr.aria-invalid]="noTitle || null"
+          [value]="content()?.title ?? ''"
+          (input)="set({ title: title.value })"
+        />
+        <p [class]="noTitle ? 'field-error' : 'hint'" id="center-title-hint">{{ noTitle ? 'Write one. The guide cannot be published without it.' : 'On top of the panel.' }}</p>
+      </div>
+      <div class="field">
+        <label for="center-subtitle">Text under it (optional)</label>
+        <input #subtitle pInputText id="center-subtitle" autocomplete="off" maxlength="300" dir="auto" [value]="content()?.subtitle ?? ''" (input)="setSubtitle(subtitle.value)" />
+      </div>
+      <div class="field">
+        <label for="center-label">Text on the button</label>
+        <input
+          #label
+          pInputText
+          id="center-label"
+          autocomplete="off"
+          maxlength="40"
+          dir="auto"
+          aria-describedby="center-label-hint"
+          [attr.aria-invalid]="noLabel || null"
+          [value]="content()?.button?.label ?? ''"
+          (input)="setButton({ label: label.value })"
+        />
+        <p [class]="noLabel ? 'field-error' : 'hint'" id="center-label-hint">{{ noLabel ? 'Write one. The guide cannot be published without it.' : 'It opens the panel.' }}</p>
+      </div>
+      <div class="field">
+        <label for="center-corner">Corner of the window</label>
+        <select #corner class="select" id="center-corner" (change)="setButton({ corner: $any(corner.value) })">
+          <option value="bottom-right" [selected]="content()?.button?.corner === 'bottom-right'">Bottom right</option>
+          <option value="bottom-left" [selected]="content()?.button?.corner === 'bottom-left'">Bottom left</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="flex min-h-8 items-center gap-2.5">
+          <input #search type="checkbox" class="size-5 shrink-0 accent-primary" aria-describedby="center-search-hint" [checked]="!!content()?.search" (change)="set({ search: search.checked })" />
+          Search
+        </label>
+        <p class="hint" id="center-search-hint">{{ canSearch() ? 'Finds articles and guides.' : 'Shows only with a section for articles or guides.' }}</p>
+      </div>
+      <div class="field">
+        <label class="flex min-h-8 items-center gap-2.5">
+          <input #tabs type="checkbox" class="size-5 shrink-0 accent-primary" aria-describedby="center-tabs-hint" [checked]="!!content()?.tabs" (change)="set({ tabs: tabs.checked })" />
+          A tab for each section
+        </label>
+        <p class="hint" id="center-tabs-hint">{{ content()?.tabs ? 'One section shows at a time.' : 'All sections are under each other.' }}</p>
+      </div>
+    </div>
+  </app-panel>
+</app-editor-frame>

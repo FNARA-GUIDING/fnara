@@ -13,7 +13,6 @@ export const guidePageRoutes: Routes = [
   {
     path: '',
     title: 'Guide · Fnara',
-    data: { text: 'You will edit this guide here.' },
     loadComponent: () => import('../guide-content/guide-content').then((m) => m.GuideContent),
   },
   { path: 'audience', title: 'Audience and timing · Fnara', loadComponent: () => import('../audience/audience').then((m) => m.AudienceTab) },
