@@ -8,12 +8,14 @@ import { linkProblem } from '../guide-link/link-problem';
 export const MAX_ITEMS = 30;
 
 export const newItem = (): ChecklistItem => ({ id: newId(), title: '', action: { type: 'none' }, doneWhen: { type: 'item_clicked' } });
+/** An old draft can have an item that lacks a part. */
+export const complete = (item: ChecklistItem): ChecklistItem => ({ ...newItem(), ...item });
 export const copyItem = (item: ChecklistItem): ChecklistItem => ({ ...structuredClone(item), id: newId() });
 export const itemName = ({ title }: ChecklistItem): string => title?.trim() || 'No title yet';
 
 /** In a few words, what stops it from being published, or from being shown. Without `guides`, links are not checked. */
 export function itemProblem(item: ChecklistItem, guides?: Pick<GuideSummary, 'id' | 'name' | 'stage'>[]): string | undefined {
-  const { action, doneWhen } = item;
+  const { action, doneWhen } = complete(item);
   const issues = checklistItemSchema.safeParse(item).error?.issues ?? [];
   const isAbout = (field: string) => issues.some(({ path }) => path[0] === field);
   if (isAbout('title')) return 'Title is empty';

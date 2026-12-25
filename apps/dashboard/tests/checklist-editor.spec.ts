@@ -63,6 +63,29 @@ test('an item starts a guide and waits for it, and says when that guide cannot s
   await expect(page.getByText('Closing it is not enough.')).toBeVisible();
 });
 
+test('an item that opens the help center waits for another guide: that one can never be finished', async ({ page }) => {
+  const { content } = await open(page);
+  await page.getByLabel('A click on it does').selectOption('Start a guide');
+  await page.getByLabel('Guide to start').selectOption('Help center');
+  await page.getByLabel('It is done when').selectOption('They finish a guide');
+  await expect(page.getByLabel('Guide to finish')).toHaveValue('');
+  await expect(rows(page).first()).toContainText('No guide chosen');
+  await expect.poll(() => content().items[0]!.doneWhen).toEqual({ type: 'flow_completed', flowId: '' });
+});
+
+test('old drafts that lack a part open, and can be saved', async ({ page }) => {
+  const errors: Error[] = [];
+  page.on('pageerror', (error) => errors.push(error));
+  await open(page, { items: [{ id: 'one' }] } as unknown as ChecklistContent);
+  await expect(rows(page)).toContainText('Title is empty');
+  await expect(page.getByLabel('A click on it does')).toHaveValue('none');
+  const empty = await open(page, undefined as unknown as ChecklistContent);
+  await page.getByLabel('Name of the checklist').fill('Start');
+  await expect.poll(() => empty.content()?.title).toBe('Start');
+  expect(checkGuideDraft('checklist', empty.draft())).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test('an item opens a page and waits for an event or a click', async ({ page }) => {
   const { content, draft } = await open(page);
   await page.getByLabel('Explanation').fill('Two minutes.');
