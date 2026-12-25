@@ -1,0 +1,137 @@
+<app-page-header heading="Publish" text="Edits wait here until you publish them. You decide what goes live." />
+
+<div class="grid items-start gap-4 min-[1101px]:grid-cols-[minmax(0,1fr)_360px]">
+  <section class="grid min-w-0 gap-4" aria-labelledby="waiting-heading">
+    <!-- The focus comes here when the button that had it is gone. -->
+    <h2 #top id="waiting-heading" tabindex="-1" class="sr-only">Waiting to be published</h2>
+    @if (notice()) {
+      <app-callout class="wrap-anywhere" tone="danger">{{ notice() }}</app-callout>
+    }
+    @if (!data.hasValue()) {
+      <app-panel><app-load-state [of]="data" /></app-panel>
+    } @else if (!groups().length) {
+      <app-panel flush>
+        <app-empty-state icon="circleCheck" heading="Nothing waits to be published" text="When you change a guide, an article or an update, it shows up here." />
+      </app-panel>
+    } @else {
+      @for (group of groups(); track group.heading) {
+        <app-panel flush [heading]="group.heading">
+          <label panelEnd class="flex min-h-6 items-center gap-2 text-small">
+            <input type="checkbox" class="size-5 accent-primary" [attr.aria-label]="'Select all: ' + group.heading" [checked]="allPicked(group.rows)" [disabled]="!!busy()" (change)="pick(group.rows, $any($event.target).checked)" />
+            <span aria-hidden="true">Select all</span>
+          </label>
+          <ul>
+            @for (row of group.rows; track row.id) {
+              <li class="border-t border-line px-5 py-4 first:border-t-0">
+                <div class="flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    class="mt-2.5 size-5 flex-none accent-primary"
+                    [id]="'pick-' + row.id"
+                    [checked]="isPicked(row)"
+                    [disabled]="!!busy()"
+                    [attr.aria-describedby]="problemsOf(row).length ? 'problems-' + row.id : null"
+                    (change)="pick([row], $any($event.target).checked)"
+                  />
+                  <app-icon-tile class="max-[600px]:hidden" [name]="icon(row)" />
+                  <div class="min-w-0 flex-1">
+                    <label class="block font-display text-title-3 font-semibold break-words" [for]="'pick-' + row.id">{{ row.name }}</label>
+                    <p class="text-small text-ink-muted">{{ kindName(row) }}, edited {{ ago(row.savedAt) }}{{ row.savedBy ? ' by ' + row.savedBy : '' }}</p>
+                    <ul class="mt-2 list-disc ps-5 break-words">
+                      @for (change of row.changes; track $index) {
+                        <li>{{ change }}</li>
+                      } @empty {
+                        <li>{{ row.changes ? 'Nothing that people see is different' : 'We could not load what changed' }}</li>
+                      }
+                    </ul>
+                    @if (problemsOf(row); as problems) {
+                      @if (problems.length) {
+                        <div class="mt-3 grid gap-2" [id]="'problems-' + row.id">
+                          <p class="font-medium text-danger-ink">Not published until this is fixed</p>
+                          @for (problem of problems; track $index) {
+                            <div class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-danger-tint px-3 py-2 text-danger-ink">
+                              <span class="min-w-0 flex-[1_1_200px] break-words">{{ problem.message }}</span>
+                              @if (fixLink(row.id, problem.path); as link) {
+                                <a pButton size="small" severity="secondary" [routerLink]="link" [attr.aria-label]="'Fix it: ' + row.name">Fix it</a>
+                              } @else {
+                                <span class="text-small">You can edit this here soon.</span>
+                              }
+                            </div>
+                          }
+                        </div>
+                      }
+                    }
+                    @if (row.stage === 'published') {
+                      <!-- `aria-disabled`, so that the button that has the focus keeps it. -->
+                      <div class="mt-3">
+                        <button
+                          pButton
+                          type="button"
+                          size="small"
+                          severity="secondary"
+                          [text]="true"
+                          class="aria-disabled:cursor-default aria-disabled:opacity-60"
+                          [attr.aria-disabled]="busy() ? true : null"
+                          [attr.aria-label]="'Discard changes to ' + row.name"
+                          (click)="discard(row)"
+                        >
+                          Discard changes
+                        </button>
+                      </div>
+                    }
+                  </div>
+                </div>
+              </li>
+            }
+          </ul>
+        </app-panel>
+      }
+
+      @if (others().length) {
+        <app-callout class="wrap-anywhere" tone="danger">
+          <p class="font-medium">Publishing this would break something that is live.</p>
+          @for (item of others(); track item.itemId) {
+            @for (problem of item.problems; track $index) {
+              <p>
+                {{ item.name }}: {{ problem.message }}
+                @if (fixLink(item.itemId, problem.path); as link) {
+                  <a [routerLink]="link">Fix it</a>
+                }
+              </p>
+            }
+          }
+        </app-callout>
+      }
+      @if (checkProblem()) {
+        <app-callout tone="danger">
+          <p>{{ checkProblem() }}</p>
+          <p-button class="mt-3 block" size="small" severity="secondary" label="Check again" (onClick)="retry()" />
+        </app-callout>
+      }
+
+      <div class="flex flex-wrap items-center justify-end gap-3">
+        <p class="text-ink-muted" role="status">
+          @if (!pickedCount()) {
+            Pick what to publish.
+          } @else if (checking()) {
+            Checking…
+          } @else if (!checkProblem() && readyCount() < pickedCount()) {
+            {{ readyCount() }} of {{ pickedCount() }} can be published.
+          }
+        </p>
+        <button
+          pButton
+          type="button"
+          severity="warn"
+          class="aria-disabled:cursor-default aria-disabled:opacity-60"
+          [disabled]="!busy() && readyCount() === 0"
+          [attr.aria-disabled]="busy() ? true : null"
+          (click)="publish()"
+        >
+          {{ busy() === 'publish' ? 'Publishing…' : readyCount() === 0 ? 'Publish' : readyCount() === 1 ? 'Publish 1 item' : 'Publish ' + readyCount() + ' items' }}
+        </button>
+      </div>
+    }
+  </section>
+  <app-website-releases />
+</div>
