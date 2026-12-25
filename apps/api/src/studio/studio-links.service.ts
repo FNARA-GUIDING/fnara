@@ -26,15 +26,15 @@ export class StudioLinks {
     if (!isSafePage(page)) throw refuse('Use an https address, or http on localhost');
 
     return this.db.transaction(async (tx) => {
-      // Keeps the guide and the membership until the link is stored.
+      // Keeps the membership and the guide until the link is stored. The member first, as when a workspace is deleted.
+      const [member] = await tx.query('select from memberships where project_id = $1 and account_id = $2 for key share', [projectId, accountId]);
+      if (!member) throw new ApiError('not_found', 'This workspace does not exist, or you are not a member of it.');
       const [guide] = await tx.query<{ type: FlowType; stage: GuideStage; draft: object }>(
         `select f.type, i.stage, i.draft from content_items i join flows f on f.project_id = i.project_id and f.id = i.id
          where i.project_id = $1 and i.id = $2 and i.kind = 'guide' for key share of i`,
         [projectId, guideId],
       );
       if (!guide) throw missing('guide');
-      const [member] = await tx.query('select from memberships where project_id = $1 and account_id = $2 for key share', [projectId, accountId]);
-      if (!member) throw new ApiError('not_found', 'This workspace does not exist, or you are not a member of it.');
       if (guide.stage === 'archived') throw new ApiError('conflict', 'This guide is archived. Unarchive it to change it.');
       // Any element would do: this only asks whether there is a place for one.
       if (!setElement(guide.type, guide.draft, slot, { selectors: [], grade: 'missing' })) {

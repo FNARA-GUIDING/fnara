@@ -28,8 +28,19 @@ All are `POST`, with the public key as `projectKey` in the body, from the websit
 | `/sdk/studio/end` | `session` | 204, also when there was no such session |
 
 A token works once, within 5 minutes. A session lasts 60 minutes. Every link that does not work gets the same 401, and
-so does every session that does not work: ended, run out, the member removed, the guide deleted or archived, the website
-removed, another website or key. After 10 failed starts in a minute, an address gets 429.
+so does every session that does not work: ended, run out, the member removed, the guide deleted or archived, another
+website or key. After 10 failed starts in a minute, an address gets 429.
+
+Which website asks is checked first, as for everything under `/sdk`, before the token or the session is looked at:
+
+- **A website that was never allowed, or was removed:** 403 without CORS headers, so the studio cannot read it and only
+  sees a failed request. For up to 30 seconds after a removal, another instance of the API may still let the website
+  through: the studio code then answers its usual 401.
+- **Another allowed website of the workspace:** the usual 401, which the studio can read. The link or session still
+  works on its own website.
+
+For part 2: a 401, a 403 and a call that fails in the browser all end the session. The studio says so, and how to open a
+new one.
 
 Saving changes only that element in the latest draft, so it keeps what a teammate saved. Their open editor then gets the
 usual 409 and reloads. A step or item that is gone: 409.

@@ -283,6 +283,47 @@ describe('a session', () => {
   });
 });
 
+// Deleting an account locks it, then its memberships, then the guides it saved. Deleting a workspace locks the
+// memberships before the guides. Whoever takes them in another order can deadlock with that. `nowait` shows at once
+// whether the API holds a lock that comes later in the order, so no test waits for Postgres to find a deadlock.
+describe('the order of locks', () => {
+  const lockGuide = (id: string) => other.query('select from content_items where id = $1 for update nowait', [id]);
+
+  it.each(['link', 'save'])('lets a workspace be deleted while a %s is under way', async (what) => {
+    const { guide, session } = await opened();
+    const project = workspace.project();
+    await other.query('begin');
+    try {
+      await other.query('delete from memberships where project_id = $1', [project]);
+      const waiting: Promise<{ status: number }> = what === 'link' ? link(guide.id) : pick(session);
+      await blockedBy(workspace.admin, await processId(other));
+      await lockGuide(guide.id);
+      await other.query('delete from projects where id = $1', [project]);
+      await other.query('commit');
+      expect((await waiting).status).toBe(what === 'link' ? 404 : 401);
+    } finally {
+      await other.query('rollback');
+    }
+  });
+
+  it('takes the account before the membership when it saves', async () => {
+    const { session } = await opened();
+    const project = workspace.project();
+    const { rows: members } = await workspace.admin.query<{ id: string }>('select account_id as id from memberships where project_id = $1', [project]);
+    await other.query('begin');
+    let saving: ReturnType<typeof pick> | undefined;
+    try {
+      await other.query('select from accounts where id = $1 for update', [members[0]!.id]);
+      saving = pick(session);
+      await blockedBy(workspace.admin, await processId(other));
+      await other.query('select from memberships where project_id = $1 for update nowait', [project]);
+    } finally {
+      await other.query('rollback');
+    }
+    expect((await saving).status).toBe(200);
+  });
+});
+
 describe('saving while a colleague saves', () => {
   it('keeps both, and tells the colleague who is behind', async () => {
     const { guide, session } = await opened();

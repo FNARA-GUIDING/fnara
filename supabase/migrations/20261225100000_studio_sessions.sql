@@ -1,7 +1,7 @@
 -- What a studio link is for, and the session that the SDK exchanges it for. `builder_sessions` is from the content
 -- migration, and nothing used it yet. Its rights and row-level security stay as they are: only the API reaches it.
-delete from public.builder_sessions;
-
+-- Nothing ever wrote to the table, so `slot` needs no value for old rows. If there is one after all, this migration
+-- stops with an error: it deletes nothing.
 alter table public.builder_sessions
   -- The one element the studio may set, such as {"kind": "step", "stepId": "a", "field": "element"}.
   add column slot jsonb not null check (jsonb_typeof(slot) = 'object'),

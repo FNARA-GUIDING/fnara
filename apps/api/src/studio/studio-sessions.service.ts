@@ -85,9 +85,11 @@ export class StudioSessions {
   setElement(caller: Caller, session: string, element: StudioElement): Promise<StudioGuide> {
     return this.db.transactionWithRetry(async (tx) => {
       const found = await this.find(tx, caller, session);
-      // The guide first and then the member, as when they are deleted. Nothing of this changes until the end.
-      await tx.query('select from content_items where project_id = $1 and id = $2 for update', [caller.projectId, found.flowId]);
+      // Account, member, guide: the order in which deleting an account or a workspace locks them, so neither can
+      // deadlock with this. The account is here because saving the guide names it. Nothing of this changes until the end.
+      await tx.query('select from accounts where id = $1 for key share', [found.accountId]);
       await tx.query('select from memberships where project_id = $1 and account_id = $2 for key share', [caller.projectId, found.accountId]);
+      await tx.query('select from content_items where project_id = $1 and id = $2 for update', [caller.projectId, found.flowId]);
       // Waits for an `end` that is on its way.
       await tx.query('select from builder_sessions where id = $1 for share', [found.id]);
       // Again, now that nothing can change it.
