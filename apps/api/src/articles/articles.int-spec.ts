@@ -92,6 +92,61 @@ describe('an article', () => {
     expect((await w.send('POST', `/articles/${article.id}/versions/9/restore`, { revision: restored.revision })).status).toBe(404);
   });
 
+  /** Publishes it, saves a change and discards that. */
+  async function discarded() {
+    const article = await create('First');
+    await w.publish(article.id);
+    const changed = await save(article, { title: 'Second' });
+    return { article, after: await w.ok<Article>('POST', `/articles/${article.id}/discard`, { revision: changed.revision }) };
+  }
+  const versions = (id: string) => w.ok<GuideVersion[]>('GET', `/articles/${id}/versions`);
+  const waiting = async () => (await w.ok<{ count: number }>('GET', '/changes')).count;
+
+  it('whose changes are discarded has its live title again, and publishing makes no new version', async () => {
+    const { article, after } = await discarded();
+    expect(after).toMatchObject({ draft: article.draft, stage: 'published', hasUnpublishedChanges: false });
+    expect(await waiting()).toBe(0);
+    await w.publish(article.id);
+    expect(await versions(article.id)).toMatchObject([{ number: 1, isLive: true }]);
+  });
+
+  it('waits again when an old version is restored after a discard', async () => {
+    const { article, after } = await discarded();
+    const restored = await w.ok<Article>('POST', `/articles/${article.id}/versions/1/restore`, { revision: after.revision });
+    expect(restored.hasUnpublishedChanges).toBe(true);
+    expect(await waiting()).toBe(1);
+  });
+
+  it('goes live again when it is unpublished after a discard', async () => {
+    const { article } = await discarded();
+    await w.ok('POST', `/articles/${article.id}/unpublish`);
+    await w.publish(article.id);
+    expect(await versions(article.id)).toMatchObject([{ number: 2, isLive: true }, { number: 1 }]);
+    expect((await w.live()).articles.items).toMatchObject([{ title: 'First' }]);
+  });
+
+  it('cannot be discarded when nothing waits, for example after a teammate published it or a second time', async () => {
+    const article = await create('First');
+    await w.publish(article.id);
+    const changed = await save(article, { title: 'Second' });
+    await w.publish(article.id);
+    const refused = { status: 409, body: { message: 'This article has no changes to discard. They may have been published already.' } };
+    expect(await w.send('POST', `/articles/${article.id}/discard`, { revision: changed.revision })).toMatchObject(refused);
+    expect(await get(article.id)).toMatchObject({ title: 'Second', revision: changed.revision });
+    const again = await save(changed, { title: 'Third' });
+    const after = await w.ok<Article>('POST', `/articles/${article.id}/discard`, { revision: again.revision });
+    expect(await w.send('POST', `/articles/${article.id}/discard`, { revision: after.revision })).toMatchObject(refused);
+  });
+
+  it('cannot be discarded before it was published, or when it is archived', async () => {
+    const article = await create();
+    const discard = () => w.send<ApiErrorBody>('POST', `/articles/${article.id}/discard`, { revision: article.revision });
+    expect((await discard()).status).toBe(409);
+    await w.publish(article.id);
+    await w.ok('POST', `/articles/${article.id}/archive`);
+    expect(await discard()).toMatchObject({ status: 409, body: { message: 'This article has no live version to go back to.' } });
+  });
+
   it('is not overwritten by someone with an older draft', async () => {
     const article = await create();
     await save(article, { title: 'Newer' });
@@ -124,7 +179,7 @@ describe('an article', () => {
     const { id, draft } = await create();
     await w.publish(id);
     const calls: [string, string, unknown?][] = [
-      ['GET', ''], ['PATCH', '', { collectionId: null }], ['DELETE', ''], ['PUT', '/draft', { revision: 2, draft }], ['POST', '/pause'], ['GET', '/changes'], ['GET', '/versions'], ['POST', '/versions/1/restore', { revision: 2 }],
+      ['GET', ''], ['PATCH', '', { collectionId: null }], ['DELETE', ''], ['PUT', '/draft', { revision: 2, draft }], ['POST', '/pause'], ['GET', '/changes'], ['GET', '/versions'], ['POST', '/versions/1/restore', { revision: 2 }], ['POST', '/discard', { revision: 2 }],
     ];
     expect((await w.send('DELETE', `/guides/${id}`)).status).toBe(404);
     expect((await w.send('GET', `/updates/${id}`)).status).toBe(404);

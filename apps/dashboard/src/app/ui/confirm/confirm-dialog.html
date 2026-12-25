@@ -10,7 +10,7 @@
   @if (confirm.question(); as question) {
     <form (submit)="$event.preventDefault(); agree()">
       <header class="flex items-start justify-between gap-3 px-5 pt-5">
-        <h2 class="font-display text-title-2 font-semibold" id="confirm-title">{{ question.title }}</h2>
+        <h2 class="min-w-0 font-display text-title-2 font-semibold wrap-anywhere" id="confirm-title">{{ question.title }}</h2>
         <p-button type="button" size="small" severity="secondary" [text]="true" ariaLabel="Close" (onClick)="confirm.answer(false)">
           <app-icon name="close" [size]="16" />
         </p-button>
