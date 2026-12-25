@@ -8,7 +8,7 @@ export { findElement, waitForElement, type FoundElement, type WaitOptions } from
 /** How an element is called, for the studio. */
 export { nameOf, roleOf } from './find-element.js';
 /** Studio only. Bundlers drop it from the SDK because the SDK never imports it. */
-export { describeElement } from './describe-element.js';
+export { describeElement, isGeneratedId } from './describe-element.js';
 
 /** Design tokens, exposed as CSS custom properties inside a shadow root. */
 export const tokens = {

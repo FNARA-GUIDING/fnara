@@ -838,6 +838,10 @@ test('a long name is compared as a whole, and a large part by its own marks', as
   for (const mark of ['aria-label="Invoices"', 'id="invoices"', 'data-testid="invoices"']) {
     expect(await takesOver(part(mark, 'Invoice'), part(mark, 'Invoice')), mark).toBe(true);
   }
+  // An id that a framework makes anew at each render says nothing, and one written by hand does.
+  const numbered = (id: string) => part(`aria-label="Invoices" id="${id}"`, 'Invoice');
+  expect(await takesOver(numbered(':r1:'), numbered(':r2:'))).toBe(true);
+  expect(await takesOver(numbered('open'), numbered('paid'))).toBe(false);
 });
 
 test('a page that replaces the chosen element all the time is searched twice a second, and at once after a quiet time', async ({ page, baseURL }) => {
@@ -876,6 +880,52 @@ test('a page that replaces the chosen element all the time is searched twice a s
   expect(searches).toBeLessThanOrEqual(12);
   expect(said).toEqual([]);
   await expect(note(page)).toBeHidden();
+});
+
+/** A button is chosen, the clock stands still from here, and `replace` renders the button's part anew. */
+async function chosenThenStill(page: Page, baseURL: string) {
+  await page.clock.install();
+  await open(page, baseURL);
+  await insert(page, '<div class="slot"><section aria-label="Slot"><button type="button" data-testid="alpha">Alpha</button></section></div>');
+  await picking(page);
+  await page.getByTestId('alpha').click();
+  await expect(button(page, 'Save')).toBeVisible();
+  await page.clock.pauseAt(Date.now() + 10_000);
+  return () => page.evaluate(() => void (document.querySelector('.slot')!.innerHTML += ''));
+}
+
+test('an arrow goes on from the equal element before it was looked for again, and keeps a choice that has none', async ({ page, baseURL }) => {
+  const replace = await chosenThenStill(page, baseURL!);
+  await replace();
+  await page.clock.runFor(100);
+  // Replaced again, too soon for the next search by the clock.
+  await replace();
+  await page.keyboard.press('ArrowLeft');
+  await expect(chosen(page)).toHaveText(/“Slot”$/);
+  await expect(note(page)).toBeHidden();
+
+  await page.evaluate(() => (document.querySelector('.slot')!.innerHTML = ''));
+  await page.keyboard.press('ArrowUp');
+  await expect(note(page)).toContainText('The element you chose is no longer shown');
+  await expect(chosen(page)).toHaveText(/“Slot”$/);
+  await expect(button(page, 'Save')).toBeEnabled();
+});
+
+test('the outline stays where it was until the element is looked for again', async ({ page, baseURL }) => {
+  const replace = await chosenThenStill(page, baseURL!);
+  const outline = page.locator('#fnara-studio-root .outline');
+  await replace();
+  await page.clock.runFor(100);
+  const box = await outline.boundingBox();
+  await replace();
+  await page.clock.runFor(200);
+  await expect(outline).toBeVisible();
+  expect(await outline.boundingBox()).toEqual(box);
+  await expect(note(page)).toBeHidden();
+  // Cancel does not wait.
+  await replace();
+  await page.keyboard.press('Escape');
+  await expect(outline).toBeHidden();
 });
 
 test('the files a visitor loads hold no code of the studio', async () => {

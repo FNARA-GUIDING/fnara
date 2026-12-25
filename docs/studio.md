@@ -141,8 +141,11 @@ when they name a person or are private.
 **An element that leaves the page** is said, while picking and after the choice. An equal element rendered in its place
 takes over: one of the same kind with the same whole name. A large part (more than 100 elements inside) and an element
 without a name are equal only by their own `aria-label`, `id` and `data-testid`: at least one of them, and all the same.
-It is looked for at once, and then at most twice a second. A chosen element with no equal can still be saved, as it was
-found when it was chosen. A large part of the page is named only by its kind and `aria-label`.
+An `id` that looks generated (it has a digit or a colon, as `:r1:`) is left out. It is looked for at once, and then at
+most twice a second; until the next look the outline stays where it was. An arrow key or its button looks at once. A
+chosen element with no equal stays chosen: the arrows say that it is gone and do not move to another one, "Pick again"
+starts anew, and it can still be saved, as it was found when it was chosen. A large part of the page is named only by
+its kind and `aria-label`.
 
 **What cannot be picked.** The elements of the studio and of the SDK (their own shadow hosts), which the finder also
 does not count. What is inside a frame: the frame can be picked, as a whole. What a closed shadow root hides: only its

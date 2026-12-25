@@ -83,14 +83,15 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   const tools = createTools(bar.root, bar.tools, act);
 
   function follow(): void {
-    // A removed element is not said to be gone before it was looked for, which may have to wait: a page can replace it
-    // again and again.
-    const waits = !gone && !!target && !!current && !current.isConnected && Date.now() - askedAt < AGAIN_MS;
-    if (holdsPage() && current && !waits && (gone || isGone(current))) {
-      // A page that renders a part anew puts an equal element in its place, at once or a moment later.
-      const again = current.isConnected ? undefined : equal();
-      if (again) current = again;
-      const left = !again && isGone(current);
+    if (holdsPage() && current && (gone || isGone(current))) {
+      // A page that renders a part anew puts an equal element in its place, at once or a moment later. A page can do so
+      // again and again, so it is looked for at most twice a second.
+      if (target && !current.isConnected) {
+        if (Date.now() - askedAt >= AGAIN_MS) replace();
+        // Too early to look: nothing is said, and the outline stays where it was.
+        else if (!gone) return outline.shields(true);
+      }
+      const left = isGone(current);
       if (left !== gone) {
         gone = left;
         render();
@@ -102,12 +103,11 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
     outline.shields(holdsPage());
   }
 
-  /** What the finder finds for the choice, if it is equal to what was chosen. */
-  function equal(): Element | undefined {
-    if (!target || Date.now() - askedAt < AGAIN_MS) return undefined;
+  /** Puts what the finder finds for the choice in its place, if it is equal to what was chosen. */
+  function replace(): void {
     askedAt = Date.now();
-    const found = findElement(target).element;
-    return found && !isGone(found) && chosen && identity(found) === chosen ? found : undefined;
+    const found = findElement(target!).element;
+    if (found && !isGone(found) && chosen && identity(found) === chosen) current = found;
   }
 
   function render(): void {
@@ -187,8 +187,16 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
 
   function go(to: 'previous' | 'next' | 'parent' | 'child'): void {
     if (mode !== 'pick' && mode !== 'chosen') return;
+    // A key or a button is rare, so an element that left the page is looked for at once.
+    if (target && current && !current.isConnected) replace();
     let found: Element | undefined;
     if (!current || isGone(current)) {
+      // A choice is not given up for another element without a word.
+      if (mode === 'chosen') {
+        gone = true;
+        render();
+        return bar.announce(PICK.chosenGone);
+      }
       found = first();
     } else if (to === 'parent') {
       found = up(current);

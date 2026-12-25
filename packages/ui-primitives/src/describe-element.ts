@@ -4,6 +4,8 @@ import { gradeOf, inField, nameOf, onlyMatch, roleOf, searchRoots, textOf } from
 const MAX_TEXT = 80;
 /** Framework counters and random ids: `mat-input-4`, `ember12`, `:r1:`, `_r_a_`, uuids. */
 const GENERATED_ID = /\d|[:«»]|_r_/;
+/** An id that can be another one after the next render, so it says nothing about which element this is. */
+export const isGeneratedId = (id: string) => GENERATED_ID.test(id);
 /** Names are written by hand more often, so `address2` is fine but `radio-group-5` and `items[0]` are not. */
 const GENERATED_NAME = /(^|[^a-z])\d|\d{3}|[:«»]|_r_/i;
 
@@ -16,7 +18,7 @@ function byAttribute(el: Element): Selector[] {
   const label = el.getAttribute('aria-label');
   const testid = el.getAttribute('data-testid');
   const selectors: Selector[] = testid ? [{ kind: 'testid', value: testid }] : [];
-  if (id && !GENERATED_ID.test(id)) selectors.push({ kind: 'css', value: quoted('id', id) });
+  if (id && !isGeneratedId(id)) selectors.push({ kind: 'css', value: quoted('id', id) });
   if (name && !GENERATED_NAME.test(name)) selectors.push({ kind: 'css', value: el.localName + quoted('name', name) });
   // A number in a label is usually a count, and changes.
   if (label && !/\d/.test(label)) selectors.push({ kind: 'css', value: quoted('aria-label', label) });

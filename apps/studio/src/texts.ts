@@ -1,6 +1,6 @@
 /** The words of the studio. English, like the dashboard. */
 import type { ElementTarget, StudioGuide } from '@fnara/contracts';
-import { nameOf, roleOf } from '@fnara/ui-primitives';
+import { isGeneratedId, nameOf, roleOf } from '@fnara/ui-primitives';
 import type { DraftParts } from './draft.js';
 import type { SaveResult, State } from './session.js';
 
@@ -137,12 +137,14 @@ const isLarge = (element: Element) => element.getElementsByTagName('*').length >
 
 /**
  * What an element rendered in the place of the chosen one must share with it, as a look-alike is not the chosen one:
- * the kind and the whole name, or for a large or nameless element the marks of its own. Nothing when it has neither,
- * and then no element is equal to it.
+ * the kind and the whole name, or for a large or nameless element the marks of its own, without an id that looks
+ * generated. Nothing when it has neither, and then no element is equal to it.
  */
 export function identity(element: Element): string | undefined {
   const name = isLarge(element) ? '' : nameOf(element);
-  const marks = name ? [name] : ['aria-label', 'id', 'data-testid'].map((mark) => element.getAttribute(mark));
+  const id = element.getAttribute('id');
+  const own = [element.getAttribute('aria-label'), id && !isGeneratedId(id) ? id : null, element.getAttribute('data-testid')];
+  const marks = name ? [name] : own;
   return marks.some(Boolean) ? JSON.stringify([roleOf(element) ?? element.localName, !!name, ...marks]) : undefined;
 }
 
