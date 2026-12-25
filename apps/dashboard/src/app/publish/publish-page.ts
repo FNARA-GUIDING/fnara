@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterEveryRender, computed, inject, linkedSignal, resource, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { Guide, GuideChanges, PublishProblem, PublishResult } from '@fnara/contracts';
+import type { Guide, GuideChanges, GuideDraft, PublishProblem, PublishResult, TourStep } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { Api } from '../core/api/api';
 import { ApiFailure, failureMessage } from '../core/api/api-failure';
@@ -9,6 +9,7 @@ import { CurrentWorkspace } from '../core/workspaces/current-workspace';
 import { ago } from '../guides/ago';
 import { hasUnsaved, SAVE_TIMEOUT_MS } from '../guides/guide-editor';
 import { GUIDE_TYPES } from '../guides/guide-types';
+import { stepName } from '../guides/tour-editor/steps';
 import { Callout } from '../ui/callout/callout';
 import { Confirm } from '../ui/confirm/confirm';
 import { EmptyState } from '../ui/empty-state/empty-state';
@@ -26,6 +27,8 @@ import { settle } from './settle';
 import { WebsiteReleases } from './website-releases';
 
 const LIMIT = { timeout: SAVE_TIMEOUT_MS };
+/** A problem inside a step of a tour, by the number of the step. */
+const IN_STEP = /^content\.steps\.(\d+)(?:\.|$)/;
 const UNSAVED = 'This guide has changes that were not saved. Open it and check them.';
 const SEVERAL_UNSAVED = 'These guides have changes that were not saved. Open them and check them.';
 
@@ -119,6 +122,33 @@ export class PublishPage {
   protected readonly pickedCount = computed(() => this.pickedRows().length);
   protected readonly others = computed(() => (this.pickedCount() && !this.checking() ? (this.checked()?.others ?? []) : []));
 
+  /** The tours with a problem inside a step, with when each was saved: their drafts are needed to name the step. */
+  private readonly toName = computed(() => {
+    const found = [
+      ...this.rows().flatMap((row) => (this.problemsOf(row).some(({ path }) => IN_STEP.test(path)) ? [row.id] : [])),
+      ...this.others().flatMap(({ itemId, problems }) => (problems.some(({ path }) => IN_STEP.test(path)) ? [itemId] : [])),
+    ];
+    return found.flatMap((id) => (this.tourOf(id) ? [`${id}@${this.tourOf(id)!.savedAt}`] : [])).join(' ');
+  });
+  /** Without an answer, a step is named by its number alone. */
+  private readonly tourSteps = resource({
+    params: () => this.toName() || undefined,
+    loader: async ({ params, abortSignal }) =>
+      new Map(
+        await Promise.all(
+          params.split(' ').map(async (key): Promise<[string, TourStep[]]> => {
+            const id = key.split('@')[0]!;
+            try {
+              const { draft } = await this.api.get<Guide>(itemPath(this.current, { kind: 'guide', id }), { signal: abortSignal, ...LIMIT });
+              return [id, (draft as GuideDraft<'tour'> | undefined)?.content?.steps ?? []];
+            } catch {
+              return [id, []];
+            }
+          }),
+        ),
+      ),
+  });
+
   constructor() {
     inject(DestroyRef).onDestroy(() => (this.left = true));
     void this.releases.refresh();
@@ -164,6 +194,23 @@ export class PublishPage {
     if (!this.isPicked(row)) return [];
     if (this.unsaved().has(row.id)) return [{ path: '', message: UNSAVED }];
     return this.checked()?.problems.get(row.id)?.problems ?? [];
+  }
+
+  /**
+   * Which step of a tour a problem is in, when it is in one. The id leads to the step. What is live and would break has
+   * the numbers of its live version, so it names none while its draft differs from that.
+   */
+  protected placeOf(itemId: string, path: string): { number: number; name: string; id?: string } | null {
+    const [, index] = IN_STEP.exec(path) ?? [];
+    const tour = this.tourOf(itemId);
+    if (index === undefined || !tour || (tour.hasUnpublishedChanges && !this.rows().some((row) => row.id === itemId && this.isPicked(row)))) return null;
+    const number = Number(index) + 1;
+    const step = this.tourSteps.hasValue() ? this.tourSteps.value().get(itemId)?.[Number(index)] : undefined;
+    return { number, name: step ? `Step ${number}, ${stepName(step)}` : `Step ${number}`, id: step?.id };
+  }
+
+  private tourOf(itemId: string): PublishItem | undefined {
+    return this.data.hasValue() ? this.data.value().items.find(({ id, type }) => id === itemId && type === 'tour') : undefined;
   }
 
   /** Where to fix it. Null for articles and updates, which have no page yet. */

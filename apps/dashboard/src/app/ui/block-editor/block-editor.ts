@@ -71,7 +71,8 @@ export class BlockEditor {
 
   protected readonly kinds = KINDS;
   protected readonly maxBlocks = MAX_BLOCKS;
-  protected readonly openId = signal<string | null>(null);
+  /** The block whose fields show. */
+  readonly openId = signal<string | null>(null);
   /** The block whose picture could not be added. */
   protected readonly failedPicture = signal<string | null>(null);
   /** The last block that was removed, and the toast that can bring it back. */

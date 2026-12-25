@@ -50,9 +50,11 @@ export class AdvanceSettings {
     });
   }
 
-  /** A draft with any other number could not be saved, so it keeps the last good one. */
-  protected write(text: string): void {
-    this.length.set(text);
+  /**
+   * Once the field is left or Enter is pressed, not at each key: the start of a wrong text, such as the 1 of 1.5, is a
+   * number too. A draft with any other number could not be saved, so it keeps the last good one.
+   */
+  protected save(text: string): void {
     const advance = advanceTo(text);
     if (stepAdvanceSchema.safeParse(advance).success) this.changed.emit((step) => (step.advance.type === 'input' ? { advance } : {}));
   }

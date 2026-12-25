@@ -598,3 +598,37 @@ for (const width of [390, 1280]) {
     await check('describe');
   });
 }
+
+test('Enter held down on "Try again" presses nothing more', async ({ page }) => {
+  const { pictures } = await open(page);
+  await addBlock(page);
+  pictures.lost = 1;
+  await give(page);
+  await expect(button(page, 'Try again')).toBeFocused();
+  const stored = gate();
+  pictures.storage = stored.released;
+  await page.keyboard.down('Enter');
+  await expect(dialog(page).getByRole('progressbar')).toBeVisible();
+  await expect(button(page, 'Cancel')).toBeFocused();
+  // The key repeats, later than a second press of a double press would be.
+  await page.waitForTimeout(700);
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(dialog(page)).toBeVisible();
+  stored.release();
+  await expect(alt(page)).toBeFocused();
+});
+
+test('a picture block, added and described, shows in the live preview with its description', async ({ page }) => {
+  const { images } = await open(page);
+  const card = page.frameLocator('app-preview-frame iframe').locator('#fnara-overlay-root .card');
+  await expect(card.locator('h2')).toHaveText('Welcome');
+  await expect(card.locator('img')).toHaveCount(0);
+  await addBlock(page);
+  await give(page);
+  await alt(page).fill('A red boat');
+  await button(page, 'Add picture').click();
+  await expect.poll(() => images()[0]).toEqual([{ url: address, alt: 'A red boat' }]);
+  await expect(card.getByRole('img', { name: 'A red boat' })).toHaveAttribute('src', address);
+});

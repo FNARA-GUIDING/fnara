@@ -6,6 +6,7 @@ The Release workflow folds Unreleased into a dated version entry.
 ## [Unreleased]
 
 ### Added
+- Dashboard: the tour editor marks each step that publishing would refuse and says what is missing, and the Publish page names the step of a tour and opens it. An element that was never filled in is now reported as not chosen yet, not as lost.
 - Dashboard: a live preview in the tour editor. It shows the chosen step as visitors see it, with your colors and languages, on a desktop or a phone.
 - Dashboard: pictures in tours. Choose or drop a file in a picture block, watch it upload, and describe it for screen readers or mark it as only decoration.
 - SDK: ready for the studio. A one-time studio link opens a small bar on your website with the guide, what the element is for, the time left and a button to end. While it runs, the page shows no guides and records nothing, and visitors without a studio link never download it. Nothing makes these links for you yet: the dashboard button and picking the element come later. Paste the snippet again, high in the `head`, so your own scripts do not see the link's token (docs/studio.md).

@@ -49,10 +49,11 @@
                         <div class="mt-3 grid gap-2" [id]="'problems-' + row.id">
                           <p class="font-medium text-danger-ink">Not published until this is fixed</p>
                           @for (problem of problems; track $index) {
+                            @let place = placeOf(row.id, problem.path);
                             <div class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-danger-tint px-3 py-2 text-danger-ink">
-                              <span class="min-w-0 flex-[1_1_200px] break-words">{{ problem.message }}</span>
+                              <span class="min-w-0 flex-[1_1_200px] break-words">{{ place ? place.name + ': ' : '' }}{{ problem.message }}</span>
                               @if (fixLink(row.id, problem.path); as link) {
-                                <a pButton size="small" severity="secondary" [routerLink]="link" [attr.aria-label]="'Fix it: ' + row.name">Fix it</a>
+                                <a pButton size="small" severity="secondary" [routerLink]="link" [queryParams]="place?.id ? { step: place!.id } : null" [attr.aria-label]="'Fix it: ' + row.name + (place ? ', step ' + place.number : '')">Fix it</a>
                               } @else {
                                 <span class="text-small">You can edit this here soon.</span>
                               }
@@ -92,10 +93,11 @@
           <p class="font-medium">Publishing this would break something that is live.</p>
           @for (item of others(); track item.itemId) {
             @for (problem of item.problems; track $index) {
+              @let place = placeOf(item.itemId, problem.path);
               <p>
-                {{ item.name }}: {{ problem.message }}
+                {{ item.name }}: {{ place ? place.name + ': ' : '' }}{{ problem.message }}
                 @if (fixLink(item.itemId, problem.path); as link) {
-                  <a [routerLink]="link">Fix it</a>
+                  <a [routerLink]="link" [queryParams]="place?.id ? { step: place!.id } : null">Fix it</a>
                 }
               </p>
             }

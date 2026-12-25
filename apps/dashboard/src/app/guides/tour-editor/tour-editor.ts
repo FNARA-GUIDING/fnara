@@ -1,7 +1,9 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { type CdkDragDrop, DragDropModule } from '@angular/cdk/drag-drop';
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, linkedSignal, resource, viewChild } from '@angular/core';
-import type { Block, GuideDraft, GuideListItem, TourContent, TourStep } from '@fnara/contracts';
+import { ActivatedRoute } from '@angular/router';
+import type { Block, GuideDraft, GuideListItem, PublishProblem, TourContent, TourStep } from '@fnara/contracts';
+import { stepDraftProblems } from '@fnara/contracts/schemas';
 import { ButtonModule } from 'primeng/button';
 import { Api } from '../../core/api/api';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
@@ -17,6 +19,7 @@ import { StepSettings } from './step-settings/step-settings';
 import { TourSettings } from './step-settings/tour-settings';
 import { TourPreview } from './tour-preview/tour-preview';
 import { type StepChange, MAX_STEPS, changeStep, copyStep, insertStep, moveStep, newStep, stepName } from './steps';
+import { linkTargets, unfinishedLines } from './unfinished';
 
 /**
  * The widest a tour card shows a picture, for screens with two pixels in each direction: the widest card of the SDK
@@ -70,6 +73,28 @@ export class TourEditor {
   );
 
   protected readonly guidesState = computed(() => (this.guideList.isLoading() ? 'loading' : this.guideList.error() ? 'failed' : 'ready'));
+  /** Not known while the list loads or after it failed: then no link marks a step. */
+  private readonly targets = computed(() => (this.guideList.hasValue() ? linkTargets(this.guideList.value()) : undefined));
+  /** A step that did not change is the same object, so typing in one step checks only that one. */
+  private readonly check = computed(() => {
+    const targets = this.targets();
+    const checked = new WeakMap<TourStep, PublishProblem[]>();
+    return (step: TourStep): PublishProblem[] => {
+      const problems = checked.get(step) ?? stepDraftProblems(step, targets);
+      checked.set(step, problems);
+      return problems;
+    };
+  });
+  /** The steps that publishing would refuse. */
+  protected readonly unfinished = computed(() => {
+    const check = this.check();
+    return new Set(this.steps().filter((step) => check(step).length).map(({ id }) => id));
+  });
+  private readonly blockEditor = viewChild(BlockEditor);
+  protected readonly missing = computed(() => {
+    const step = this.selected();
+    return step ? unfinishedLines(step, this.check()(step), this.blockEditor()?.openId() ?? null) : [];
+  });
   private readonly frame = viewChild.required(EditorFrame);
   private readonly pictures = viewChild.required(PictureDialog);
   protected readonly choosePicture = () => this.pictures().ask(PICTURE_WIDTH);
@@ -84,6 +109,9 @@ export class TourEditor {
   private deleted?: { id: string; toast: Toast };
 
   constructor() {
+    // A link can name the step to begin with, such as the one on the Publish page.
+    const asked = inject(ActivatedRoute, { optional: true })?.snapshot.queryParamMap.get('step');
+    if (asked) this.afterRender(() => this.show(asked));
     // The toast outlives this tab and the draft it was made on. Its Undo must not reach another one.
     effect((onCleanup) => {
       this.editor.draftReplaced();
@@ -101,6 +129,19 @@ export class TourEditor {
     if (this.isStray(event)) return;
     this.select(id);
     this.afterRender(() => this.frame().showContent());
+  }
+
+  /** Chooses a step, brings it into view and gives it the focus. An id that no step has does nothing. */
+  private show(id: string): void {
+    const index = this.steps().findIndex((step) => step.id === id);
+    if (index < 0) return;
+    this.select(id);
+    this.afterRender(() => {
+      // On a narrow screen the editor of the step has the focus by now.
+      if (this.frame().showContent()) return;
+      this.focusStepNow(index);
+      this.host.querySelectorAll('li:has(> div > [data-step])')[index]!.scrollIntoView({ block: 'nearest' });
+    });
   }
 
   /** On a narrow screen the focus goes on to the editor of the new step. Beside the list, it goes to its row. */
@@ -166,7 +207,7 @@ export class TourEditor {
   }
 
   protected setBlocks(stepId: string, blocks: Block[]): void {
-    this.changeStep(stepId, { blocks });
+    this.editStep(stepId, () => ({ blocks }));
   }
 
   protected editStep(stepId: string, change: StepChange): void {
@@ -175,11 +216,6 @@ export class TourEditor {
 
   protected editTour(change: Partial<TourContent>): void {
     this.editor.change((draft) => ({ ...draft, content: { ...(draft as GuideDraft<'tour'>).content, ...change } }) as Draft);
-  }
-
-  /** Every other field of the step stays as it is. */
-  private changeStep(stepId: string, change: Partial<TourStep>): void {
-    this.setSteps((steps) => steps.map((step) => (step.id === stepId ? { ...step, ...change } : step)));
   }
 
   private insert(index: number, step: TourStep): void {

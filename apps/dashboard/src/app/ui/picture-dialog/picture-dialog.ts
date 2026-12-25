@@ -52,7 +52,7 @@ const LIMITS = `${TYPES.slice(0, -1).map((type) => NAMES[type]).join(', ')} or $
   imports: [ButtonModule, Dialog, Icon, InputTextModule],
   templateUrl: './picture-dialog.html',
   // What is dropped beside the target, such as a file or a link, would open in place of the page.
-  host: { '(window:dragover)': 'keepPage($event)', '(window:drop)': 'keepPage($event)' },
+  host: { '(keydown.enter)': 'pressOnce($event)', '(window:dragover)': 'keepPage($event)', '(window:drop)': 'keepPage($event)' },
 })
 export class PictureDialog {
   private readonly uploads = inject(PictureUploads);
@@ -145,6 +145,11 @@ export class PictureDialog {
     if (event.type === 'drop' && this.stage().at === 'choose' && !event.dataTransfer?.types.includes('Files')) {
       this.stage.set({ at: 'choose', problem: 'Only files can be dropped here.' });
     }
+  }
+
+  /** A held Enter repeats, and would press whatever comes under it, such as Cancel after "Try again". */
+  protected pressOnce(event: Event): void {
+    if ((event as KeyboardEvent).repeat) event.preventDefault();
   }
 
   protected retry(stage: Extract<Stage, { at: 'failed' }>, event: MouseEvent): void {

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { FlowType, ItemProblems, PublishResult } from '@fnara/contracts';
+import { draftProblems, type LinkTarget } from '@fnara/contracts/schemas';
 import { type LiveArticle, loadVersions } from '../articles/article-files.js';
 import { type ContentKind, PUBLISHED_REVISION } from '../content/items.js';
 import { Database, type Queryable } from '../database.js';
@@ -7,7 +8,7 @@ import { ApiError } from '../http/api-error.js';
 import { Storage } from '../storage.js';
 import { updateBody } from '../updates/update-body.js';
 import { loadLiveContent } from './live-content.js';
-import { articleProblems, contentProblems, draftProblems, type LinkTarget } from './publish-checks.js';
+import { articleProblems, contentProblems } from './publish-checks.js';
 import { lockProject, requestRelease } from './release-requests.js';
 
 /** Undoes the transaction, and is the answer. */

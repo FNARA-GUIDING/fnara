@@ -23,7 +23,8 @@
       aria-describedby="step-length-hint"
       [value]="length()"
       [attr.aria-invalid]="wrongLength() || null"
-      (input)="write(field.value)"
+      (input)="length.set(field.value)"
+      (change)="save(field.value)"
     />
     <p [class]="wrongLength() ? 'field-error' : 'hint'" id="step-length-hint">
       @if (wrongLength()) {

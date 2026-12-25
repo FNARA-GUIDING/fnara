@@ -25,7 +25,7 @@
 @if (step().element || step().placement !== 'center') {
   <div class="field">
     <label for="step-side">Side of the element</label>
-    <select class="select" id="step-side" [attr.aria-describedby]="hasSide() ? 'step-side-hint' : null" (change)="set({ placement: $any($event.target).value })">
+    <select class="select" id="step-side" [attr.aria-describedby]="hasSide() ? 'step-side-hint' : null" (change)="setSide($any($event.target))">
       @for (side of sides; track side[0]) {
         <option [value]="side[0]" [selected]="side[0] === step().placement">{{ side[1] }}</option>
       }

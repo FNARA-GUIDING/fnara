@@ -1,7 +1,7 @@
 <!-- A draft from elsewhere may open something without pointing at an element. It can be taken out here. -->
 @if (step().element) {
   <div class="field">
-    <label for="step-missing">When the element is not there</label>
+    <label for="step-missing">When the element cannot be seen</label>
     <select class="select" id="step-missing" [attr.aria-describedby]="problem() ? 'step-missing-problem step-missing-hint' : 'step-missing-hint'" (change)="setMissing($any($event.target).value)">
       @for (option of options; track option[0]) {
         <option [value]="option[0]" [selected]="option[0] === step().onMissing">{{ option[1].label }}</option>
@@ -16,7 +16,7 @@
 @if (step().element || step().reveal) {
   <div class="field">
     <label for="step-reveal">Open something first</label>
-    <select class="select" id="step-reveal" [attr.aria-describedby]="revealHint() ? 'step-reveal-hint' : null" (change)="setReveal($any($event.target).value)">
+    <select class="select" id="step-reveal" [attr.aria-describedby]="revealHint() ? 'step-reveal-hint' : null" (change)="setReveal($any($event.target))">
       <option value="none" [selected]="!step().reveal">Nothing</option>
       <option value="hover" [selected]="step().reveal?.action === 'hover'">Point at an element</option>
       <option value="click" [selected]="step().reveal?.action === 'click'">Click an element</option>

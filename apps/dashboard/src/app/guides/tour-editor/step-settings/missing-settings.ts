@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, output } from '@angular/core';
 import type { ElementTarget, TourStep } from '@fnara/contracts';
 import { ElementInput, noElement } from '../../../ui/element-input/element-input';
 import type { StepChange } from '../steps';
@@ -30,6 +30,8 @@ export class MissingSettings {
   readonly problem = input<string>();
   readonly changed = output<StepChange>();
 
+  private readonly host: HTMLElement = inject(ElementRef).nativeElement;
+
   protected readonly options = Object.entries(MISSING);
   protected readonly hint = computed(() => MISSING[this.step().onMissing].hint);
   protected readonly revealHint = computed(() => {
@@ -41,7 +43,10 @@ export class MissingSettings {
     this.changed.emit(() => ({ onMissing }));
   }
 
-  protected setReveal(action: 'none' | NonNullable<TourStep['reveal']>['action']): void {
+  protected setReveal(select: HTMLSelectElement): void {
+    const action = select.value as 'none' | NonNullable<TourStep['reveal']>['action'];
+    // Without an element, this list takes itself away once nothing is opened. The next one is in the part below.
+    if (action === 'none' && !this.step().element && document.activeElement === select) this.host.parentElement!.querySelector<HTMLElement>('#step-skip')!.focus();
     this.changed.emit((step) => {
       const kept = this.kept();
       if (action === 'none') {

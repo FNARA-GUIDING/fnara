@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, output } from '@angular/core';
 import type { ElementTarget, TourStep } from '@fnara/contracts';
 import { ElementInput, noElement } from '../../../ui/element-input/element-input';
 import type { StepChange } from '../steps';
@@ -28,6 +28,8 @@ export class ElementSettings {
   readonly problem = input<string>();
   readonly changed = output<StepChange>();
 
+  private readonly host: HTMLElement = inject(ElementRef).nativeElement;
+
   protected readonly sides = Object.entries(SIDES);
   protected readonly sizes = Object.entries(SIZES);
   /** One side of the element, which may have no room for the card. */
@@ -39,15 +41,24 @@ export class ElementSettings {
       if (what === 'nothing') {
         if (!step.element) return {};
         const { element, placement, reveal } = step;
-        kept.set(step.id, { ...kept.get(step.id), element, placement, reveal });
+        const was = kept.get(step.id);
+        // What was typed to open something stays kept, also when that was switched off before.
+        kept.set(step.id, { ...was, element, placement, reveal: reveal ?? was?.reveal, opened: !!reveal });
         // A card without an element is in the middle, and there is nothing to open something for.
         return { element: undefined, reveal: undefined, placement: 'center' };
       }
       if (step.element) return {};
       const was = kept.get(step.id);
       // A new step is in the middle. With an element, its card goes next to that.
-      return { element: was?.element ?? noElement(), reveal: step.reveal ?? was?.reveal, placement: was?.placement ?? (step.placement === 'center' ? 'auto' : step.placement) };
+      return { element: was?.element ?? noElement(), reveal: step.reveal ?? (was?.opened ? was.reveal : undefined), placement: was?.placement ?? (step.placement === 'center' ? 'auto' : step.placement) };
     });
+  }
+
+  protected setSide(select: HTMLSelectElement): void {
+    const placement = select.value as TourStep['placement'];
+    // Without an element, the middle is the only place, and the list takes itself away.
+    if (placement === 'center' && !this.step().element && document.activeElement === select) this.host.querySelector<HTMLElement>('#step-size')!.focus();
+    this.set({ placement });
   }
 
   protected setElement(element: ElementTarget): void {

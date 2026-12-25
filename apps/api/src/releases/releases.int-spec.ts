@@ -138,7 +138,7 @@ describe('publishing', () => {
     const result = await ok<PublishResult>('POST', '/publish', { itemIds: [good.id, bad.id] });
     expect(result).toEqual({
       release: null,
-      items: [{ itemId: bad.id, name: 'Bad', problems: [{ path: 'content.hotspots.0.element', message: 'The element was not found on the page. Pick it again.' }] }],
+      items: [{ itemId: bad.id, name: 'Bad', problems: [{ path: 'content.hotspots.0.element', message: 'No element is chosen yet.' }] }],
     });
     expect(await ok('GET', `/guides/${good.id}`)).toEqual(good);
     expect(await ok('GET', `/guides/${good.id}/versions`)).toEqual([]);

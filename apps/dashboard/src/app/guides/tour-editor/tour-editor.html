@@ -4,6 +4,7 @@
       <ol class="grid grid-cols-[minmax(0,1fr)] gap-1.5 p-2" cdkDropList (cdkDropListDropped)="drop($event)">
         @for (step of steps(); track step.id; let number = $index; let first = $first; let last = $last) {
           @let current = step.id === selected()?.id;
+          @let marked = unfinished().has(step.id);
           <li
             class="list-none scroll-mt-16 rounded-md border bg-surface [&.cdk-drag-placeholder]:opacity-40 [&.cdk-drag-preview]:shadow-overlay [.cdk-drop-list-dragging_&]:transition-transform"
             [class]="current ? 'border-primary ring-1 ring-primary ring-inset' : 'border-line-strong'"
@@ -14,10 +15,21 @@
               <span class="flex min-h-10 shrink-0 cursor-grab items-center ps-2 pe-1 text-ink-muted" cdkDragHandle aria-hidden="true" data-grip>
                 <app-icon name="grip" [size]="16" />
               </span>
-              <button type="button" class="flex min-h-10 min-w-0 flex-1 items-center gap-2 pe-3 text-start" data-step [attr.aria-current]="current ? 'step' : null" (click)="choose(step.id, $event)">
+              <button type="button" class="flex min-h-10 min-w-0 flex-1 items-center gap-2 py-1.5 pe-3 text-start" data-step [attr.aria-current]="current ? 'step' : null" (click)="choose(step.id, $event)">
                 <span class="shrink-0 font-semibold" aria-hidden="true">{{ number + 1 }}</span>
                 <span class="sr-only">Step {{ number + 1 }}:</span>
-                <span class="min-w-0 flex-1 truncate" dir="auto">{{ stepName(step) }}</span>
+                <span class="grid min-w-0 flex-1">
+                  <span class="truncate">
+                    <bdi>{{ stepName(step) }}</bdi>
+                    <!-- So that the row is read as "Step 2: Pick a trip, Not finished". -->
+                    @if (marked) {
+                      <span class="sr-only">,</span>
+                    }
+                  </span>
+                  @if (marked) {
+                    <span class="hint flex items-center gap-1" data-unfinished><app-icon name="info" [size]="14" />Not finished</span>
+                  }
+                </span>
               </button>
             </div>
             @if (current) {
@@ -66,6 +78,17 @@
   @if (selected(); as step) {
     <!-- A focused field is brought below the preview that stays at the top. -->
     <app-panel class="[&_:is(input,textarea,select,button,[contenteditable],[tabindex])]:scroll-mt-(--covered,8rem)!" [style.--covered.px]="preview.covered()" [heading]="'Step ' + (index() + 1) + ' of ' + steps().length">
+      <!-- Read when the person gets there: it changes while they type, so it is not announced. -->
+      @if (missing().length) {
+        <div class="mb-4 rounded-md border border-line bg-surface-sunken px-3 py-2 wrap-anywhere">
+          <p class="flex items-center gap-2 font-medium" id="step-unfinished"><app-icon name="info" [size]="16" />Not finished yet</p>
+          <ul class="mt-1 list-disc ps-5 text-small" aria-labelledby="step-unfinished">
+            @for (line of missing(); track line) {
+              <li>{{ line }}</li>
+            }
+          </ul>
+        </div>
+      }
       <app-block-editor tour [message]="step.id + ' ' + editor.draftReplaced()" [blocks]="blocks()" [guides]="otherGuides()" [guidesState]="guidesState()" (retryGuides)="retryGuides()" (blocksChange)="setBlocks(step.id, $event)" [choosePicture]="choosePicture" />
     </app-panel>
   }

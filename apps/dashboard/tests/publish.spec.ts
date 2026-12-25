@@ -729,3 +729,34 @@ for (const width of [390, 1280]) {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   });
 }
+
+/** A tour whose second step is missing a title. */
+const unfinishedTour = (it: PublishBackend) => {
+  const block = (step: string, text: string) => [
+    { type: 'heading', id: `${step}-title`, text },
+    { type: 'button', id: `${step}-next`, label: 'Next', style: 'primary', action: { type: 'next' } },
+  ];
+  const step = (name: string, text: string) => ({ id: name, placement: 'center', size: 'medium', dim: true, advance: { type: 'button' }, onMissing: 'wait', blocks: block(name, text) });
+  it.guides[0]!.draft = { targeting: {}, content: { showProgress: true, showBack: true, steps: [step('first', 'Welcome'), step('second', 'Pick a trip')] } };
+  it.problems = { [id(1)]: { path: 'content.steps.1.blocks.0.text', message: 'Must not be empty' } };
+};
+
+test('a problem in a step of a tour names the step, and leads to it', async ({ page }) => {
+  await open(page, unfinishedTour);
+  const tour = row(page, 'Welcome to Tidemark');
+  await expect(tour).toContainText('Step 2, Pick a trip: Must not be empty');
+  await tour.getByRole('link', { name: 'Fix it: Welcome to Tidemark, step 2' }).click();
+  await expect(page).toHaveURL(at(tidemark, `guides/${id(1)}?step=second`));
+  await expect(page.getByRole('heading', { name: 'Step 2 of 2' })).toBeVisible();
+  await expect(page.locator('app-tour-editor [data-step]').nth(1)).toBeFocused();
+});
+
+test('a step is named by its number when its tour cannot be loaded', async ({ page }) => {
+  await open(page, (it) => {
+    unfinishedTour(it);
+    void page.route(`**/guides/${id(1)}`, (route) => route.abort());
+  });
+  const tour = row(page, 'Welcome to Tidemark');
+  await expect(tour).toContainText('Step 2: Must not be empty');
+  await expect(tour.getByRole('link', { name: 'Fix it: Welcome to Tidemark, step 2' })).toHaveAttribute('href', new RegExp(`/guides/${id(1)}$`));
+});

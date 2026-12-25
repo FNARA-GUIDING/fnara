@@ -24,9 +24,15 @@ export class Modal {
     this.dialog.close();
   }
 
-  /** The dialog has no padding of its own, so only a press beside it lands on the element itself. */
+  /**
+   * A press beside the dialog lands on the element itself, and so does one on its own scroll bar, which it has in a low
+   * window. Only one outside of its box is beside it.
+   */
   protected pressedBeside(event: MouseEvent): void {
     if (event.target !== this.dialog) return;
+    const { left, right, top, bottom } = this.dialog.getBoundingClientRect();
+    const { clientX: x, clientY: y } = event;
+    if (x >= left && x < right && y >= top && y < bottom) return;
     if (this.backdropCloses()) this.close();
     // The dialog stays, so the focus stays where it was.
     else event.preventDefault();
