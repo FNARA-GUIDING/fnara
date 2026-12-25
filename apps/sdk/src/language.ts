@@ -28,7 +28,7 @@ export interface Reader {
 const base = (code: string) => code.toLowerCase().split('-')[0]!;
 
 /** Reads a release in the language of the page, or in its main language when there is no translation for that. */
-export function createReader({ languages: { main, translations } }: Release, wanted = document.documentElement.lang): Reader {
+export function createReader({ languages: { main, translations } }: Pick<Release, 'languages'>, wanted = document.documentElement.lang): Reader {
   const all = [main, ...translations];
   const language =
     all.find(({ code }) => code.toLowerCase() === wanted.toLowerCase()) ?? all.find(({ code }) => base(code) === base(wanted)) ?? main;
