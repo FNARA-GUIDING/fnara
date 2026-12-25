@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
-import type { Account, CreateUpdate, GuideChanges, GuideVersion, RestoreGuideVersion, SaveGuideDraft, Update, UpdateFilters, UpdateSummary } from '@fnara/contracts';
-import { createUpdateSchema, restoreGuideVersionSchema, saveGuideDraftSchema, updateFiltersSchema } from '@fnara/contracts/schemas';
+import type { Account, CreateUpdate, GuideChanges, GuideVersion, DiscardChanges, RestoreGuideVersion, SaveGuideDraft, Update, UpdateFilters, UpdateSummary } from '@fnara/contracts';
+import { createUpdateSchema, discardChangesSchema, restoreGuideVersionSchema, saveGuideDraftSchema, updateFiltersSchema } from '@fnara/contracts/schemas';
 import { z } from 'zod';
 import { CurrentAccount, CurrentProjectId } from '../access/access.js';
 import type { StageAction } from '../content/items.js';
@@ -75,9 +75,9 @@ export class UpdatesController {
     @CurrentProjectId() projectId: string,
     @CurrentAccount() me: Account,
     @UpdateId() id: string,
-    @Body({ schema: restoreGuideVersionSchema }) { revision }: RestoreGuideVersion,
+    @Body({ schema: discardChangesSchema }) seen: DiscardChanges,
   ): Promise<Update> {
-    return this.updates.discard(projectId, me.id, id, revision);
+    return this.updates.discard(projectId, me.id, id, seen);
   }
 
   /** `pause`, `resume`, `unpublish`, `archive` or `unarchive`, with the same meaning as for a guide. */

@@ -1,0 +1,131 @@
+@if (gone()) {
+  <div class="p-4 min-[861px]:p-8">
+    <app-empty-state icon="megaphone" heading="This update is gone" text="It may have been deleted by a teammate.">
+      <a pButton severity="secondary" [routerLink]="current.url('updates')">All updates</a>
+    </app-empty-state>
+  </div>
+} @else if (update(); as update) {
+  <div class="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-3 py-3 min-[861px]:px-6">
+    <a pButton severity="secondary" [text]="true" aria-label="All updates" [routerLink]="current.url('updates')">
+      <app-icon name="arrowLeft" />
+    </a>
+    <div class="min-w-0 flex-[1_1_200px]">
+      <h1 class="truncate font-display text-title-2 font-bold">{{ title() }}</h1>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <app-status-badge [status]="status()" [changed]="update.stage === 'published' && changed()" />
+        <span class="text-small" [class]="editor.state() === 'unsaved' ? 'font-medium text-danger-ink' : 'text-ink-muted'" role="status">{{ savedText() }}</span>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 max-[600px]:w-full max-[600px]:justify-end">
+      <button pButton type="button" severity="secondary" [text]="true" aria-haspopup="menu" aria-label="More actions" (click)="more.toggle($event)">
+        <app-icon name="more" [size]="16" />
+      </button>
+      <app-menu #more [groups]="menu()" />
+      @if (update.stage === 'archived') {
+        <p-button label="Restore" (onClick)="actions.unarchive(update)" />
+      } @else if (update.stage === 'published' && !changed()) {
+        <p-button severity="secondary" [disabled]="true"><app-icon name="circleCheck" [size]="16" />Published</p-button>
+      } @else if (update.stage === 'paused' && !changed()) {
+        <p-button label="Resume" (onClick)="actions.resume(update)" />
+      } @else {
+        <p-button [label]="update.stage === 'draft' ? 'Publish' : 'Publish changes'" (onClick)="publish()" />
+      }
+    </div>
+  </div>
+
+  <div class="mx-auto grid max-w-[1244px] grid-cols-[minmax(0,1fr)] gap-5 px-4 py-5 min-[861px]:p-8 min-[1001px]:grid-cols-[minmax(0,1fr)_340px] min-[1001px]:items-start">
+    <app-save-problems class="empty:hidden min-[1001px]:col-span-2" [editor]="editor" />
+    <div class="grid min-w-0 gap-5">
+      <app-panel>
+        <div class="grid gap-4">
+          <div class="field">
+            <label for="title">Title</label>
+            <input #heading pInputText id="title" autocomplete="off" maxlength="200" [value]="draft().title" (input)="change({ title: heading.value })" />
+          </div>
+          <div class="field">
+            <label for="summary">Summary</label>
+            <textarea #summary pTextarea id="summary" rows="2" maxlength="500" aria-describedby="summary-hint" [value]="draft().summary" (input)="change({ summary: summary.value })"></textarea>
+            <p class="hint" id="summary-hint">One or two sentences for the list of updates. It may stay empty.</p>
+          </div>
+        </div>
+      </app-panel>
+      <app-panel heading="Content">
+        <app-block-editor
+          [message]="update.id + ' ' + editor.draftReplaced()"
+          [blocks]="draft().blocks"
+          [guides]="guides()"
+          [guidesState]="guidesState()"
+          (retryGuides)="retryGuides()"
+          (blocksChange)="setBlocks($event)"
+          [choosePicture]="choosePicture"
+        />
+      </app-panel>
+    </div>
+    <div class="grid min-w-0 gap-5">
+      <app-panel heading="Date">
+        <div class="field">
+          <label for="publish-at">When people see it</label>
+          <input #when pInputText type="datetime-local" id="publish-at" min="1970-01-02T00:00" max="9999-12-31T23:59" aria-describedby="publish-at-hint" [value]="date().local" (change)="setDate(when)" />
+          <p class="hint" id="publish-at-hint">
+            {{ date().local ? (date().isLater ? 'Publish it now, and it shows up by itself at this time.' : 'This is the date people read on it.') : 'Empty: the moment you publish it.' }} Your time zone: {{ date().zone }}.
+          </p>
+        </div>
+      </app-panel>
+      <app-panel heading="Labels">
+        <p-button panelEnd size="small" severity="secondary" [text]="true" label="Edit labels" (onClick)="editingLabels.set(true)" />
+        @if (labels.hasValue()) {
+          <div class="grid gap-1" role="group" aria-label="Labels of this update">
+            @for (label of labels.value(); track label.id) {
+              <label class="flex min-h-8 items-center gap-2.5">
+                <input
+                  #box
+                  type="checkbox"
+                  class="size-5 shrink-0 accent-primary"
+                  [checked]="draft().labelIds.includes(label.id)"
+                  [disabled]="!draft().labelIds.includes(label.id) && draft().labelIds.length >= maxLabels"
+                  (change)="setLabel(label.id, box.checked)"
+                />
+                <app-label-chip [label]="label" />
+              </label>
+            } @empty {
+              <p class="text-ink-muted">No labels yet. Add “New” or “Fixed” with “Edit labels”.</p>
+            }
+          </div>
+        } @else {
+          <app-load-state [of]="labels" />
+        }
+      </app-panel>
+      <app-panel heading="Cover picture">
+        @if (draft().cover; as cover) {
+          <div class="grid gap-3">
+            @if (this.cover.hasValue()) {
+              <img class="max-h-[200px] w-full rounded-md border border-line bg-surface-sunken object-contain" [src]="this.cover.value().url" [alt]="cover.alt" />
+            } @else {
+              <app-load-state [of]="this.cover" />
+            }
+            <div class="field">
+              <label for="cover-alt">Description</label>
+              <input #alt pInputText id="cover-alt" autocomplete="off" maxlength="200" aria-describedby="cover-alt-hint" [value]="cover.alt" (input)="describeCover(alt.value)" />
+              <p class="hint" id="cover-alt-hint">Read aloud to people who cannot see it. Empty: only decoration.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <p-button size="small" severity="secondary" label="Replace" ariaLabel="Replace cover picture" (onClick)="chooseCover()" />
+              <p-button size="small" severity="secondary" [text]="true" label="Remove" ariaLabel="Remove cover picture" (onClick)="removeCover()" />
+            </div>
+          </div>
+        } @else {
+          <p-button severity="secondary" (onClick)="chooseCover()"><app-icon name="picture" [size]="16" />Choose a picture</p-button>
+        }
+      </app-panel>
+    </div>
+  </div>
+  <app-picture-dialog />
+  @if (actions.publishing(); as publishing) {
+    <app-publish-guide [guide]="asToPublish(publishing)" (published)="refresh()" (closed)="actions.publishing.set(null)" />
+  }
+  @if (editingLabels()) {
+    <app-update-labels (closed)="editingLabels.set(false); labels.reload()" />
+  }
+} @else {
+  <div class="p-4 min-[861px]:p-8"><app-load-state [of]="loading" /></div>
+}

@@ -47,7 +47,7 @@ export function createApi(apiUrl: string, projectKey: string) {
       if (status === 400 || status === 413) return { result: 'invalid' };
       if (!response.ok) throw new Error(`HTTP ${status}`);
       // Also fails on a page that is not the API, such as a sign-in page of a public network.
-      return { result: 'ok', body: await response.json() };
+      return { result: 'ok', body: status === 204 ? undefined : await response.json() };
     } catch {
       return { result: 'later' };
     }

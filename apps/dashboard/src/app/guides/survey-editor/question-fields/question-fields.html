@@ -1,0 +1,42 @@
+@let asked = question();
+<div class="field">
+  <label for="question-title">Question</label>
+  <textarea #title pTextarea id="question-title" rows="2" maxlength="300" dir="auto" [value]="asked.title" (input)="changed.emit({ title: title.value })"></textarea>
+</div>
+<div class="field">
+  <label for="question-text">Explanation (optional)</label>
+  <textarea #text pTextarea id="question-text" rows="2" maxlength="1000" dir="auto" [value]="asked.text ?? ''" (input)="optional('text', text.value)"></textarea>
+</div>
+@if (asked.type === 'rating') {
+  <div class="field">
+    <label for="question-points">Points</label>
+    <select #scale class="select" id="question-points" aria-describedby="question-points-hint" (change)="changed.emit({ points: $any(+scale.value) })">
+      @for (count of points; track count) {
+        <option [value]="count" [selected]="count === asked.points">1 to {{ count }}</option>
+      }
+    </select>
+    <p class="hint" id="question-points-hint">Choose it before people answer. The results do not convert answers from another scale.</p>
+  </div>
+}
+@if (asked.type === 'nps' || asked.type === 'rating') {
+  <div class="flex flex-wrap gap-4">
+    <div class="field flex-[1_1_180px]">
+      <label for="question-low">Words at the low end (optional)</label>
+      <input #low pInputText id="question-low" autocomplete="off" maxlength="60" dir="auto" [value]="asked.lowLabel ?? ''" (input)="optional('lowLabel', low.value)" />
+    </div>
+    <div class="field flex-[1_1_180px]">
+      <label for="question-high">Words at the high end (optional)</label>
+      <input #high pInputText id="question-high" autocomplete="off" maxlength="60" dir="auto" [value]="asked.highLabel ?? ''" (input)="optional('highLabel', high.value)" />
+    </div>
+  </div>
+}
+@if (asked.type === 'single_choice' || asked.type === 'multiple_choice') {
+  <app-choices [choices]="asked.options" (choicesChange)="changed.emit({ options: $event })" />
+}
+<div class="field">
+  <label class="flex min-h-8 items-center gap-2.5">
+    <input #required type="checkbox" class="size-5 shrink-0 accent-primary" aria-describedby="question-required-hint" [checked]="asked.required" (change)="changed.emit({ required: required.checked })" />
+    People have to answer
+  </label>
+  <p class="hint" id="question-required-hint">{{ asked.required ? 'They can still close the survey.' : 'They can go on without an answer.' }}</p>
+</div>

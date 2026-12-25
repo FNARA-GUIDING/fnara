@@ -246,7 +246,7 @@ test('discarding asks first, and discards only that item', async ({ page }) => {
   await discard.click();
   await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
   await expect(toast(page)).toContainText('Changes discarded');
-  expect(backend.discarded).toEqual([[`articles/${id(3)}/discard`, { revision: 4 }]]);
+  expect(backend.discarded).toEqual([[`articles/${id(3)}/discard`, { revision: 4, savedAt: expect.any(String) }]]);
   await expect(box(page, 'Set up your calendar')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Review 1 change', exact: true })).toBeVisible();
   await expect(publish(page)).toHaveText('Publish 1 item');
@@ -301,7 +301,7 @@ test('long names without spaces wrap in the messages and the question', async ({
   });
   const fits = (selector: string) => page.locator(selector).evaluateAll((all) => all.every((one) => one.scrollWidth <= one.clientWidth));
   await main(page).getByRole('button', { name: `Discard changes to ${name}` }).click();
-  await expect(dialog(page)).toContainText('Translations stay as they are.');
+  await expect(dialog(page)).toContainText('The draft and its translations go back to what is live now.');
   expect(await fits('dialog[open], dialog[open] h2')).toBe(true);
   await page.keyboard.press('Escape');
 
@@ -414,7 +414,7 @@ test('says why a change that a teammate published cannot be discarded, and loads
   const message = 'This article has no changes to discard. They may have been published already.';
   await open(page, (it) => void (it.refused = message));
   await main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' }).click();
-  await expect(dialog(page)).toContainText('The draft goes back to what is live now.');
+  await expect(dialog(page)).toContainText('The draft and its translations go back to what is live now.');
   await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
   await expect(main(page).getByRole('alert')).toContainText(message);
   await expect(box(page, 'Set up your calendar')).toHaveCount(0);

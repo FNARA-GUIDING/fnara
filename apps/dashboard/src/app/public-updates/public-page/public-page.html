@@ -1,0 +1,29 @@
+@if (page(); as page) {
+  <div class="mx-auto max-w-[760px] px-4 py-6 min-[601px]:px-6 min-[601px]:py-10" [style.font-family]="page.theme.fontFamily">
+    <main><router-outlet class="hidden" /></main>
+    <footer class="mt-10 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-line pt-5" [attr.lang]="words().code" [attr.dir]="words().dir">
+      <a class="text-ink" [href]="feed()">{{ words().feed }}</a>
+      @if (languages().length > 1) {
+        <label class="flex items-center gap-2">
+          {{ words().language }}
+          <select #language class="select !w-auto" (change)="choose(language.value)">
+            @for (entry of languages(); track entry.code) {
+              <option [value]="entry.code" [selected]="entry.chosen" [attr.lang]="entry.code">{{ entry.name }}</option>
+            }
+          </select>
+        </label>
+      }
+    </footer>
+  </div>
+} @else {
+  <main class="mx-auto grid max-w-[760px] justify-items-start gap-4 px-4 py-16 min-[601px]:px-6">
+    @if (gone()) {
+      <h1 class="font-display text-title-2 font-bold">{{ words().gone }}</h1>
+    } @else if (loading.error()) {
+      <h1 class="font-display text-title-2 font-bold">{{ words().failed }}</h1>
+      <button type="button" class="min-h-10 rounded-md border border-line-strong px-4 font-medium" (click)="retry()">{{ words().again }}</button>
+    } @else {
+      <p class="animate-[appear_300ms_step-end] text-ink-muted" role="status">{{ words().loading }}</p>
+    }
+  </main>
+}

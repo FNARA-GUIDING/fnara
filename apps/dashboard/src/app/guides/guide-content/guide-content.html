@@ -1,5 +1,20 @@
-@if (type() === 'tour') {
-  <app-tour-editor />
-} @else {
-  <app-guide-soon />
+@switch (type()) {
+  @case ('tour') {
+    <app-tour-editor />
+  }
+  @case ('announcement') {
+    <app-announcement-editor />
+  }
+  @case ('checklist') {
+    <app-checklist-editor />
+  }
+  @case ('hotspot') {
+    <app-hotspot-editor />
+  }
+  @case ('survey') {
+    <app-survey-editor />
+  }
+  @case ('resource_center') {
+    <app-resource-center-editor />
+  }
 }

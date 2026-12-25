@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterEveryRender, computed, inject, linkedSignal, resource, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { Guide, GuideChanges, PublishProblem, PublishResult } from '@fnara/contracts';
+import type { DiscardChanges, Guide, GuideChanges, PublishProblem, PublishResult } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { Api } from '../core/api/api';
 import { ApiFailure, failureMessage } from '../core/api/api-failure';
@@ -166,9 +166,10 @@ export class PublishPage {
     return this.checked()?.problems.get(row.id)?.problems ?? [];
   }
 
-  /** Where to fix it. Null for articles and updates, which have no page yet. */
+  /** Where to fix it. Null for articles, which have no page yet. */
   protected fixLink(itemId: string, path: string): string | null {
     const item = this.data.hasValue() ? this.data.value().items.find(({ id }) => id === itemId) : undefined;
+    if (item?.kind === 'update') return this.current.url(`updates/${itemId}`);
     if (item?.kind !== 'guide') return null;
     return this.current.url(`guides/${itemId}${path.startsWith('targeting') ? '/audience' : ''}`);
   }
@@ -253,13 +254,13 @@ export class PublishPage {
       }
       const yes = await this.confirm.ask({
         title: `Discard changes to “${name}”?`,
-        text: 'The draft goes back to what is live now. The unpublished changes are lost, and this cannot be undone. Translations stay as they are.',
+        text: 'The draft and its translations go back to what is live now. The unpublished changes are lost, and this cannot be undone.',
         action: 'Discard changes',
         danger: true,
       });
       if (!yes) return;
       sent = true;
-      await this.api.post(`${path}/discard`, { revision: item.revision }, LIMIT);
+      await this.api.post(`${path}/discard`, { revision: item.revision, savedAt: item.savedAt } satisfies DiscardChanges, LIMIT);
       this.toasts.show('Changes discarded');
       this.forget([id]);
       this.list.reload();

@@ -91,6 +91,9 @@ Each app also gets its own `.env.example` or env notes.
   finished before the first showing are reported when it shows. A button in a corner has `data-corner` (`corner.ts`).
 - Resource center: `fnara-resource-center.js` is only the button, always the lowest in its corner, and `fnara-resource-panel.js` is loaded when
   someone presses it. `guide_shown` means that the panel was opened. A section with nothing to show is left out (`resource-sections.ts`).
+  Articles and their search data are static files, loaded when someone opens one or searches. `rich-text.ts` builds their HTML from a list of tags:
+  a new tag in `RichTextBlock` needs a line there too.
+  Which updates a person saw is in the same store as the opened hotspots. One older than 30 days never counts as new.
 - Surveys: keep their place the same way tours do, so a reload goes on at the same question. A tour, a message and a survey
   have the class `solo`: one that comes by itself does not start over another (`isTaken` in `apps/sdk/src/layer.ts`).
 - Tours: one on the page at a time. `sessionStorage` holds the steps seen in this tab, so an open tour goes on after a page load,
@@ -237,6 +240,8 @@ Publishing (`apps/api/src/releases`, for users of the API: `docs/publishing.md`)
   and only by a build that nobody overtook. A build whose instance disappeared is taken over after two minutes.
 - **`buildRelease`** reads only live versions and drops links to guides that are not live. Articles are only listed in it.
 - Translations are published with the item, under the keys of `Translation` in the contracts. An outdated line is still used.
+- **Translations of a draft** (`apps/api/src/content/translations.ts`) are lines with the text they were translated from. They are saved line by line, without a revision: for the same line, the last save wins.
+  An item also has unpublished changes when they differ from the live ones, in the languages that the workspace has now. Only guides have endpoints for them so far.
 
 `pnpm test` runs without Docker. `*.int-spec.ts` runs against the local stack with `pnpm test:api`, one file after another, because a release worker takes the builds of every project.
 
@@ -253,6 +258,10 @@ Publishing (`apps/api/src/releases`, for users of the API: `docs/publishing.md`)
   and `waiting.reload()` after a change that has to be published.
 - **Guides** (`app/guides`). A tab of a guide page injects `GuideEditor`: it reads `draft()` and gives every change to `change()`, which saves it,
   keeps a copy in the browser until the server has it, and asks before it would overwrite a teammate. The routes of the tabs are in `guide-page/guide-page.routes.ts`.
+- **Product updates** (`app/updates`). `UpdateEditor` and `GuideEditor` are both a `DraftEditor`, so an update is saved the same way. Whatever else gets a draft, such as an article,
+  extends it too, and shows `<app-save-problems>`. `PublishGuide` publishes updates as well.
+- **The public updates page** (`app/public-updates`, `/updates/:slug`) is outside of the sign-in and calls the API with `PublicApi`. It is drawn in the browser, so the web server
+  answers 200 also for a page that is off: the API says 404, and `PageHead` then asks search engines to leave it out.
 - **Calls to the API** go through `Api`. It adds the sign-in, turns every problem into an `ApiFailure`, and sends people whose sign-in ended to the sign-in page and back.
   Load with `resource()` and pass the `abortSignal`. Until there is a value, `<app-load-state [of]="…">` shows that it loads, or what went wrong with "Try again".
 - **Users.** What somebody searches for there is often a name or an email, so the filters of the list are in `PeopleView` and never in the address.
