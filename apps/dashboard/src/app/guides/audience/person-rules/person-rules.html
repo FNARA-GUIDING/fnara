@@ -44,7 +44,7 @@
               class="select min-w-0 flex-[1_1_130px]"
               aria-label="Value"
               [attr.aria-describedby]="row.note ? 'person-rule-note-' + $index : null"
-              (change)="write($index, $any($event.target).value === 'true')"
+              (change)="write($index, 'boolean', $any($event.target).value === 'true')"
             >
               @if (row.value === '') {
                 <option value="" disabled selected>choose</option>
@@ -89,7 +89,7 @@
               maxlength="500"
               [value]="row.value"
               [attr.aria-describedby]="row.note ? 'person-rule-note-' + $index : 'person-rule-hint-' + $index"
-              (input)="write($index, text.value)"
+              (input)="write($index, 'text', text.value)"
             />
           }
         }

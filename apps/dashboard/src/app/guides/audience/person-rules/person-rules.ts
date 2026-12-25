@@ -65,7 +65,13 @@ export class PersonRulesField {
     // The control that got the focus is about to be swapped for another one, which then gets it.
     if (field !== (control instanceof HTMLSelectElement ? 'boolean' : control.type)) {
       const around = control.parentElement!;
-      afterNextRender(() => around.querySelector<HTMLElement>('input, select')?.focus(), { injector: this.injector });
+      afterNextRender(
+        () => {
+          // Only when the swap took the focus away: whoever has moved on stays there.
+          if (document.activeElement === document.body) around.querySelector<HTMLElement>('input, select')?.focus();
+        },
+        { injector: this.injector },
+      );
     }
   }
 
@@ -104,7 +110,8 @@ export class PersonRulesField {
     this.replace(index, compareWith(rule, comparison, type));
   }
 
-  protected write(index: number, value: string | number | boolean): void {
+  protected write(index: number, kind: ValueField, value: string | number | boolean): void {
+    if (!this.takes(index, kind)) return;
     const rule = { ...this.people().rules[index]!, value } as PersonRule;
     this.typed.add(rule);
     this.replace(index, rule);
@@ -112,9 +119,20 @@ export class PersonRulesField {
 
   /** Emptied, or not a number or a day: the last good value comes back. */
   protected writeExact(index: number, field: HTMLInputElement, kind: 'number' | 'date'): void {
+    if (!this.takes(index, kind)) return;
     // A number too long to be kept exactly is not taken either.
     if (!field.value || !field.validity.valid || (kind === 'number' && Math.abs(Number(field.value)) > Number.MAX_SAFE_INTEGER)) field.value = this.rows()[index]!.value.slice(0, kind === 'date' ? 10 : undefined);
-    else this.write(index, kind === 'number' ? Number(field.value) : field.value);
+    else this.write(index, kind, kind === 'number' ? Number(field.value) : field.value);
+  }
+
+  /**
+   * Whether the rule still has the field that writes. A key can reach the old one before the page has swapped it, and
+   * would give the rule a value that its type does not take.
+   */
+  private takes(index: number, kind: ValueField): boolean {
+    const rule = this.people().rules[index]!;
+    const held = this.held();
+    return kind === (held?.rule === rule ? held.field : valueField(rule, this.typeOf(rule.trait)));
   }
 
   protected remove(index: number): void {

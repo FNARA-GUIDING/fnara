@@ -272,6 +272,54 @@ for (const [trait, control, type] of [['signedUp', 'INPUT', 'date'], ['beta', 'S
   });
 }
 
+/**
+ * Clicks into the value and presses a key at once, as somebody does whose computer is busy: both wait in the queue,
+ * and nothing is drawn between them.
+ */
+const clickAndPress = async (page: Page, value: Locator, key: string) => {
+  const box = (await value.boundingBox())!;
+  await page.mouse.move(box.x + 20, box.y + box.height / 2);
+  await page.evaluate(() => void setTimeout(() => {
+    const end = performance.now() + 800;
+    while (performance.now() < end);
+  }));
+  await page.waitForTimeout(100);
+  await Promise.all([page.mouse.down(), page.mouse.up(), page.keyboard.press(key)]);
+};
+
+const openRule = async (page: Page, rule: PersonRules['rules'][number]) => {
+  const backend = await open(page, { people: { match: 'all', rules: [rule] } });
+  await expect(page.locator('#known-attributes option')).toHaveCount(attributes.length);
+  return backend;
+};
+
+test('the focus that somebody moved on stays there when the field is swapped', async ({ page }) => {
+  await openRule(page, { trait: 'plan', op: 'is', value: 'pro' });
+  await userRule(page, 1).getByLabel('Attribute').fill('signedUp');
+  const value = userRule(page, 1).getByLabel('Value');
+  await clickAndPress(page, value, 'Tab');
+  await expect(value).toHaveJSProperty('type', 'date');
+  await expect(button(page, 'Remove user rule 1')).toBeFocused();
+});
+
+const today = new Date().toISOString().slice(0, 10);
+const swaps: [PersonRules['rules'][number], string, string, string, PersonRules['rules'][number]][] = [
+  [{ trait: 'plan', op: 'is', value: 'pro' }, 'signedUp', 'x', 'date', { trait: 'signedUp', op: 'greater_than', value: today }],
+  [{ trait: 'beta', op: 'is', value: true }, 'plan', 'n', 'text', { trait: 'plan', op: 'is', value: '' }],
+  [{ trait: 'seats', op: 'is', value: 5 }, 'plan', 'ArrowUp', 'text', { trait: 'plan', op: 'is', value: '' }],
+  [{ trait: 'signedUp', op: 'greater_than', value: '2026-01-02' }, 'plan', 'ArrowUp', 'text', { trait: 'plan', op: 'is', value: '' }],
+];
+for (const [rule, trait, key, type, saved] of swaps) {
+  test(`a key that reaches the old field of ${rule.trait} writes nothing into ${trait}`, async ({ page }) => {
+    const backend = await openRule(page, rule);
+    await userRule(page, 1).getByLabel('Attribute').fill(trait);
+    const value = userRule(page, 1).getByLabel('Value');
+    await clickAndPress(page, value, key);
+    await expect(value).toHaveJSProperty('type', type);
+    await expect.poll(() => backend.targeting().people.rules).toEqual([saved]);
+  });
+}
+
 test('a newer version of the rules lets go of the field that had the focus', async ({ page }) => {
   const backend = await open(page, { people: { match: 'all', rules: [{ trait: 'seats', op: 'is', value: 1 }] } });
   const theirs = backend.guides[0]!;
