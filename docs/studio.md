@@ -78,7 +78,8 @@ does not load, the page works as usual. A visitor without a link never loads it.
 
 **Token.** It waits in memory until `init`, also a late one (only the first `init` counts), goes to
 `/sdk/studio/start`, and is stored nowhere. When `fnara.js` does not load, the snippet drops it. A reload before the
-answer came loses it: open a new link.
+answer came loses it: open a new link. A start that the reload interrupts leaves a session that nobody holds, and that
+runs out by itself.
 
 **Reload.** The session token is in `sessionStorage` of the tab (`fnara:<projectKey>:studio`), so the studio goes on
 after a reload and on the next page of the website. A page that the browser brings back from before the studio started
@@ -93,7 +94,13 @@ the time seems to be up, so a lost access shows soon and a clock that jumped end
 
 **The end.** "End session" tells the server and then loads the page again, which has its guides. When the server does
 not answer, the bar says so and keeps the session, to try again. "Close studio" then gives it up: it runs out by itself.
-Offline, the page is not loaded again, and the guides come back with the next load.
+Offline, the page is not loaded again, and the guides come back with the next load. The bar says that it is closed before
+the page is loaded again, so it also does when the website asks "Leave site?" and the person stays. While the session of
+an earlier link is still to go on, it says that instead.
+
+**Frames.** Frames of the same website that also have the snippet share the session. They can show a bar of their own,
+guides may show in a frame that loads before the start has answered, and "End session" in a frame reloads only that
+frame. Part 3 decides about frames.
 
 **What the messages can tell.** A link that was used, has expired or was made for another allowed website all answer
 401, with one message. A website that is not allowed gets no readable answer, so it shows the same message as an API

@@ -4,7 +4,7 @@
     var f = (w.Fnara = { q: [] });
     // A studio link: its token (43 characters) leaves the address before the scripts of the site can see it.
     var hash = w.location.hash;
-    var link = /^([\s\S]*)[#&]fnara-studio=([\w-]{43})([&?][\s\S]*)?$/.exec(hash);
+    var link = /^(.*)[#&]fnara-studio=([0-9A-Za-z_-]{43})([&?].*)?$/.exec(hash);
     if (link) {
       f.studio = link[2];
       var rest = (link[1] + (link[3] || '')).replace(/^[&?]/, '#');

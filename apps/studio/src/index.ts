@@ -24,7 +24,7 @@ function open(options: StudioStart): void {
     options,
     (state) => {
       shown = state;
-      bar ??= createBar({ onRetry: () => session.retry(), onClose: () => (shown?.name === 'left' ? dismiss() : session.close()) });
+      bar ??= createBar({ onRetry: () => session.retry(), onClose: () => (shown?.name.startsWith('left') ? dismiss() : session.close()) });
       bar.show(state);
     },
     // The simplest way back to the page with its guides. It keeps the address, the site's fragment included.

@@ -306,28 +306,54 @@ test('the back button does not bring back a page with guides while the studio ru
   // Playwright turns the back/forward cache off, and its small headless browser does not have it.
   const browser = await playwright.chromium.launch({ channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] });
   const page = await browser.newPage({ baseURL: baseURL! });
-  // Routes of the test would keep pages out of that cache, so the API is faked in the page.
-  await page.addInitScript(
-    (studio) => {
-      const real = window.fetch;
-      window.fetch = (url, init) => (String(url).includes('/sdk/studio/') ? Promise.resolve(Response.json(studio)) : real(url, init));
-      addEventListener('pageshow', (event) => event.persisted && sessionStorage.setItem('test:kept', 'true'));
-    },
-    { session: SESSION, ...STUDIO_GUIDE },
-  );
-  await page.goto('/home');
-  await expectGuides(page);
-  await page.goto(`/projects#fnara-studio=${TOKEN}`);
-  await expect(studioBar(page)).toContainText('Welcome tour');
+  try {
+    // Routes of the test would keep pages out of that cache, so the API is faked in the page.
+    await page.addInitScript(
+      (studio) => {
+        const real = window.fetch;
+        window.fetch = (url, init) => (String(url).includes('/sdk/studio/') ? Promise.resolve(Response.json(studio)) : real(url, init));
+        addEventListener('pageshow', (event) => event.persisted && sessionStorage.setItem('test:kept', 'true'));
+      },
+      { session: SESSION, ...STUDIO_GUIDE },
+    );
+    await page.goto('/home');
+    await expectGuides(page);
+    await page.goto(`/projects#fnara-studio=${TOKEN}`);
+    await expect(studioBar(page)).toContainText('Welcome tour');
 
-  await page.evaluate(() => history.back());
-  await expect(page).toHaveURL('/home');
-  await expect(studioBar(page)).toContainText('Welcome tour');
-  // The browser did bring the old page back, so this is not an ordinary load.
-  expect(await page.evaluate(() => sessionStorage.getItem('test:kept'))).toBe('true');
-  await expect(page.locator('[id^="fnara-"]:not(#fnara-studio-root)')).toHaveCount(0);
-  await browser.close();
+    await page.evaluate(() => history.back());
+    await expect(page).toHaveURL('/home');
+    await expect(studioBar(page)).toContainText('Welcome tour');
+    // The browser did bring the old page back, so this is not an ordinary load.
+    expect(await page.evaluate(() => sessionStorage.getItem('test:kept'))).toBe('true');
+    await expect(page.locator('[id^="fnara-"]:not(#fnara-studio-root)')).toHaveCount(0);
+  } finally {
+    await browser.close();
+  }
 });
+
+for (const [name, token, button] of [
+  ['End session', TOKEN, 'End session'],
+  ['Close studio after a made-up link', 'x'.repeat(43), 'Close studio'],
+] as const) {
+  test(`${name}: a person who stays on the page when the website asks "Leave site?" is not left with a dead bar`, async ({ page, baseURL }) => {
+    await fakeApi(page, baseURL!);
+    await page.goto(`/home#fnara-studio=${token}`);
+    await expect(studioBar(page)).toContainText(token === TOKEN ? 'Welcome tour' : 'This link does not work');
+    await page.evaluate(() => addEventListener('beforeunload', (event) => event.preventDefault()));
+    // Answered as it comes: without a request in between, the prompt opens while the click is still under way.
+    const asked: string[] = [];
+    page.on('dialog', (dialog) => {
+      asked.push(dialog.type());
+      void dialog.dismiss();
+    });
+    await studioBar(page).getByRole('button', { name: button }).click();
+    await expect.poll(() => asked).toEqual(['beforeunload']);
+    await expect(studioBar(page)).toContainText('The studio is closed');
+    await studioBar(page).getByRole('button', { name: 'Close' }).click();
+    await expect(studioBar(page)).toHaveCount(0);
+  });
+}
 
 test('a visitor loads no studio code', async ({ page, baseURL }) => {
   const api = await fakeApi(page, baseURL!);

@@ -108,6 +108,10 @@ describe('studio link', () => {
     expect(sessionStorage.getItem('fnara:other:studio')).toBe('kept');
   });
 
+  it('holds no backslash, which a JavaScript template string would take away', () => {
+    expect(snippet).not.toContain('\\');
+  });
+
   it('forgets the token in the stub when the SDK does not load', () => {
     replaceState.call(history, null, '', `/home#fnara-studio=${TOKEN}`);
     const stub = pasteSnippet();

@@ -123,7 +123,7 @@ export function createBar({ onRetry, onClose }: { onRetry(): unknown; onClose():
       const active = state.name === 'active' ? state : undefined;
       name.element.hidden = what.element.hidden = time.element.hidden = !active;
       retry.hidden = state.name !== 'unreachable' && state.name !== 'not_ended';
-      close.textContent = active ? 'End session' : state.name === 'ending' ? 'Ending…' : state.name === 'left' ? 'Close' : 'Close studio';
+      close.textContent = active ? 'End session' : state.name === 'ending' ? 'Ending…' : state.name === 'left' || state.name === 'left_older' ? 'Close' : 'Close studio';
       close.disabled = state.name === 'ending';
       let text = '';
       let soon = false;

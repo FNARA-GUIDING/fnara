@@ -17,6 +17,7 @@ export const MESSAGES: Record<Exclude<State['name'], 'active'>, string> = {
   ending: 'Ending the session…',
   not_ended: 'Fnara did not answer, so the session has not ended. Try again, or close the studio: the session then runs out by itself, and guides come back with the next page load.',
   left: 'The studio is closed. Guides come back with the next page load.',
+  left_older: 'Closed. The studio session that this tab had before goes on with the next page load.',
 };
 
 export const minutesLeft = (endsAt: number) => Math.max(0, Math.ceil((endsAt - Date.now()) / 60_000));

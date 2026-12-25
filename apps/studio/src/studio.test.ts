@@ -198,6 +198,90 @@ describe('session', () => {
     expect(leave).toHaveBeenCalledOnce();
   });
 
+  /** Requests that wait until the test answers them, or until they are given up. */
+  function holdRequests() {
+    const held: { path: string; answer(status: number): void }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      (url: string, init: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          init.signal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+          const path = url.replace('https://api.example.com/sdk/studio/', '');
+          held.push({ path, answer: (status) => resolve(path === 'end' && status === 204 ? new Response(null, { status }) : Response.json(studioGuide, { status })) });
+        }),
+    );
+    return held;
+  }
+
+  /** A session that is open, with a check that waits for its answer. */
+  async function checking() {
+    sessionStorage.setItem(KEY, 'secret');
+    const held = holdRequests();
+    const session = open({ token: undefined });
+    const opening = session.open();
+    held[0]!.answer(200);
+    await opening;
+    const check = session.check();
+    return { session, held, check };
+  }
+
+  it('sends one request at a time', async () => {
+    const { session, held, check } = await checking();
+    void session.check();
+    vi.setSystemTime(Date.now() + 7_200_000);
+    void session.tick();
+    expect(held.map(({ path }) => path)).toEqual(['guide', 'guide']);
+    held[1]!.answer(200);
+    await check;
+  });
+
+  it('keeps showing that it is ending when the answer of an earlier check arrives', async () => {
+    const { session, held, check } = await checking();
+    void session.close();
+    held[1]!.answer(200);
+    await check;
+    expect(shown.at(-1)).toBe('ending');
+  });
+
+  it('keeps saying that the session has not ended when the answer of an earlier check arrives', async () => {
+    const { session, held, check } = await checking();
+    const closing = session.close();
+    held[2]!.answer(503);
+    await closing;
+    held[1]!.answer(200);
+    await check;
+    expect(shown.at(-1)).toBe('not_ended');
+  });
+
+  it('gives a request up after 10 seconds', async () => {
+    holdRequests();
+    void open().open();
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(shown.at(-1)).toBe('connecting');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(shown.at(-1)).toBe('unreachable');
+  });
+
+  it('says that it is closed before it loads the page again, as the person may stay on it', async () => {
+    const session = open();
+    await session.open();
+    leave.mockImplementation(() => expect(shown.at(-1)).toBe('left'));
+    await session.close();
+    expect(leave).toHaveBeenCalledOnce();
+    expect(shown.at(-1)).toBe('left');
+  });
+
+  it('does not say that guides come back while the session of an earlier link is still to go on', async () => {
+    sessionStorage.setItem(KEY, 'older');
+    answers = [401];
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const session = open();
+    await session.open();
+    await session.close();
+    expect(shown.at(-1)).toBe('left_older');
+    expect(leave).not.toHaveBeenCalled();
+  });
+
   it('says when the snippet has no apiUrl', async () => {
     await open({ apiUrl: undefined }).open();
     expect(shown).toEqual(['not_set_up']);

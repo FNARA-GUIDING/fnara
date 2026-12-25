@@ -12,7 +12,7 @@ declare global {
  * The last one in the fragment: a hash router has `?` and `&` of its own there. A token is 32 random bytes in base64url,
  * 43 characters: anything else is no link. The snippet asks the same.
  */
-const TOKEN = /^([\s\S]*)[#&]fnara-studio=([\w-]{43})([&?][\s\S]*)?$/;
+const TOKEN = /^(.*)[#&]fnara-studio=([0-9A-Za-z_-]{43})([&?].*)?$/;
 
 /** Takes the token out of the address, and leaves the rest of the site's fragment exactly as it was. */
 function takeToken(): string | undefined {

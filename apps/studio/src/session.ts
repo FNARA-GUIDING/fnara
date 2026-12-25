@@ -8,8 +8,11 @@ const RETRY_MS = [1000, 2000, 4000];
 export const CHECK_MS = 60_000;
 
 export type State =
-  /** `not_ended`: the server did not hear of the end. `left`: given up while offline, so the page was not loaded again. */
-  | { name: 'connecting' | 'bad_link' | 'ended' | 'unreachable' | 'not_set_up' | 'ending' | 'not_ended' | 'left' }
+  /**
+   * `not_ended`: the server did not hear of the end. `left`: closed, and this page is still here, because it is offline
+   * or the person stayed on it. `left_older`: the same, with the session of an earlier link still to go on.
+   */
+  | { name: 'connecting' | 'bad_link' | 'ended' | 'unreachable' | 'not_set_up' | 'ending' | 'not_ended' | 'left' | 'left_older' }
   /** `endsAt` is on the clock of this browser. */
   | { name: 'active'; studio: StudioGuide; endsAt: number };
 
@@ -105,7 +108,7 @@ export function createSession({ projectKey, apiUrl, token, storageKey }: StudioS
     }
   }
 
-  /** One request at a time: a token works once. */
+  /** One request at a time: a token works once, and a check that waits for its answer leaves the state `active`. */
   async function connect(): Promise<void> {
     if (busy) return;
     busy = true;
@@ -121,9 +124,10 @@ export function createSession({ projectKey, apiUrl, token, storageKey }: StudioS
     closed = true;
     // Not the session of an earlier link, which a link that did not work left alone.
     if (session) keep(undefined);
+    // Said before the page is loaded again: the website may ask "Leave site?", and the person may stay.
+    show({ name: stored() ? 'left_older' : 'left' });
     // Without a connection, loading the page again would show the browser's error page.
     if (navigator.onLine) leave();
-    else show({ name: 'left' });
   }
 
   /** The session is forgotten only once the server has ended it. */
