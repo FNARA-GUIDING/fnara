@@ -86,12 +86,31 @@ describe('BlockEditor', () => {
     expect(offered).toEqual(['done', 'close', 'open_page', 'start_flow']);
   });
 
+  it('keeps a chosen guide that is not in the list, and says when there is none to choose', async () => {
+    const start: Block = { ...next, action: { type: 'start_flow', flowId: 'gone' } } as Block;
+    await show([start]);
+    await open('next');
+    const select = () => el().querySelector<HTMLSelectElement>('#block-next-guide')!;
+    expect(select().value).toBe('gone');
+    expect(el().textContent).toContain('There is no other guide to start yet.');
+    fixture.componentRef.setInput('guides', [{ id: 'g2', name: 'Second' }]);
+    await fixture.whenStable();
+    expect(select().value).toBe('gone');
+    expect(el().textContent).not.toContain('There is no other guide to start yet.');
+    expect(editor().blocks()).toEqual([start]);
+  });
+
   it('refuses a video from another site', async () => {
     await show([{ type: 'video', id: 'clip', url: '' }]);
     await open('clip');
     expect(el().querySelector('.field-error')).toBeNull();
     await enter('block-clip-url', 'https://vimeo.com/1');
-    expect(el().querySelector('.field-error')?.textContent).toBe('Only YouTube addresses work here.');
+    expect(el().querySelector('.field-error')?.textContent).toBe('Use the address of a YouTube video that starts with https://');
+    // The right site, without what the contract asks for.
+    for (const almost of ['www.youtube.com/watch?v=dQw4w9WgXcQ', 'youtu.be/dQw4w9WgXcQ', 'http://youtu.be/dQw4w9WgXcQ', 'https://www.youtube.com/@tidemark', 'https://www.youtube.com/playlist?list=PL1234567890']) {
+      await enter('block-clip-url', almost);
+      expect(el().querySelector('.field-error')?.textContent).toBe('Use the address of a YouTube video that starts with https://');
+    }
     await enter('block-clip-url', 'https://youtu.be/dQw4w9WgXcQ');
     expect(el().querySelector('.field-error')).toBeNull();
   });

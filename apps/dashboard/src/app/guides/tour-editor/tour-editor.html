@@ -1,0 +1,62 @@
+<app-editor-frame listName="steps" [contentName]="selected() ? 'Step ' + (index() + 1) + ' of ' + steps().length : null">
+  <app-panel frameList heading="Steps" flush>
+    @if (steps().length) {
+      <ol class="grid grid-cols-[minmax(0,1fr)] gap-1.5 p-2" cdkDropList (cdkDropListDropped)="drop($event)">
+        @for (step of steps(); track step.id; let number = $index; let first = $first; let last = $last) {
+          @let current = step.id === selected()?.id;
+          <li
+            class="list-none scroll-mt-16 rounded-md border bg-surface [&.cdk-drag-placeholder]:opacity-40 [&.cdk-drag-preview]:shadow-overlay [.cdk-drop-list-dragging_&]:transition-transform"
+            [class]="current ? 'border-primary ring-1 ring-primary ring-inset' : 'border-line-strong'"
+            cdkDrag
+            cdkDragLockAxis="y"
+          >
+            <div class="flex items-center">
+              <span class="flex min-h-10 shrink-0 cursor-grab items-center ps-2 pe-1 text-ink-muted" cdkDragHandle aria-hidden="true" data-grip>
+                <app-icon name="grip" [size]="16" />
+              </span>
+              <button type="button" class="flex min-h-10 min-w-0 flex-1 items-center gap-2 pe-3 text-start" data-step [attr.aria-current]="current ? 'step' : null" (click)="choose(step.id, $event)">
+                <span class="shrink-0 font-semibold" aria-hidden="true">{{ number + 1 }}</span>
+                <span class="sr-only">Step {{ number + 1 }}:</span>
+                <span class="min-w-0 flex-1 truncate" dir="auto">{{ stepName(step) }}</span>
+              </button>
+            </div>
+            @if (current) {
+              <div class="flex items-center border-t border-line px-1 py-1">
+                <p-button data-move="up" size="small" severity="secondary" [text]="true" ariaLabel="Move step up" [disabled]="first" (onClick)="move(-1, $event)">
+                  <app-icon name="arrowUp" [size]="16" />
+                </p-button>
+                <p-button data-move="down" size="small" severity="secondary" [text]="true" ariaLabel="Move step down" [disabled]="last" (onClick)="move(1, $event)">
+                  <app-icon name="arrowDown" [size]="16" />
+                </p-button>
+                <p-button class="ms-auto" size="small" severity="secondary" [text]="true" ariaLabel="Duplicate step" [disabled]="steps().length >= maxSteps" (onClick)="duplicate($event)">
+                  <app-icon name="copy" [size]="16" />
+                </p-button>
+                <p-button size="small" severity="danger" [text]="true" ariaLabel="Delete step" [disabled]="steps().length === 1" (onClick)="remove($event)">
+                  <app-icon name="trash" [size]="16" />
+                </p-button>
+              </div>
+            }
+          </li>
+        }
+      </ol>
+    }
+    <div class="grid justify-items-start gap-2 p-3" [class.border-t]="steps().length" [class.border-line]="steps().length">
+      <p-button size="small" severity="secondary" [disabled]="steps().length >= maxSteps" (onClick)="add($event)">
+        <app-icon name="plus" [size]="16" />Add step
+      </p-button>
+      @if (!steps().length) {
+        <p class="hint">This tour has no steps yet. Add the first one.</p>
+      } @else if (steps().length === 1) {
+        <p class="hint">A tour needs at least one step.</p>
+      } @else if (steps().length >= maxSteps) {
+        <p class="hint">A tour can have {{ maxSteps }} steps at most.</p>
+      }
+    </div>
+  </app-panel>
+
+  @if (selected(); as step) {
+    <app-panel [heading]="'Step ' + (index() + 1) + ' of ' + steps().length">
+      <app-block-editor tour [message]="step.id + ' ' + editor.draftReplaced()" [blocks]="blocks()" [guides]="otherGuides()" [guidesState]="guidesState()" (retryGuides)="retryGuides()" (blocksChange)="setBlocks(step.id, $event)" />
+    </app-panel>
+  }
+</app-editor-frame>

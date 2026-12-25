@@ -88,6 +88,11 @@ export class GuideEditor {
   readonly draft = signal<Draft>(undefined as unknown as Draft);
   readonly name = signal('');
   readonly draftChanged = signal(false);
+  /**
+   * Goes up when the draft is replaced by one that was not made here: another version loaded or restored. What a tab
+   * remembers of the draft before, such as an Undo, no longer fits.
+   */
+  readonly draftReplaced = signal(0);
   private readonly nameChanged = signal(false);
   private readonly saving = signal(false);
   /** Why nothing is saved until the person chooses between their version and the teammate's. */
@@ -118,7 +123,7 @@ export class GuideEditor {
 
   open(guide: Guide): void {
     this.guide.set(guide);
-    this.draft.set(guide.draft);
+    this.replaceDraft(guide.draft);
     this.name.set(guide.name);
     this.draftChanged.set(false);
     this.nameChanged.set(false);
@@ -193,7 +198,7 @@ export class GuideEditor {
     const draftWas = known?.draft;
     this.show(guide);
     // Nobody else saved in between.
-    if (guide.revision === this.revision && !this.draftChanged() && !same(draftWas, guide.draft)) this.draft.set(guide.draft);
+    if (guide.revision === this.revision && !this.draftChanged() && !same(draftWas, guide.draft) && !same(this.draft(), guide.draft)) this.replaceDraft(guide.draft);
   }
 
   /**
@@ -311,12 +316,17 @@ export class GuideEditor {
   /** Shows the server's draft in place of this one. */
   private take(guide: Guide): void {
     this.revision = guide.revision;
-    this.draft.set(guide.draft);
+    this.replaceDraft(guide.draft);
     this.draftChanged.set(false);
     this.sent = [];
     this.problem.set('');
     this.apply(guide);
     void this.current.waiting.reload();
+  }
+
+  private replaceDraft(draft: Draft): void {
+    this.draft.set(draft);
+    this.draftReplaced.update((times) => times + 1);
   }
 
   /** A closed editor whose copy a newer one of the same guide has taken over, or already saved. */

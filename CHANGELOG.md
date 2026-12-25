@@ -6,6 +6,7 @@ The Release workflow folds Unreleased into a dated version entry.
 ## [Unreleased]
 
 ### Added
+- SDK: ready for the studio. A one-time studio link opens a small bar on your website with the guide, what the element is for, the time left and a button to end. While it runs, the page shows no guides and records nothing, and visitors without a studio link never download it. Nothing makes these links for you yet: the dashboard button and picking the element come later. Paste the snippet again, high in the `head`, so your own scripts do not see the link's token (docs/studio.md).
 - Contracts: shapes and checks for the six guide types, release files and events, with an example release.
 - SDK: loads the published release and keeps the last good one, knows the person, follows page changes in single-page apps, and never lets its own errors reach the site.
 - SDK: decides which guides start by themselves, from the page and person rules, triggers, repeat, delay, dates, priority and limits in the release, and remembers in the browser what the person already saw.
@@ -38,6 +39,7 @@ The Release workflow folds Unreleased into a dated version entry.
 - Dashboard: users. A list with search, tabs, filters by attribute and CSV export, and a page for each person with attributes, guides, survey answers and activity. "Check a guide" says for every rule whether this person passes, and with which value. Reset a guide for one person, or delete a person.
 - SDK: reports what people did to `apiUrl`, in batches and when the page is left, keeps unsent events over a reload, and tries again when the API is away. `identify` brings the progress of the person from the server, so guides finished in another browser stay away and a reset guide comes again on the person's next visit, after 30 minutes without activity. A guide open in one tab does not open in another (not on plain HTTP pages). Sites that use the script tag must add `apiUrl` to `Fnara.init` (it is in the new snippet), or nothing is sent. A strict content security policy has to allow the API in `connect-src`.
 - Dashboard: overview and results. The overview says what needs a look, with a button that opens the place to fix it, four figures, the people reached per day, and the steps to set up until they are done. Each guide has its results: the steps of a tour, the items of a checklist, the answers of a survey with a CSV export, or what people clicked. Over 7, 30 or 90 days, and every chart can be shown as a table.
+- Dashboard: edit the steps of a tour on its Content tab: add, duplicate, delete with Undo and reorder them by dragging or by keyboard, and edit the blocks of each step.
 - API: links and sessions for the studio. A member gets a link for one element of one guide, which works once, for 5 minutes, on an allowed website. The session it opens lasts 60 minutes and can only read that guide, save that element to its draft, and end. The studio itself comes later.
 - Dashboard: the Publish page lists what waits, says what changed and what is in the way, publishes some or all of it, discards the changes of one item, and shows the releases on your website.
 

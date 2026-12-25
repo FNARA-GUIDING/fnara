@@ -92,3 +92,13 @@ test('the fonts come from our own site', async ({ page, baseURL }) => {
   await expect.poll(loaded).toEqual(expect.arrayContaining(['Overpass', 'Atkinson Hyperlegible Next', 'IBM Plex Sans Arabic']));
   expect(requests.every((url) => url.startsWith(baseURL!))).toBe(true);
 });
+
+test('the samples page shows the editor frame, and it works', async ({ page }) => {
+  await page.setViewportSize(SIZES[0]!);
+  await page.goto('/samples');
+  const frame = page.locator('app-editor-frame');
+  await frame.getByRole('button', { name: 'Create a trip' }).click();
+  await expect(frame.getByRole('group', { name: 'Part 2 of 3' })).toBeFocused();
+  await frame.getByRole('button', { name: 'Back to the parts' }).click();
+  await expect(frame.getByRole('button', { name: 'Create a trip' })).toBeFocused();
+});

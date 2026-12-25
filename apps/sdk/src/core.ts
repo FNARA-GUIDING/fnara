@@ -17,6 +17,7 @@ import { createProgressStore } from './progress.js';
 import { loadRelease } from './release.js';
 import { watchRoute } from './route.js';
 import { createSender } from './sender.js';
+import { hasStudioSession } from './studio-link.js';
 import { holdGuide } from './tabs.js';
 import { chooseFlows } from './targeting.js';
 import { watchTriggers } from './triggers.js';
@@ -33,7 +34,7 @@ export interface InitOptions {
    * (`fnara.mjs`) has none, and without this option it cannot show any guide.
    */
   filesUrl?: string;
-  /** Where to load the studio script from. Loaded lazily, never bundled. */
+  /** Address of the studio file, for a studio link or session and for `loadStudio`. Default: `fnara-studio.js` in `filesUrl`. */
   studioUrl?: string;
 }
 
@@ -291,7 +292,10 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     addEventListener(type, guard(({ persisted }: PageTransitionEvent) => {
       if (!persisted) return;
       stopAll();
-      if (type === 'pageshow') return page();
+      if (type !== 'pageshow') return;
+      // A later page of this tab started the studio: only a new load leaves the guides out.
+      if (hasStudioSession(options.projectKey)) return location.reload();
+      return page();
     }));
   }
 
