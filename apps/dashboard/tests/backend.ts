@@ -1,3 +1,4 @@
+import { textsOf } from '@fnara/contracts/schemas';
 import type { Page, Route } from '@playwright/test';
 
 export const user = { id: '00000000-0000-0000-0000-0000000000d1', aud: 'authenticated', email: 'lina@tidemark.example', app_metadata: {}, user_metadata: { name: 'Lina Haddad' } };
@@ -176,7 +177,10 @@ export class Backend {
     if (action?.startsWith('translations/')) {
       const code = action.slice('translations/'.length);
       if (!this.languages.some((language) => language.code === code)) return fail(404, 'not_found', 'This is not a language to translate to.');
-      this.translations[code] = { ...this.translations[code], ...(body['lines'] as Record<string, { text: string; source: string }>) };
+      // Like the API: only texts that the draft has.
+      const known = new Set(textsOf([found], 'flows').map(([key]) => key.replace('.draft.', '.')));
+      const lines = Object.entries(body['lines'] as Record<string, { text: string; source: string }>).filter(([key]) => known.has(key));
+      this.translations[code] = { ...this.translations[code], ...Object.fromEntries(lines) };
       found.hasUnpublishedChanges = found.stage !== 'draft';
       found.savedAt = new Date().toISOString();
       return route.fulfill({ json: found });

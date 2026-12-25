@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { CreateUpdate, GuideChanges, GuideVersion, SaveGuideDraft, Update, UpdateDraft, UpdateFilters, UpdateSummary } from '@fnara/contracts';
+import type { CreateUpdate, DiscardChanges, GuideChanges, GuideVersion, SaveGuideDraft, Update, UpdateDraft, UpdateFilters, UpdateSummary } from '@fnara/contracts';
 import { checkDraft, finishedUpdateSchema } from '@fnara/contracts/schemas';
 import { changedFields, changeStage, listVersions, liveNumber, lockItem, markDiscarded, missing, replaceDraft, SAVED, type StageAction, versionBody } from '../content/items.js';
 import { Database, type Queryable } from '../database.js';
@@ -76,10 +76,10 @@ export class UpdatesService {
   }
 
   /** Puts the live version back into the draft. */
-  discard(projectId: string, accountId: string, id: string, revision: number): Promise<Update> {
+  discard(projectId: string, accountId: string, id: string, { revision, savedAt }: DiscardChanges): Promise<Update> {
     return this.db.transaction(async (tx) => {
       await lockItem(tx, projectId, 'update', id);
-      const number = await liveNumber(tx, projectId, 'update', id);
+      const number = await liveNumber(tx, projectId, 'update', id, savedAt);
       await this.replace(tx, projectId, accountId, id, revision, await versionBody<UpdateDraft>(tx, projectId, 'update', id, number));
       await markDiscarded(tx, projectId, 'update', id);
       return this.one(projectId, id, tx);

@@ -103,7 +103,6 @@ export interface SaveGuideDraft {
   draft: Record<string, unknown>;
 }
 
-/** Also the body of `POST .../:id/discard`, which puts the live version back into the draft of a guide, article or update. */
 export interface RestoreGuideVersion {
   /** Of the draft that is replaced. */
   revision: number;
@@ -127,6 +126,12 @@ export interface GuideTranslations {
 /** Only the lines that changed: the others stay, so two people can translate at the same time. An empty text removes the line. */
 export interface SaveTranslation {
   lines: Record<string, TranslatedLine>;
+}
+
+/** Puts the live version and its translations back into the draft of a guide, article or update. */
+export interface DiscardChanges extends RestoreGuideVersion {
+  /** The `savedAt` that the person saw. Refused with 409 when something was saved since: translations have no revision. */
+  savedAt?: string;
 }
 
 export interface SaveFolder {

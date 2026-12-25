@@ -100,6 +100,7 @@ export type _SchemaTypeChecks = [
   Assert<Equal<z.infer<typeof schemas.createGuideSchema>, types.CreateGuide>>,
   Assert<Equal<z.infer<typeof schemas.updateGuideSchema>, types.UpdateGuide>>,
   Assert<Equal<z.infer<typeof schemas.saveGuideDraftSchema>, types.SaveGuideDraft>>,
+  Assert<Equal<z.infer<typeof schemas.discardChangesSchema>, types.DiscardChanges>>,
   Assert<Equal<z.infer<typeof schemas.restoreGuideVersionSchema>, types.RestoreGuideVersion>>,
   Assert<Equal<z.infer<typeof schemas.saveFolderSchema>, types.SaveFolder>>,
   Assert<Equal<z.infer<typeof schemas.pictureTypeSchema>, types.PictureType>>,

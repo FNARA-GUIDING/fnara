@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Article, ArticleDraft, ArticleFilters, ArticleSummary, CreateArticle, GuideChanges, GuideVersion, SaveGuideDraft } from '@fnara/contracts';
+import type { Article, ArticleDraft, ArticleFilters, ArticleSummary, CreateArticle, DiscardChanges, GuideChanges, GuideVersion, SaveGuideDraft } from '@fnara/contracts';
 import { checkDraft, finishedArticleSchema, MAX_HTML } from '@fnara/contracts/schemas';
 import { cleanHtml } from '../content/clean-html.js';
 import { changedFields, changeStage, listVersions, liveNumber, lockItem, markDiscarded, missing, replaceDraft, SAVED, saveOrder, type StageAction, versionBody } from '../content/items.js';
@@ -96,10 +96,10 @@ export class ArticlesService {
   }
 
   /** Puts the live version back into the draft. */
-  discard(projectId: string, accountId: string, id: string, revision: number): Promise<Article> {
+  discard(projectId: string, accountId: string, id: string, { revision, savedAt }: DiscardChanges): Promise<Article> {
     return this.db.transaction(async (tx) => {
       await lockItem(tx, projectId, 'article', id);
-      const number = await liveNumber(tx, projectId, 'article', id);
+      const number = await liveNumber(tx, projectId, 'article', id, savedAt);
       await this.replace(tx, projectId, accountId, id, revision, await versionBody<ArticleDraft>(tx, projectId, 'article', id, number));
       await markDiscarded(tx, projectId, 'article', id);
       return this.one(projectId, id, tx);

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type {
   CreateGuide,
+  DiscardChanges,
   FlowType,
   Guide,
   GuideChanges,
@@ -133,12 +134,12 @@ export class GuidesService {
     return loadTranslations(this.db, projectId, id);
   }
 
-  /** Moves `savedAt`, but not the revision: a teammate can go on with the draft. */
-  saveTranslation(projectId: string, accountId: string, id: string, language: string, { lines }: SaveTranslation): Promise<Guide> {
+  /** Moves `savedAt`, but not the revision: a teammate can go on with the draft, which still has the name of who saved that. */
+  saveTranslation(projectId: string, id: string, language: string, { lines }: SaveTranslation): Promise<Guide> {
     return this.db.transaction(async (tx) => {
       await lock(tx, projectId, id);
       await saveLines(tx, projectId, 'guide', id, language, lines);
-      await tx.query('update content_items set draft_saved_by = $3, draft_saved_at = now() where project_id = $1 and id = $2', [projectId, id, accountId]);
+      await tx.query('update content_items set draft_saved_at = now() where project_id = $1 and id = $2', [projectId, id]);
       return this.one(projectId, id, tx);
     });
   }
@@ -151,10 +152,10 @@ export class GuidesService {
   }
 
   /** Puts the live version back into the draft. */
-  discard(projectId: string, accountId: string, id: string, revision: number): Promise<Guide> {
+  discard(projectId: string, accountId: string, id: string, { revision, savedAt }: DiscardChanges): Promise<Guide> {
     return this.db.transaction(async (tx) => {
       await lock(tx, projectId, id);
-      const number = await liveNumber(tx, projectId, 'guide', id);
+      const number = await liveNumber(tx, projectId, 'guide', id, savedAt);
       await this.replaceDraft(tx, projectId, accountId, id, revision, await versionBody(tx, projectId, 'guide', id, number));
       await markDiscarded(tx, projectId, 'guide', id);
       return this.one(projectId, id, tx);

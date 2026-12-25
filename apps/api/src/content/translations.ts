@@ -49,6 +49,9 @@ const loadLanguages = (db: Queryable, projectId: string, id: string) =>
     [projectId, id],
   );
 
+/** Until the transaction ends, no language is removed. */
+const keepLanguages = (tx: Queryable, projectId: string) => tx.query('select from project_languages where project_id = $1 order by code for key share', [projectId]);
+
 /** On an item that is locked. The lines that are not named stay. */
 export async function saveLines(tx: Queryable, projectId: string, kind: ContentKind, id: string, language: string, changed: Lines): Promise<void> {
   // Keeps the language until the transaction ends.
@@ -71,6 +74,7 @@ export async function saveLines(tx: Queryable, projectId: string, kind: ContentK
 
 /** For a copy with the same draft. The id of the item is part of each key. */
 export async function copyTranslations(tx: Queryable, projectId: string, from: string, to: string): Promise<void> {
+  await keepLanguages(tx, projectId);
   await tx.query(
     `insert into content_translations (project_id, item_id, language, texts)
      select t.project_id, $3::uuid, t.language, l.texts
@@ -82,6 +86,7 @@ export async function copyTranslations(tx: Queryable, projectId: string, from: s
 
 /** Puts the live texts back, on an item that is locked. A line that is the same keeps what it was translated from. */
 export async function discardTranslations(tx: Queryable, projectId: string, kind: ContentKind, id: string): Promise<void> {
+  await keepLanguages(tx, projectId);
   const [live] = await tx.query<{ body: object; translations: Texts }>(
     `select v.body, ${IN_USE('v.translations')} as translations from content_items i join content_versions v on v.id = i.live_version_id where i.project_id = $1 and i.id = $2`,
     [projectId, id],

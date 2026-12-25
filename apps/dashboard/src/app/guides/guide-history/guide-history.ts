@@ -59,7 +59,7 @@ export class GuideHistory {
     this.restoring.set(false);
     if (before === 'unchanged') {
       // The Undo of the restore that put it there has to stay.
-      if (this.restored?.version !== version || this.restored.toast !== this.toasts.current()) this.toasts.show(`Version ${version} is already your draft`);
+      if (this.restored?.version !== version || this.restored.toast !== this.toasts.current()) this.toasts.show(`Version ${version} already has the content of your draft`);
     } else if (before) {
       this.restored = { version, toast: this.toasts.show(`Version ${version} is now your draft`, () => this.editor.change(() => before)) };
     }

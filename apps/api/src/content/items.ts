@@ -98,16 +98,18 @@ export function changedFields<Draft extends object>(live: Draft | null, draft: D
 
 /**
  * The number of the version that "Discard changes" puts back into the draft. On an item that is locked. Refuses when
- * nothing waits, for example because a teammate published the same changes in the meantime.
+ * nothing waits, for example because a teammate published the same changes in the meantime, or when something was saved
+ * after `savedAt`: a translation does not raise the revision.
  */
-export async function liveNumber(tx: Queryable, projectId: string, kind: ContentKind, id: string): Promise<number> {
-  const [live] = await tx.query<{ number: number; waits: boolean }>(
-    `select v.number, ${WAITS('v')} as waits from content_items i join content_versions v on v.id = i.live_version_id
+export async function liveNumber(tx: Queryable, projectId: string, kind: ContentKind, id: string, savedAt?: string): Promise<number> {
+  const [live] = await tx.query<{ number: number; waits: boolean; savedAt: Date | string }>(
+    `select v.number, i.draft_saved_at as "savedAt", ${WAITS('v')} as waits from content_items i join content_versions v on v.id = i.live_version_id
      where i.project_id = $1 and i.id = $2 and i.stage <> 'archived'`,
     [projectId, id],
   );
   if (!live) throw new ApiError('conflict', `This ${kind} has no live version to go back to.`);
   if (!live.waits) throw new ApiError('conflict', `This ${kind} has no changes to discard. They may have been published already.`);
+  if (savedAt && new Date(live.savedAt).getTime() !== Date.parse(savedAt)) throw new ApiError('conflict', `This ${kind} was saved after you opened it. Reload to get the latest version.`);
   return live.number;
 }
 

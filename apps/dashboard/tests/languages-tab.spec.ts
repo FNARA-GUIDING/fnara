@@ -129,6 +129,36 @@ test('saves what was typed before publishing, and when the page is left', async 
   expect(patches(backend)).toBeGreaterThan(before);
 });
 
+test('says when a teammate changed the guide in the meantime', async ({ page }) => {
+  const { backend, guide } = await open(page);
+  await expect(field(page, 'Step 2, Title, French')).toBeVisible();
+  guide.draft = { targeting, content: { steps: [step('one', 'Welcome aboard', [button])], showProgress: true, showBack: true } };
+  guide.revision++;
+  guide.savedBy = 'Kim';
+  await field(page, 'Step 2, Title, French').fill('Vos bateaux');
+  await expect(page.getByText('Kim changed this guide. You now see the latest version.')).toBeVisible();
+  await expect(field(page, 'Step 2, Title, French')).toHaveCount(0);
+  await expect(page.getByText('Welcome aboard', { exact: true })).toBeVisible();
+  await expect(language(page, /French/)).toHaveText(/0 of 2 translated$/);
+  expect(backend.translations['fr']).toEqual({});
+});
+
+test('waits for the guide to be saved, and then saves too', async ({ page }) => {
+  const { backend, guide } = await open(page);
+  await expect(field(page, 'Step 1, Title, French')).toBeVisible();
+  await page.getByRole('link', { name: 'Content', exact: true }).click();
+  guide.revision++;
+  await page.locator('app-block-editor li > button').first().click();
+  await page.getByLabel('Title', { exact: true }).fill('Hello');
+  await expect(page.getByText('Kim saved this guide after you opened it.')).toBeVisible();
+  await page.getByRole('link', { name: 'Languages', exact: true }).click();
+  await field(page, 'Step 1, Title, French').fill('Bonjour');
+  await expect(page.getByText('The guide has to be saved first.')).toBeVisible();
+  await page.getByRole('button', { name: 'Keep my changes' }).click();
+  await expect.poll(() => Object.values(backend.translations['fr'] ?? {})).toEqual([{ text: 'Bonjour', source: 'Hello' }]);
+  await expect(page.getByText('The guide has to be saved first.')).toBeHidden();
+});
+
 test('a language that a teammate removed takes nothing more', async ({ page }) => {
   const { backend } = await open(page);
   await expect(language(page, /French/)).toBeVisible();

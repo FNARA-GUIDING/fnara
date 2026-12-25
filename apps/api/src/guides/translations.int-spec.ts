@@ -134,6 +134,18 @@ describe('the translations of a guide', () => {
     expect(await guide.lines('ar')).toEqual({});
   });
 
+  it('of a teammate are not discarded unseen', async () => {
+    const guide = await announcement();
+    await w.publish(guide.id);
+    const seen = await guide.write('Hello again');
+    await guide.translate('fr', { [guide.head]: hello });
+    const discard = (savedAt: string) => w.send<ApiErrorBody>('POST', `/guides/${guide.id}/discard`, { revision: seen.revision, savedAt });
+    expect(await discard(seen.savedAt)).toMatchObject({ status: 409, body: { message: expect.stringContaining('was saved after you opened it') } });
+    expect(await guide.lines('fr')).toEqual({ [guide.head]: hello });
+    expect(await discard((await guide.get()).savedAt)).toMatchObject({ status: 200 });
+    expect(await guide.lines('fr')).toEqual({});
+  });
+
   it('are copied with the guide', async () => {
     const guide = await announcement();
     await guide.translate('fr', { [guide.head]: hello });

@@ -8,6 +8,7 @@ import type {
   GuideHistoryEntry,
   GuideListItem,
   GuideTranslations,
+  DiscardChanges,
   RestoreGuideVersion,
   SaveGuideDraft,
   SaveTranslation,
@@ -17,6 +18,7 @@ import {
   createGuideSchema,
   guideFiltersSchema,
   languageCodeSchema,
+  discardChangesSchema,
   restoreGuideVersionSchema,
   saveGuideDraftSchema,
   saveTranslationSchema,
@@ -78,12 +80,11 @@ export class GuidesController {
   @Patch(':guideId/translations/:language')
   saveTranslation(
     @CurrentProjectId() projectId: string,
-    @CurrentAccount() me: Account,
     @GuideId() id: string,
     @Param('language', { schema: languageCodeSchema }) language: string,
     @Body({ schema: saveTranslationSchema }) save: SaveTranslation,
   ): Promise<Guide> {
-    return this.guides.saveTranslation(projectId, me.id, id, language, save);
+    return this.guides.saveTranslation(projectId, id, language, save);
   }
 
   @Post(':guideId/duplicate')
@@ -110,9 +111,9 @@ export class GuidesController {
     @CurrentProjectId() projectId: string,
     @CurrentAccount() me: Account,
     @GuideId() id: string,
-    @Body({ schema: restoreGuideVersionSchema }) { revision }: RestoreGuideVersion,
+    @Body({ schema: discardChangesSchema }) seen: DiscardChanges,
   ): Promise<Guide> {
-    return this.guides.discard(projectId, me.id, id, revision);
+    return this.guides.discard(projectId, me.id, id, seen);
   }
 
   /** Back to a draft that was never live. Its versions stay in the history. */

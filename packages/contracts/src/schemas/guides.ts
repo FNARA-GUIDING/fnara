@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { FlowType } from '../flows.js';
 import type { GuideDraft } from '../guides.js';
-import { recordOf } from './common.js';
+import { dateTimeSchema, recordOf } from './common.js';
 import {
   announcementContentSchema,
   checklistContentSchema,
@@ -34,6 +34,7 @@ export const createGuideSchema = z.strictObject({ type: flowTypeSchema, name: na
 export const updateGuideSchema = z.strictObject({ name: nameSchema.optional(), folderId: z.guid().nullable().optional() });
 export const saveGuideDraftSchema = z.strictObject({ revision: revisionSchema, draft: z.record(z.string(), z.unknown()) });
 export const restoreGuideVersionSchema = z.strictObject({ revision: revisionSchema });
+export const discardChangesSchema = z.strictObject({ revision: revisionSchema, savedAt: dateTimeSchema.optional() });
 
 const line = (max: number) => z.string().max(max).refine(isStorable, NOT_STORABLE);
 export const saveTranslationSchema = z.strictObject({

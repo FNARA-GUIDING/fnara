@@ -8,11 +8,12 @@ import type {
   GuideChanges,
   GuideVersion,
   NewOrder,
+  DiscardChanges,
   RestoreGuideVersion,
   SaveGuideDraft,
   UpdateArticle,
 } from '@fnara/contracts';
-import { articleFiltersSchema, createArticleSchema, newOrderSchema, restoreGuideVersionSchema, saveGuideDraftSchema, updateArticleSchema } from '@fnara/contracts/schemas';
+import { articleFiltersSchema, createArticleSchema, newOrderSchema, discardChangesSchema, restoreGuideVersionSchema, saveGuideDraftSchema, updateArticleSchema } from '@fnara/contracts/schemas';
 import { z } from 'zod';
 import { CurrentAccount, CurrentProjectId } from '../access/access.js';
 import type { StageAction } from '../content/items.js';
@@ -104,9 +105,9 @@ export class ArticlesController {
     @CurrentProjectId() projectId: string,
     @CurrentAccount() me: Account,
     @ArticleId() id: string,
-    @Body({ schema: restoreGuideVersionSchema }) { revision }: RestoreGuideVersion,
+    @Body({ schema: discardChangesSchema }) seen: DiscardChanges,
   ): Promise<Article> {
-    return this.articles.discard(projectId, me.id, id, revision);
+    return this.articles.discard(projectId, me.id, id, seen);
   }
 
   /** `pause`, `resume`, `unpublish`, `archive` or `unarchive`, with the same meaning as for a guide. */

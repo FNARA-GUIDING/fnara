@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, resource, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, resource, signal, untracked } from '@angular/core';
 import type { Guide, GuideTranslations, SaveTranslation, TranslatedLine } from '@fnara/contracts';
 import { Api } from '../../core/api/api';
 import { ApiFailure, failureMessage } from '../../core/api/api-failure';
@@ -7,6 +7,25 @@ import { Toasts } from '../../ui/toasts/toasts';
 import { GuideEditor, RETRY_AFTER_MS, SAVE_AFTER_MS, SAVE_TIMEOUT_MS } from '../guide-editor';
 
 type Lines = Record<string, TranslatedLine>;
+
+/** The API takes 100 KB at once. */
+const MAX_BYTES = 80_000;
+
+/** Lines in the order they were typed, split so that each part can be sent. */
+export function inParts(lines: Lines): Lines[] {
+  const parts: Lines[] = [];
+  let room = 0;
+  for (const [key, line] of Object.entries(lines)) {
+    const bytes = new TextEncoder().encode(JSON.stringify({ [key]: line })).length;
+    if (bytes > room) {
+      parts.push({});
+      room = MAX_BYTES;
+    }
+    parts.at(-1)![key] = line;
+    room -= bytes;
+  }
+  return parts;
+}
 
 /**
  * The translations of the guide on a guide page. They have no revision: each save holds only the lines that changed,
@@ -46,6 +65,14 @@ export class Translations {
   private timer?: ReturnType<typeof setTimeout>;
   private running?: Promise<void>;
   private closed = false;
+  /** For the draft to be saved. */
+  private waiting = false;
+
+  constructor() {
+    effect(() => {
+      if (this.editor.state() === 'saved' && this.waiting) untracked(() => void this.flush());
+    });
+  }
 
   /** For the tab. A teammate may have translated since the last time. */
   open(): void {
@@ -95,9 +122,10 @@ export class Translations {
   private async save(): Promise<void> {
     this.saving.set(true);
     try {
-      // The server takes only lines whose text it has. When it does not get the draft, the page says why.
-      if (!(await this.editor.flush())) return this.later(RETRY_AFTER_MS);
-      for (const [language, lines] of Object.entries(this.unsaved())) await this.send(language, lines);
+      // The server takes only lines whose text it has. The editor says why it does not get the draft, and tries again itself.
+      this.waiting = !(await this.editor.flush());
+      if (this.waiting) return this.problem.set('The guide has to be saved first.');
+      for (const [language, lines] of Object.entries(this.unsaved())) for (const some of inParts(lines)) await this.send(language, some);
       this.problem.set('');
       // Typed on while it was saving.
       if (Object.keys(this.unsaved()).length > 0) this.later(SAVE_AFTER_MS);
@@ -128,6 +156,8 @@ export class Translations {
     }
     this.drop(language, lines);
     this.editor.apply(guide);
+    // Lines of texts that a teammate deleted were not taken, and those of rewritten ones are outdated.
+    this.editor.catchUp(guide);
     void this.current.waiting.reload();
   }
 

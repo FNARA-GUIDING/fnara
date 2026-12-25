@@ -246,7 +246,7 @@ test('discarding asks first, and discards only that item', async ({ page }) => {
   await discard.click();
   await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
   await expect(toast(page)).toContainText('Changes discarded');
-  expect(backend.discarded).toEqual([[`articles/${id(3)}/discard`, { revision: 4 }]]);
+  expect(backend.discarded).toEqual([[`articles/${id(3)}/discard`, { revision: 4, savedAt: expect.any(String) }]]);
   await expect(box(page, 'Set up your calendar')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Review 1 change', exact: true })).toBeVisible();
   await expect(publish(page)).toHaveText('Publish 1 item');

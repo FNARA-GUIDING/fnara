@@ -219,6 +219,13 @@ export abstract class DraftEditor<T extends Drafted> {
     if (guide.revision === this.revision && !this.draftChanged() && !same(draftWas, guide.draft) && !same(this.draft(), guide.draft)) this.replaceDraft(guide.draft);
   }
 
+  /** Shows a teammate's newer draft that came with an answer, unless something here is not saved yet. */
+  catchUp(guide: T): void {
+    if (guide.revision <= this.revision || this.state() !== 'saved') return;
+    this.take(guide);
+    this.toasts.show(`${guide.savedBy ?? 'Someone'} changed this ${this.kind}. You now see the latest version.`);
+  }
+
   /**
    * Copies an old version into the draft. Gives the draft it replaced, `unchanged` when the draft already was like that
    * version, as after a second click, or nothing when it did not work.
