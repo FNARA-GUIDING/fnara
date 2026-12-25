@@ -1,6 +1,6 @@
 import type { PersonRule } from '@fnara/contracts';
 import { personRuleSchema } from '@fnara/contracts/schemas';
-import { COMPARISONS, type Comparison, compareWith, comparisonOf, comparisonsFor, startRule, valueField } from './comparison';
+import { COMPARISONS, type Comparison, compareWith, comparisonOf, comparisonsFor, fitValue, startRule, valueField, valueProblem } from './comparison';
 
 describe('comparisons', () => {
   it('fit the type of the attribute', () => {
@@ -39,5 +39,18 @@ describe('comparisons', () => {
     expect(valueField(is(true), undefined)).toBe('boolean');
     expect(valueField(is('pro'), 'boolean')).toBe('text');
     expect(valueField({ trait: 'a', op: 'is_set' }, 'text')).toBeUndefined();
+  });
+
+  it('turn only a plain number that is kept exactly into a number', () => {
+    const is = (value: string): PersonRule => ({ trait: 'a', op: 'is', value });
+    for (const [written, value] of [['12', 12], [' -1.50 ', -1.5], ['.5', 0.5], ['9007199254740991', 9007199254740991]] as const) {
+      expect(fitValue(is(written), 'number')).toEqual({ trait: 'a', op: 'is', value });
+    }
+    for (const written of ['0x10', '1e3', '+5', '5.', 'Infinity', '9007199254740993']) {
+      expect(fitValue(is(written), 'number')).toEqual(is(''));
+      // An older one stays in a field that can show it, and says what to do.
+      expect(valueField(is(written), 'number')).toBe('text');
+      expect(valueProblem(is(written), 'number')).toBe(`“${written}” is not a number. Write a number, like 12.`);
+    }
   });
 });
