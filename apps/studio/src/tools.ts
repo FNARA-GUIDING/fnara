@@ -65,12 +65,14 @@ export function createTools(root: ShadowRoot, container: HTMLElement, act: (acti
       up.hidden = mode !== 'chosen';
       save.hidden = !chosen || !canSave;
       save.textContent = mode === 'saving' ? PICK.saving : PICK.save;
-      save.disabled = mode === 'saving';
+      // Not `disabled`: it keeps the focus while saving, where a press does nothing, so that a key that is still held
+      // presses nothing else.
+      save.setAttribute('aria-disabled', String(mode === 'saving'));
       cancel.hidden = !picking && mode !== 'chosen';
       move.textContent = barIsUp ? PICK.barDown : PICK.barUp;
       // The button that had the focus may be gone: the main one of what comes next takes it.
-      if (focused instanceof HTMLButtonElement && actions.contains(focused) && (focused.hidden || focused.disabled)) {
-        [save, choose, pick, move].find((each) => !each.hidden && !each.disabled)?.focus();
+      if (focused instanceof HTMLButtonElement && actions.contains(focused) && focused.hidden) {
+        [save, choose, pick, move].find((each) => !each.hidden)?.focus();
       }
     },
   };

@@ -2,6 +2,7 @@ import { madeHosts } from './root-ids.js';
 import { addStyles } from './styles.js';
 
 export { addStyles } from './styles.js';
+export { attribute, read, rootOf } from './dom.js';
 export { center, place, type Placed, type Rect } from './place.js';
 export { OVERLAY_ROOT_ID, BANNER_ROOT_ID, isOwnHost } from './root-ids.js';
 export { findElement, waitForElement, type FoundElement, type WaitOptions } from './find-element.js';

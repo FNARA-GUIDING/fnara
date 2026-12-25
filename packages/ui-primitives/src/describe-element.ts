@@ -1,4 +1,5 @@
 import type { ElementTarget, Selector } from '@fnara/contracts';
+import { attribute, read, rootOf } from './dom.js';
 import { gradeOf, inField, nameOf, onlyMatch, roleOf, searchRoots, textOf } from './find-element.js';
 
 const MAX_TEXT = 80;
@@ -13,13 +14,13 @@ const quoted = (attribute: string, value: string) => `[${attribute}="${value.rep
 
 /** Selectors on one stable attribute, best first. */
 function byAttribute(el: Element): Selector[] {
-  const id = el.getAttribute('id'); // On a form, `el.id` can be a field with that name.
-  const name = el.getAttribute('name');
-  const label = el.getAttribute('aria-label');
-  const testid = el.getAttribute('data-testid');
+  const id = attribute(el, 'id'); // On a form, `el.id` can be a field with that name.
+  const name = attribute(el, 'name');
+  const label = attribute(el, 'aria-label');
+  const testid = attribute(el, 'data-testid');
   const selectors: Selector[] = testid ? [{ kind: 'testid', value: testid }] : [];
   if (id && !isGeneratedId(id)) selectors.push({ kind: 'css', value: quoted('id', id) });
-  if (name && !GENERATED_NAME.test(name)) selectors.push({ kind: 'css', value: el.localName + quoted('name', name) });
+  if (name && !GENERATED_NAME.test(name)) selectors.push({ kind: 'css', value: read(el, 'localName') + quoted('name', name) });
   // A number in a label is usually a count, and changes.
   if (label && !/\d/.test(label)) selectors.push({ kind: 'css', value: quoted('aria-label', label) });
   return selectors;
@@ -30,14 +31,14 @@ function byAttribute(el: Element): Selector[] {
  * reorder, `:nth-child(2)` finds a different element without anyone noticing.
  */
 function byStructure(el: Element): Selector {
-  const steps = [el.localName];
-  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+  const steps = [read(el, 'localName')];
+  for (let parent = read(el, 'parentElement'); parent; parent = read(parent, 'parentElement')) {
     const anchor = byAttribute(parent)[0];
     if (anchor) {
       steps.unshift(anchor.kind === 'testid' ? quoted('data-testid', anchor.value) : anchor.value);
       break;
     }
-    steps.unshift(parent.localName);
+    steps.unshift(read(parent, 'localName'));
   }
   return { kind: 'css', value: steps.join(' > ') };
 }
@@ -49,7 +50,7 @@ function byStructure(el: Element): Selector {
  */
 export function describeElement(el: Element, doc: Document = document): ElementTarget {
   const candidates = byAttribute(el);
-  const around = el.parentElement ?? (el.getRootNode() as Partial<ShadowRoot>).host;
+  const around = read(el, 'parentElement') ?? (rootOf(el) as Partial<ShadowRoot>).host;
   // In a field, the picture or title of a chosen option names it as much as its text does.
   const role = around && inField(around) ? undefined : roleOf(el);
   const name = nameOf(el);

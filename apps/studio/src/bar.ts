@@ -1,5 +1,5 @@
 /** The small bar of the studio, in a shadow root of its own. */
-import { addStyles, ensureShadowRoot } from '@fnara/ui-primitives';
+import { addStyles, ensureShadowRoot, read, rootOf } from '@fnara/ui-primitives';
 import { hitTest, OUTLINE_CSS } from './outline.js';
 import type { State } from './session.js';
 import { MESSAGES, minutesLeft, purpose, timeLeft, warning, WARN_MINUTES } from './texts.js';
@@ -33,7 +33,7 @@ p{margin:0;overflow-wrap:anywhere}
 .actions{display:flex;flex-wrap:wrap;gap:8px;order:2;margin-inline-start:auto}
 button{min-height:36px;padding:4px 14px;font:inherit;font-weight:600;color:var(--fnara-color-accent);background:var(--fnara-color-bg);border:1px solid currentColor;border-radius:8px;cursor:pointer}
 button:hover{text-decoration:underline}
-button:disabled{cursor:default;opacity:.6;text-decoration:none}
+button:disabled,button[aria-disabled=true]{cursor:default;opacity:.6;text-decoration:none}
 button:focus-visible,.bar:focus-visible{outline:2px solid var(--fnara-color-accent);outline-offset:2px}
 .status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media (prefers-reduced-motion:no-preference){.bar{animation:in .18s ease-out}@keyframes in{from{opacity:0}}}
@@ -70,8 +70,8 @@ export function button(label: string, onClick: () => unknown): HTMLButtonElement
 
 /** The modal dialog that is on top: its backdrop lies over the corner of the window. Also one in a shadow root. */
 function topModal(): Element | undefined {
-  for (let at = hitTest(0, 0); at; at = at.assignedSlot ?? at.parentElement ?? (at.getRootNode() as Partial<ShadowRoot>).host) {
-    if (at.matches('dialog:modal')) return at;
+  for (let at = hitTest(0, 0); at; at = read(at, 'assignedSlot') ?? read(at, 'parentElement') ?? (rootOf(at) as Partial<ShadowRoot>).host) {
+    if (Element.prototype.matches.call(at, 'dialog:modal')) return at;
   }
   return undefined;
 }
@@ -140,7 +140,7 @@ export function createBar({ onRetry, onClose }: { onRetry(): unknown; onClose():
     const at = boxes.at(-1) ?? document.body;
     if (host.parentNode === at) return;
     const focused = root.activeElement as HTMLElement | null;
-    at.append(host);
+    Element.prototype.append.call(at, host);
     raise();
     focused?.focus({ preventScroll: true });
   }

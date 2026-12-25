@@ -25,6 +25,7 @@ const written = (element: StudioElement | ElementTarget) =>
   JSON.stringify(element.selectors.map((s) => [s.kind, s.value, s.kind === 'role' ? s.name : undefined]));
 
 export function savedAt(guide: StudioGuide, element: StudioElement): boolean {
+  // A draft can be unfinished: an element there can be without selectors.
   const saved = elementOf(guide);
-  return !!saved && written(saved) === written(element);
+  return !!saved?.selectors && written(saved) === written(element);
 }

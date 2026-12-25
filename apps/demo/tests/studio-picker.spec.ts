@@ -33,7 +33,7 @@ async function listen(page: Page) {
   await page.evaluate(() => {
     const heard: string[] = [];
     Object.assign(window, { heard });
-    const types = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'submit', 'focusin', 'touchstart', 'touchend', 'keydown', 'keyup'];
+    const types = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'submit', 'focusin', 'touchstart', 'touchend', 'touchcancel', 'keydown', 'keypress', 'keyup'];
     // Not the studio's own elements: what happens in the bar stops there, and the page only hears of its focus.
     for (const type of types) document.addEventListener(type, (e) => (e.target as Element).id !== 'fnara-studio-root' && heard.push(type));
   });
@@ -926,6 +926,208 @@ test('the outline stays where it was until the element is looked for again', asy
   await replace();
   await page.keyboard.press('Escape');
   await expect(outline).toBeHidden();
+});
+
+/** A site button has the focus, and the keys start picking on it. What reaches the site is noted from then on. */
+async function keysFromSite(page: Page) {
+  await newProject(page).focus();
+  await page.keyboard.press('Alt+Shift+P');
+  await expect(button(page, 'Choose')).toBeVisible();
+  return listen(page);
+}
+
+test('Enter that is held past the save presses nothing of the site', async ({ page, baseURL }) => {
+  await open(page, baseURL!);
+  const heard = await keysFromSite(page);
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Save')).toBeVisible();
+  await page.keyboard.down('Enter');
+  await expect(note(page)).toContainText('Saved to the draft');
+  // Down again without a release: the key repeats.
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  expect(await heard()).toEqual([]);
+  await expect(form(page)).toHaveCount(0);
+  // The next press is the site's again.
+  await page.keyboard.press('Enter');
+  await expect(form(page)).toBeVisible();
+});
+
+test('Escape that is held does not go on to close a dialog of the site, also when its release was missed', async ({ page, baseURL }) => {
+  await open(page, baseURL!);
+  await insert(page, '<dialog><button type="button">In the dialog</button></dialog>');
+  const dialog = page.locator('dialog');
+  await dialog.evaluate((element: HTMLDialogElement) => element.showModal());
+  await page.getByRole('button', { name: 'In the dialog' }).focus();
+  await page.keyboard.press('Alt+Shift+P');
+  await expect(button(page, 'Choose')).toBeVisible();
+  const heard = await listen(page);
+  await page.keyboard.down('Escape');
+  await expect(button(page, 'Pick element')).toBeVisible();
+  await page.keyboard.down('Escape');
+  await page.keyboard.down('Escape');
+  expect(await heard()).toEqual([]);
+  await expect(dialog).toHaveAttribute('open', '');
+
+  // As after another window took the focus: no release, and the key is pressed anew.
+  const protocol = await page.context().newCDPSession(page);
+  await protocol.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  expect(await heard()).toContain('keydown');
+});
+
+test('the release of a key that picking took is not heard by the site', async ({ page, baseURL }) => {
+  await open(page, baseURL!);
+  const heard = await keysFromSite(page);
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Pick element')).toBeVisible();
+  expect(await heard()).toEqual([]);
+});
+
+test('a key on the bar presses its button once, and its rest is not the site’s when the studio closes', async ({ page, baseURL }) => {
+  await open(page, baseURL!);
+  await button(page, 'Pick element').focus();
+  await page.keyboard.down('Space');
+  await page.keyboard.down('Space');
+  await page.keyboard.up('Space');
+  await expect(button(page, 'Choose')).toBeVisible();
+  await button(page, 'Cancel').click();
+
+  page.on('dialog', (dialog) => void dialog.dismiss());
+  await page.evaluate(() => addEventListener('beforeunload', (event) => event.preventDefault()));
+  await button(page, 'End session').click();
+  await button(page, 'Close').focus();
+  const heard = await listen(page);
+  await page.keyboard.down('Enter');
+  await expect(studioBar(page)).toHaveCount(0);
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  expect(await heard()).toEqual([]);
+});
+
+test('a mouse press that ends after the picking does not reach the website', async ({ page, baseURL }) => {
+  await open(page, baseURL!);
+  await picking(page);
+  const heard = await listen(page);
+  await newProject(page).hover();
+  await page.mouse.down();
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Pick element')).toBeVisible();
+  await page.mouse.up();
+  expect(await heard()).toEqual([]);
+  await expect(form(page)).toHaveCount(0);
+  await newProject(page).click();
+  await expect(form(page)).toBeVisible();
+});
+
+test('a touch that the browser takes back is not heard by the website', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ hasTouch: true, baseURL: baseURL! });
+  const page = await context.newPage();
+  await open(page, baseURL!);
+  await picking(page);
+  const heard = await listen(page);
+  const box = (await newProject(page).boundingBox())!;
+  const protocol = await context.newCDPSession(page);
+  await protocol.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 5, y: box.y + 5 }] });
+  await protocol.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await heard()).toEqual([]);
+  await context.close();
+});
+
+test('every word that is published is said whole: a long name, a test id, an id and a name', async ({ page, baseURL }) => {
+  await open(page, baseURL!);
+  const personal = studioBar(page).locator('.personal');
+  const long = 'Open the conversation with the support team about Anna Berg';
+  await insert(page, `<button type="button" aria-label="${long}">?</button>`);
+  await insert(page, '<button type="button" data-testid="chat-jane.secret@example.com" id="jane-doe" name="john-roe">Chat</button>');
+  await picking(page);
+  await page.getByRole('button', { name: long }).click();
+  await expect(personal).toContainText(`“${long}”`);
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  for (const word of ['chat-jane.secret@example.com', 'jane-doe', 'john-roe']) await expect(personal).toContainText(`“${word}”`);
+});
+
+test('a form whose fields are named like properties of the DOM is picked like any other', async ({ page, baseURL }) => {
+  const api = await open(page, baseURL!);
+  const failed: string[] = [];
+  page.on('pageerror', (error) => failed.push(error.message));
+  const names = [
+    'id', 'name', 'children', 'childNodes', 'closest', 'matches', 'parentElement', 'localName', 'nodeType', 'shadowRoot', 'assignedSlot',
+    'getAttribute', 'getRootNode', 'getClientRects', 'getBoundingClientRect', 'getElementsByTagName', 'checkVisibility',
+    'isConnected', 'isContentEditable', 'ownerDocument', 'scrollIntoView', 'append',
+  ];
+  const fields = names.map((name) => `<input type="hidden" name="${name}">`).join('');
+  // At the corner, where the bar also looks for a modal dialog.
+  await picking(page);
+  // Playwright cannot search by role on a page with such a form, so the bar is found by CSS from here on.
+  const bar = page.locator('#fnara-studio-root');
+  await insert(page, `<form data-testid="trip" style="position:fixed;top:0;left:0;z-index:9;padding:20px;background:#eee">${fields}<button type="button">Book</button></form>`);
+  await page.mouse.move(8, 8);
+  await expect(tag(page)).toHaveText(/^Form/);
+  await page.keyboard.press('ArrowRight');
+  await expect(tag(page)).toHaveText('Button “Book”');
+  await page.keyboard.press('ArrowLeft');
+  await expect(tag(page)).toHaveText(/^Form/);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
+  await page.mouse.click(8, 8);
+  await expect(bar.locator('.element')).toHaveText(/^Chosen: Form/);
+  await bar.locator('button:text-is("Save")').click();
+  await expect(bar.locator('.note')).toContainText('Saved to the draft');
+  expect((api.calls.at(-1)!.body.element as { selectors: unknown[] }).selectors[0]).toEqual({ kind: 'testid', value: 'trip' });
+  expect(failed).toEqual([]);
+});
+
+test('a failure while starting to pick leaves the page usable', async ({ page, baseURL }) => {
+  await open(page, baseURL!);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'activeElement', {
+      configurable: true,
+      get: () => {
+        throw new Error('not here');
+      },
+    });
+  });
+  await button(page, 'Pick element').click();
+  await newProject(page).click();
+  await expect(form(page)).toBeVisible();
+});
+
+test('a save that fails unforeseen does not say “Saving…” for ever', async ({ page, baseURL }) => {
+  const api = await open(page, baseURL!);
+  await picking(page);
+  await newProject(page).click();
+  // The draft has an element without selectors.
+  api.element = {};
+  api.save = 500;
+  await button(page, 'Save').click();
+  await expect(note(page)).toContainText('Not saved: Fnara did not get it');
+  await expect(button(page, 'Save')).toBeEnabled();
+  // An answer that the studio cannot read at all.
+  const draft = { name: 'Welcome tour', type: 'tour', draft: { content: { steps: 'none' } } };
+  await page.route('**/sdk/studio/element', (route) =>
+    route.fulfill({ headers: { 'access-control-allow-origin': baseURL! }, json: { guide: draft, slot: { kind: 'step', stepId: 'second', field: 'element' }, expiresInSeconds: 3600 } }),
+  );
+  await button(page, 'Save').click();
+  await expect(note(page)).toContainText('Fnara did not answer, so it may not be saved.');
+  await expect(button(page, 'Save')).toBeEnabled();
+});
+
+test('the focus stays on Save while saving, and then goes to what is next', async ({ page, baseURL }) => {
+  const api = await open(page, baseURL!);
+  let release = () => {};
+  api.hold = new Promise<void>((resolve) => (release = resolve));
+  await picking(page);
+  await newProject(page).click();
+  await button(page, 'Save').focus();
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Saving…')).toBeFocused();
+  await page.keyboard.press('Enter');
+  release();
+  await expect(note(page)).toContainText('Saved to the draft');
+  await expect(button(page, 'Pick again')).toBeFocused();
+  expect(api.calls.filter(({ path }) => path === 'element')).toHaveLength(1);
 });
 
 test('the files a visitor loads hold no code of the studio', async () => {

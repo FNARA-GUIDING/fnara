@@ -3,7 +3,7 @@
  * and also no "the mouse left", so a menu that opened on hover stays open. A press on the bar never reaches the page.
  */
 import type { ElementTarget, StudioElement } from '@fnara/contracts';
-import { describeElement, findElement } from '@fnara/ui-primitives';
+import { describeElement, findElement, read } from '@fnara/ui-primitives';
 import type { Bar } from './bar.js';
 import { createOutline } from './outline.js';
 import type { SaveResult } from './session.js';
@@ -20,8 +20,12 @@ const AGAIN_MS = 500;
 const EVENTS = [
   'pointerdown', 'pointerup', 'pointercancel', 'pointermove', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave',
   'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave', 'click', 'dblclick', 'auxclick',
-  'contextmenu', 'dragstart', 'selectstart', 'submit', 'touchstart', 'touchmove', 'touchend',
+  'contextmenu', 'dragstart', 'selectstart', 'submit', 'touchstart', 'touchmove', 'touchend', 'touchcancel',
 ];
+/** What can still come of a press after it began. */
+const PRESS_ENDS = new Set([
+  'pointerup', 'pointercancel', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'touchend', 'touchcancel',
+]);
 /** Also kept from their own effect. Not the touch events: the page must still scroll, and a tap must still click. */
 const PREVENTED = new Set(['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'dragstart', 'selectstart', 'submit']);
 
@@ -43,6 +47,12 @@ const targetOf = (event: Event) => {
   return target instanceof Element ? target : (target as Node | undefined)?.parentElement;
 };
 
+/** Not a click or a menu that the keyboard made, which is no part of any press. */
+const endsPress = (event: Event) =>
+  PRESS_ENDS.has(event.type) &&
+  !(event.type === 'click' && !(event as MouseEvent).detail) &&
+  !(event.type === 'contextmenu' && (event as MouseEvent).button !== 2);
+
 export function createPicker(bar: Bar, save: (element: StudioElement) => Promise<SaveResult>) {
   /** Only while the session is open. */
   let enabled = false;
@@ -62,6 +72,10 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   let note = '';
   /** Where the mouse was last, for the key that starts picking without moving it. */
   let lastPointed: Element | null | undefined;
+  /** A press began while picking: what is left of it is not for the site, also when the picking ends before it does. */
+  let pressed = false;
+  /** The keys that were stopped and are still held, by `code`. */
+  const down = new Set<string>();
 
   const holdsPage = () => enabled && (mode === 'pick' || mode === 'chosen' || mode === 'saving');
   function look(element: Element | undefined): void {
@@ -74,8 +88,10 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   const fromBar = (event: Event) => event.composedPath().includes(bar.root.host);
   /** What one cannot pick inside of. */
   const limit = () => {
-    if (current?.localName === 'iframe' || current?.localName === 'frame') return PICK.frame;
-    const hidesParts = current?.localName.includes('-') && !current.shadowRoot && !current.children.length;
+    if (!current) return '';
+    const name = read(current, 'localName');
+    if (name === 'iframe' || name === 'frame') return PICK.frame;
+    const hidesParts = name.includes('-') && !read(current, 'shadowRoot') && !read(current, 'children').length;
     return hidesParts ? PICK.closed : '';
   };
 
@@ -86,7 +102,7 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
     if (holdsPage() && current && (gone || isGone(current))) {
       // A page that renders a part anew puts an equal element in its place, at once or a moment later. A page can do so
       // again and again, so it is looked for at most twice a second.
-      if (target && !current.isConnected) {
+      if (target && !read(current, 'isConnected')) {
         if (Date.now() - askedAt >= AGAIN_MS) replace();
         // Too early to look: nothing is said, and the outline stays where it was.
         else if (!gone) return outline.shields(true);
@@ -157,7 +173,7 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
 
   /** The element to start from: under the mouse, else the one with the focus, else the first one. */
   function first(): Element | undefined {
-    const known = [lastPointed, document.activeElement].find((element) => element?.isConnected && isShown(element) && pointed(element));
+    const known = [lastPointed, document.activeElement].find((element) => element && read(element, 'isConnected') && isShown(element) && pointed(element));
     if (!known) return kids(document.body)[0];
     const meant = pointed(known)!;
     below = meant.below;
@@ -167,11 +183,12 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   function begin(): void {
     // The answer to a save still has to say what became of this pick.
     if (mode === 'saving') return;
+    below = [];
+    // Looked for first: should that fail, the page is not left held with nothing to pick.
+    look(first());
     mode = 'pick';
     target = undefined;
     note = '';
-    below = [];
-    look(first());
     render();
     bar.announce(`${PICK.pick} ${words}`);
   }
@@ -188,7 +205,7 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   function go(to: 'previous' | 'next' | 'parent' | 'child'): void {
     if (mode !== 'pick' && mode !== 'chosen') return;
     // A key or a button is rare, so an element that left the page is looked for at once.
-    if (target && current && !current.isConnected) replace();
+    if (target && current && !read(current, 'isConnected')) replace();
     let found: Element | undefined;
     if (!current || isGone(current)) {
       // A choice is not given up for another element without a word.
@@ -203,7 +220,7 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
       if (found) below.push(current);
     } else if (to === 'child') {
       const back = below.pop();
-      found = back?.isConnected ? back : kids(current)[0];
+      found = back && read(back, 'isConnected') ? back : kids(current)[0];
     } else {
       found = sibling(current, to === 'next' ? 1 : -1);
       if (found) below = [];
@@ -212,8 +229,8 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
       return bar.announce({ previous: PICK.noPrevious, next: PICK.noNext, parent: PICK.noParent, child: PICK.noChild }[to]);
     }
     look(found);
-    found.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-    bar.avoid(found.getBoundingClientRect());
+    Element.prototype.scrollIntoView.call(found, { block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    bar.avoid(Element.prototype.getBoundingClientRect.call(found));
     if (mode === 'chosen') return take();
     render();
     bar.announce(`${words} ${limit()}`);
@@ -225,7 +242,13 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
     mode = 'saving';
     note = '';
     render();
-    const result = await save({ selectors, grade });
+    let result: SaveResult;
+    try {
+      result = await save({ selectors, grade });
+    } catch {
+      // Something unforeseen: the bar must not say “Saving…” for ever.
+      result = 'unreachable';
+    }
     // The session is over, and the bar says so.
     if (result === 'over') return;
     mode = result === 'saved' ? 'saved' : 'chosen';
@@ -247,15 +270,19 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
 
   function onPage(event: Event): void {
     if (!event.isTrusted) return;
+    if (event.type === 'pointerdown') pressed = holdsPage();
     if (fromBar(event)) return keepFromSite(event);
-    if (!enabled) return;
     if (!holdsPage()) {
-      if (event.type === 'pointermove') lastPointed = targetOf(event);
+      if (pressed && endsPress(event)) {
+        event.stopImmediatePropagation();
+        if (PREVENTED.has(event.type) && event.cancelable) event.preventDefault();
+      } else if (enabled && event.type === 'pointermove') lastPointed = targetOf(event);
       return;
     }
     event.stopImmediatePropagation();
     const hit = targetOf(event);
-    const held = event.type === 'touchstart' && hit?.matches(MOVES_BY_TOUCH);
+    const is = (css: string) => !!hit && Element.prototype.matches.call(hit, css);
+    const held = event.type === 'touchstart' && is(MOVES_BY_TOUCH);
     if ((PREVENTED.has(event.type) || held) && event.cancelable) event.preventDefault();
     if (!hit) return;
     // Only a pointer that moves outlines. A `pointerover` also comes when the page scrolls or changes under a resting
@@ -263,7 +290,7 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
     if (event.type === 'pointermove') point(hit);
     else if (event.type === 'click') choose(hit);
     // A disabled button or field gets no click, and neither does what was held by its touch.
-    else if (event.type === 'pointerup' && (hit.closest(':disabled') || ((event as PointerEvent).pointerType === 'touch' && hit.matches(MOVES_BY_TOUCH)))) {
+    else if (event.type === 'pointerup' && (Element.prototype.closest.call(hit, ':disabled') || ((event as PointerEvent).pointerType === 'touch' && is(MOVES_BY_TOUCH)))) {
       choose(hit);
     }
   }
@@ -283,10 +310,20 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   function onKey(event: KeyboardEvent): void {
     if (!event.isTrusted) return;
     const ours = fromBar(event);
+    const { key, type, code } = event;
     // The keys of the bar are not for the site either. Its buttons still work: that is not stopped by this.
     if (ours) event.stopImmediatePropagation();
+    // A new press: the release of the one before was not heard, for example in another window.
+    if (type === 'keydown' && !event.repeat) down.delete(code);
+    // A key that was stopped stays stopped until it is released, also when what it did ended the picking or the studio.
+    if (down.has(code)) {
+      if (type === 'keyup') down.delete(code);
+      // On the bar, the release of Space and the `keypress` of Enter press the button.
+      if (type === 'keydown' || (type === 'keyup' && !ours)) event.preventDefault();
+      return event.stopImmediatePropagation();
+    }
+    if (ours && type === 'keydown' && (key === 'Enter' || key === ' ')) down.add(code);
     if (!enabled) return;
-    const { key, type } = event;
     const starts = event.altKey && event.shiftKey && event.code === 'KeyP';
     if (!holdsPage()) {
       if (!starts) return;
@@ -300,14 +337,17 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
     event.preventDefault();
     event.stopImmediatePropagation();
     if (type !== 'keydown' || event.repeat) return;
+    down.add(code);
     if (starts) begin();
     else if (action) act(action);
   }
 
   const stopped = new AbortController();
   const listening = { capture: true, passive: false, signal: stopped.signal };
-  for (const type of EVENTS) addEventListener(type, onPage, listening);
-  for (const type of ['keydown', 'keypress', 'keyup']) addEventListener(type, onKey as EventListener, listening);
+  // These stay after `stop`, when they only see out the keys and the press that are still held.
+  const forGood = { capture: true, passive: false };
+  for (const type of EVENTS) addEventListener(type, onPage, forGood);
+  for (const type of ['keydown', 'keypress', 'keyup']) addEventListener(type, onKey as EventListener, forGood);
   addEventListener('scroll', follow, listening);
   addEventListener('resize', follow, listening);
   const following = setInterval(follow, FOLLOW_MS);

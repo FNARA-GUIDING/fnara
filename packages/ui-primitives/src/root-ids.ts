@@ -1,3 +1,5 @@
+import { attribute } from './dom.js';
+
 export const OVERLAY_ROOT_ID = 'fnara-overlay-root';
 export const BANNER_ROOT_ID = 'fnara-banner-root';
 
@@ -10,4 +12,4 @@ export const madeHosts = new WeakSet<Element>();
  */
 export const isOwnHost = (element: Element): boolean =>
   // On a form, `element.id` can be a field with that name.
-  madeHosts.has(element) || [OVERLAY_ROOT_ID, BANNER_ROOT_ID].includes(element.getAttribute('id')!);
+  madeHosts.has(element) || [OVERLAY_ROOT_ID, BANNER_ROOT_ID].includes(attribute(element, 'id')!);

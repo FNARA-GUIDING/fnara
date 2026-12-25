@@ -2,7 +2,7 @@
  * The frame around the outlined element, and the covers that keep a click out of what the page's events do not guard:
  * frames, and the controls that the browser draws on a video or audio.
  */
-import { isOwnHost } from '@fnara/ui-primitives';
+import { isOwnHost, read, rootOf } from '@fnara/ui-primitives';
 
 export const OUTLINE_CSS = `
 .outline,.shield{position:fixed;pointer-events:none}
@@ -26,24 +26,26 @@ const SEARCH_MS = 1000;
 function unguardedIn(root: Document | ShadowRoot): Element[] {
   return [...root.querySelectorAll('*')].flatMap((element) => {
     if (isOwnHost(element)) return [];
-    if (element.shadowRoot) return unguardedIn(element.shadowRoot);
-    return element.matches(UNGUARDED) ? [element] : [];
+    const inner = read(element, 'shadowRoot');
+    if (inner) return unguardedIn(inner);
+    return Element.prototype.matches.call(element, UNGUARDED) ? [element] : [];
   });
 }
 
 /** Where a click would reach it. An element that is see-through still takes clicks, so it stays. */
 function takesClicks(element: Element): DOMRect[] {
-  const rect = element.getBoundingClientRect();
+  const rect = Element.prototype.getBoundingClientRect.call(element);
   const hidden =
-    element.checkVisibility?.({ visibilityProperty: true }) === false || getComputedStyle(element).pointerEvents === 'none';
+    Element.prototype.checkVisibility?.call(element, { visibilityProperty: true }) === false || getComputedStyle(element).pointerEvents === 'none';
   return rect.width && rect.height && !hidden ? [rect] : [];
 }
 
 /** What is really at a point of the window, under our own elements and also in open shadow roots. */
 export function hitTest(x: number, y: number): Element | undefined {
   let hit = document.elementsFromPoint(x, y).find((element) => !isOwnHost(element));
-  for (let inner = hit; inner?.shadowRoot; ) {
-    inner = inner.shadowRoot.elementsFromPoint(x, y).find((element) => element !== hit && element.getRootNode() === hit!.shadowRoot);
+  for (let inner = hit; inner && read(inner, 'shadowRoot'); ) {
+    const shadow = read(inner, 'shadowRoot')!;
+    inner = shadow.elementsFromPoint(x, y).find((element) => element !== hit && rootOf(element) === shadow);
     if (inner) hit = inner;
   }
   return hit;
@@ -77,7 +79,7 @@ export function createOutline(root: ShadowRoot, { onPoint, onChoose }: { onPoint
   return {
     /** The outline of `element`, with its name. Nothing for none, or for one that takes no space any more. */
     show(element: Element | undefined, words: string): void {
-      const rect = element?.isConnected ? element.getBoundingClientRect() : undefined;
+      const rect = element && read(element, 'isConnected') ? Element.prototype.getBoundingClientRect.call(element) : undefined;
       box.hidden = tag.hidden = !rect || (!rect.width && !rect.height);
       if (box.hidden) return;
       cover(box, rect!);
@@ -94,7 +96,7 @@ export function createOutline(root: ShadowRoot, { onPoint, onChoose }: { onPoint
         searched = Date.now();
         unguarded = unguardedIn(document);
       }
-      const rects = on ? unguarded.filter((element) => element.isConnected).flatMap(takesClicks) : [];
+      const rects = on ? unguarded.filter((element) => read(element, 'isConnected')).flatMap(takesClicks) : [];
       while (shields.length > rects.length) shields.pop()!.remove();
       rects.forEach((rect, i) => cover((shields[i] ??= shield()), rect));
     },

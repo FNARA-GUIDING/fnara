@@ -1,6 +1,6 @@
 /** The words of the studio. English, like the dashboard. */
 import type { ElementTarget, StudioGuide } from '@fnara/contracts';
-import { isGeneratedId, nameOf, roleOf } from '@fnara/ui-primitives';
+import { attribute, isGeneratedId, nameOf, read, roleOf } from '@fnara/ui-primitives';
 import type { DraftParts } from './draft.js';
 import type { SaveResult, State } from './session.js';
 
@@ -84,19 +84,26 @@ export const SAVE_MESSAGES: Record<Exclude<SaveResult, 'saved' | 'over'>, string
   unreachable: 'Fnara did not answer, so it may not be saved.',
 };
 
-/** The words of the page that are written into the selectors: the finder's by name, by text and by label. */
+/** A mark in a CSS selector of the finder, with its value. */
+const MARK = /\[(?:aria-label|id|name|data-testid)="((?:[^"\\]|\\.)*)"\]/g;
+
+/**
+ * The words of the page that are written into the selectors: by name, by text, and by each mark, as also an id or a test
+ * id can hold the name of a person.
+ */
 function pageWords({ selectors }: ElementTarget): string[] {
   const words = selectors.flatMap((s) => {
     if (s.kind === 'role') return s.name ? [s.name] : [];
-    if (s.kind === 'text') return [s.value];
-    return [...(s.kind === 'css' ? s.value.matchAll(/aria-label="((?:[^"\\]|\\.)*)"/g) : [])].map((m) => m[1]!.replace(/\\(.)/g, '$1'));
+    if (s.kind === 'text' || s.kind === 'testid') return [s.value];
+    return [...s.value.matchAll(MARK)].map((m) => m[1]!.replace(/\\(.)/g, '$1'));
   });
   return [...new Set(words)];
 }
 
 /** Says which words of the page a pick would publish, as they can name a person. */
 export function textWarning(target: ElementTarget): string {
-  const words = pageWords(target).map((word) => `“${short(word)}”`);
+  // Whole, however long: a name at the end of a text is published like the rest.
+  const words = pageWords(target).map((word) => `“${word}”`);
   return words.length
     ? `Published with the guide: ${words.join(', ')}. Pick something else if it names a person.`
     : '';
@@ -133,7 +140,7 @@ const MAX_READ = 100;
 const short = (words: string) => (words.length > MAX_NAME ? `${words.slice(0, MAX_NAME)}…` : words);
 
 /** Then its text is not read, as that would hold the page up. */
-const isLarge = (element: Element) => element.getElementsByTagName('*').length > MAX_READ;
+const isLarge = (element: Element) => Element.prototype.getElementsByTagName.call(element, '*').length > MAX_READ;
 
 /**
  * What an element rendered in the place of the chosen one must share with it, as a look-alike is not the chosen one:
@@ -142,15 +149,15 @@ const isLarge = (element: Element) => element.getElementsByTagName('*').length >
  */
 export function identity(element: Element): string | undefined {
   const name = isLarge(element) ? '' : nameOf(element);
-  const id = element.getAttribute('id');
-  const own = [element.getAttribute('aria-label'), id && !isGeneratedId(id) ? id : null, element.getAttribute('data-testid')];
+  const id = attribute(element, 'id');
+  const own = [attribute(element, 'aria-label'), id && !isGeneratedId(id) ? id : null, attribute(element, 'data-testid')];
   const marks = name ? [name] : own;
-  return marks.some(Boolean) ? JSON.stringify([roleOf(element) ?? element.localName, !!name, ...marks]) : undefined;
+  return marks.some(Boolean) ? JSON.stringify([roleOf(element) ?? read(element, 'localName'), !!name, ...marks]) : undefined;
 }
 
 /** An element in words, such as `Button “New project”`. Its name never holds what a person typed. */
 export function describeInWords(element: Element): string {
-  const kind = KINDS[roleOf(element) ?? ''] ?? KINDS[element.localName] ?? 'Element';
-  const name = isLarge(element) ? element.getAttribute('aria-label') : nameOf(element);
+  const kind = KINDS[roleOf(element) ?? ''] ?? KINDS[read(element, 'localName')] ?? 'Element';
+  const name = isLarge(element) ? attribute(element, 'aria-label') : nameOf(element);
   return name ? `${kind} “${short(name)}”` : kind;
 }
