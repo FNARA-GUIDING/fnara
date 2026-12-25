@@ -13,6 +13,9 @@ import { type Toast, Toasts } from '../../ui/toasts/toasts';
 import { type Draft, GuideEditor } from '../guide-editor';
 import { MAX_STEPS, copyStep, insertStep, moveStep, newStep, stepName } from './steps';
 
+/** Two taps this close together are one double tap, also where the browser does not count them as one. */
+const DOUBLE_PRESS_MS = 500;
+
 /** The steps of a tour and what each one holds. Everything is in the draft, so the guide page saves it. */
 @Component({
   selector: 'app-tour-editor',
@@ -59,6 +62,9 @@ export class TourEditor {
 
   protected readonly guidesState = computed(() => (this.guideList.isLoading() ? 'loading' : this.guideList.error() ? 'failed' : 'ready'));
   private readonly frame = viewChild.required(EditorFrame);
+
+  /** The time stamp of the press that deleted the last step. */
+  private deletedAt = -Infinity;
 
   /** The arrow of the last press, when that was one. */
   private arrow?: -1 | 1;
@@ -109,6 +115,9 @@ export class TourEditor {
 
   protected remove(event: MouseEvent): void {
     if (this.isStray(event)) return;
+    // Losing a second step loses work, so this does not rest on `detail` alone. Key presses have 0 there.
+    if (event.detail > 0 && event.timeStamp - this.deletedAt < DOUBLE_PRESS_MS) return;
+    this.deletedAt = event.timeStamp;
     const step = this.selected()!;
     const index = this.index();
     this.setSteps((steps) => steps.filter(({ id }) => id !== step.id));
@@ -193,7 +202,9 @@ export class TourEditor {
    */
   private isStray(event: MouseEvent, arrow?: -1 | 1): boolean {
     const again = event.detail > 1 && (arrow === undefined || arrow !== this.arrow);
-    const stray = again || this.frame().isLeftBehind(event);
+    // Asked for every press, so that a double click uses up the spot too.
+    const leftBehind = this.frame().isLeftBehind(event);
+    const stray = again || leftBehind;
     if (!stray) this.arrow = arrow;
     return stray;
   }

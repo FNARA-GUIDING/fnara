@@ -56,7 +56,7 @@
               <div class="field">
                 <label [for]="id + '-url'">YouTube address</label>
                 <input pInputText [id]="id + '-url'" maxlength="500" placeholder="https://www.youtube.com/watch?v=" [value]="block.url" [attr.aria-invalid]="wrong || null" [attr.aria-describedby]="id + '-url-hint'" (input)="edit(block, { url: $any($event.target).value.trim() })" />
-                <p [class]="wrong ? 'field-error' : 'hint'" [id]="id + '-url-hint'">{{ wrong ? 'Use a YouTube address that starts with https://' : 'Paste the address of a YouTube video.' }}</p>
+                <p [class]="wrong ? 'field-error' : 'hint'" [id]="id + '-url-hint'">{{ wrong ? 'Use the address of a YouTube video that starts with https://' : 'Paste the address of a YouTube video.' }}</p>
               </div>
             }
             @case ('button') {

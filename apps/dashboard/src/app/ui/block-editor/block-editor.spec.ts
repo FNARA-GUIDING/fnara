@@ -105,11 +105,11 @@ describe('BlockEditor', () => {
     await open('clip');
     expect(el().querySelector('.field-error')).toBeNull();
     await enter('block-clip-url', 'https://vimeo.com/1');
-    expect(el().querySelector('.field-error')?.textContent).toBe('Use a YouTube address that starts with https://');
+    expect(el().querySelector('.field-error')?.textContent).toBe('Use the address of a YouTube video that starts with https://');
     // The right site, without what the contract asks for.
-    for (const almost of ['www.youtube.com/watch?v=dQw4w9WgXcQ', 'youtu.be/dQw4w9WgXcQ', 'http://youtu.be/dQw4w9WgXcQ']) {
+    for (const almost of ['www.youtube.com/watch?v=dQw4w9WgXcQ', 'youtu.be/dQw4w9WgXcQ', 'http://youtu.be/dQw4w9WgXcQ', 'https://www.youtube.com/@tidemark', 'https://www.youtube.com/playlist?list=PL1234567890']) {
       await enter('block-clip-url', almost);
-      expect(el().querySelector('.field-error')?.textContent).toBe('Use a YouTube address that starts with https://');
+      expect(el().querySelector('.field-error')?.textContent).toBe('Use the address of a YouTube video that starts with https://');
     }
     await enter('block-clip-url', 'https://youtu.be/dQw4w9WgXcQ');
     expect(el().querySelector('.field-error')).toBeNull();

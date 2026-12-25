@@ -23,7 +23,7 @@ const isNear = (rect: DOMRect, { clientX, clientY }: MouseEvent) =>
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CdkScrollable, Icon],
   templateUrl: './editor-frame.html',
-  host: { class: '@container block min-w-0', '(pointermove)': 'pointerMoved($event)', '(pointerleave)': 'pointerLeft($event)' },
+  host: { class: '@container block min-w-0' },
 })
 export class EditorFrame {
   /** What the list holds, such as `steps`, for the button back to it. */
@@ -35,26 +35,33 @@ export class EditorFrame {
   private readonly list = viewChild.required<ElementRef<HTMLElement>>('list');
   private readonly content = viewChild.required<ElementRef<HTMLElement>>('content');
 
-  /** Where something was that moved away from under the pointer, and how far the page and list were scrolled. */
-  private movedFrom?: { rect: DOMRect; scrolled: string };
+  /** Where something was that moved away from under the pointer. */
+  private movedFrom?: DOMRect;
 
   /**
    * After a button in the list moved, such as one that reorders: scrolls the list, and then the page, so that it is
-   * where it `was` again. Where there is no room for that, `isLeftBehind` is true for a press where it was.
+   * where it `was` again. Where there is no room for that, `isLeftBehind` is true for the next press where it was.
    */
   holdInPlace(element: HTMLElement, was: DOMRect): void {
     const off = () => element.getBoundingClientRect().top - was.top;
     this.list().nativeElement.scrollTop += off();
+    const { scrollX, scrollY } = window;
     window.scrollBy(0, off());
-    this.movedFrom = Math.abs(off()) < 4 ? undefined : { rect: was, scrolled: this.scrolled() };
+    const held = Math.abs(off()) < 4;
+    // A page that scrolled without bringing it back, as when the list is stuck, would only wander off.
+    if (!held) window.scrollTo(scrollX, scrollY);
+    this.movedFrom = held ? undefined : was;
   }
 
-  /** A press that was meant for what has moved away, so what took its place must not react. */
+  /**
+   * A press that was meant for what has moved away, so what took its place must not react. Only the next press by
+   * pointer is asked about: whoever presses there again means what is there now.
+   */
   isLeftBehind(event: MouseEvent): boolean {
     // By keyboard, `detail` is 0 and there is no spot.
     if (!this.movedFrom || event.detail === 0) return false;
-    const there = isNear(this.movedFrom.rect, event) && this.movedFrom.scrolled === this.scrolled();
-    if (!there) this.movedFrom = undefined;
+    const there = isNear(this.movedFrom, event);
+    this.movedFrom = undefined;
     return there;
   }
 
@@ -68,19 +75,6 @@ export class EditorFrame {
     if (stacked || content.getBoundingClientRect().top < TOP_BAR) content.scrollIntoView({ block: 'start' });
     if (stacked) content.focus({ preventScroll: true });
     return stacked;
-  }
-
-  protected pointerMoved(event: PointerEvent): void {
-    if (this.movedFrom && !isNear(this.movedFrom.rect, event)) this.movedFrom = undefined;
-  }
-
-  /** A finger leaves every time it lifts, and its next press can still be meant for the same spot. */
-  protected pointerLeft({ pointerType }: PointerEvent): void {
-    if (pointerType === 'mouse') this.movedFrom = undefined;
-  }
-
-  private scrolled(): string {
-    return `${window.scrollY} ${this.list().nativeElement.scrollTop}`;
   }
 
   protected showList(): void {

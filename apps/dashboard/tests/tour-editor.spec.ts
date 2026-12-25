@@ -305,6 +305,19 @@ test('a double click on Delete step deletes one step', async ({ page }) => {
   await expect(rows(page)).toHaveCount(1);
 });
 
+test('two taps on Delete step that are not counted as a double click delete one step', async ({ page }) => {
+  await open(page);
+  await rows(page).nth(1).click();
+  const box = (await button(page, 'Delete step').boundingBox())!;
+  // `mouse.click` reports a `detail` of 1 each time, as some phone browsers do.
+  for (let i = 0; i < 2; i++) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await names(page).toEqual(['Welcome', 'All set']);
+  // A later press deletes again.
+  await page.waitForTimeout(600);
+  await button(page, 'Delete step').click();
+  await expect(rows(page)).toHaveCount(1);
+});
+
 test('a double click on Add step adds one step and moves nothing', async ({ page }) => {
   await open(page);
   await button(page, 'Add step').dblclick();
@@ -382,12 +395,43 @@ for (const [width, height] of [[1280, 800], [390, 600]] as const) {
     await expect(rows(page).nth(1)).toContainText('Number 3');
     await expect(page.locator('app-editor-frame [data-frame-content]')).not.toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
-    // Once the pointer was elsewhere, the row there is chosen as usual.
+    // Only that once: whoever presses there again means the row that is there now.
     const at = { x: box.x + box.width - 4, y: box.y + box.height - 4 };
     const there = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)!.closest('[data-step]')!.textContent!.trim(), at);
-    await page.mouse.move(5, 5);
     await press();
     await expect(page.locator('app-tour-editor [data-step][aria-current]')).toHaveText(there);
+  });
+}
+
+test('a page that cannot bring the arrow back stays where it is', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const long = { ...plain('c', 'Three'), blocks: Array.from({ length: 20 }, (_, i) => ({ type: 'heading' as const, id: `h${i}`, text: `Line ${i}` })) };
+  await open(page, { ...three(), steps: [plain('a', 'One'), plain('b', 'Two'), long] });
+  await rows(page).nth(2).click();
+  // Far down the editor: the list is stuck under the top bar, and scrolling the page does not move it.
+  await page.evaluate(() => window.scrollTo(0, 500));
+  await button(page, 'Move step up').click();
+  await expect(rows(page).nth(1)).toHaveAttribute('aria-current', 'step');
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => window.scrollY)).toBe(500);
+});
+
+for (const [width, height] of [[1280, 800], [390, 600]] as const) {
+  test(`an arrow that was scrolled out of view comes back with its step when a key moves it at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, thirty());
+    const down = button(page, 'Move step down');
+    await down.focus();
+    // As with the wheel or the scroll keys: the focus stays on the arrow.
+    await page.evaluate(() => {
+      document.querySelector('[data-frame-list]')!.scrollTop = 700;
+      window.scrollTo(0, 900);
+    });
+    await expect(down).not.toBeInViewport();
+    await page.keyboard.press('Enter');
+    await expect(rows(page).nth(1)).toHaveAttribute('aria-current', 'step');
+    await expect(down).toBeInViewport({ ratio: 1 });
+    await belowTopBar(page);
   });
 }
 
