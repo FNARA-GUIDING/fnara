@@ -65,3 +65,14 @@ export interface StudioSession extends StudioGuide {
   /** Secret: send it with every later call. */
   session: string;
 }
+
+/** What the SDK hands to the studio file, as `window.FnaraStudio.start(…)`. */
+export interface StudioStart {
+  projectKey: string;
+  /** From the snippet. Without it the studio cannot reach the API, and says so. */
+  apiUrl: string | undefined;
+  /** From a link that was just opened. Undefined after a reload: then the session is in `sessionStorage`. */
+  token: string | undefined;
+  /** Where in `sessionStorage` the studio keeps the session, so that it goes on after a reload of this tab. */
+  storageKey: string;
+}

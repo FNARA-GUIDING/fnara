@@ -2,9 +2,11 @@
 import { origin } from './files.js';
 import { guard } from './guard.js';
 import * as sdk from './index.js';
+import { studioLink } from './studio-link.js';
 
 type Call = [name: string, args: ArrayLike<unknown>];
-type Stub = { q?: Call[] };
+/** `studio`: the token of a studio link, which the snippet took out of the address. */
+type Stub = { q?: Call[]; studio?: string };
 
 const target = globalThis as { Fnara?: Stub | typeof sdk };
 
@@ -25,6 +27,8 @@ guard(() => {
 
   target.Fnara = sdk;
   if (!stub?.q) return;
+  // Before the calls of the stub: `init` asks for it.
+  studioLink.token = stub.studio ?? studioLink.token;
   const calls = stub.q.splice(0);
   // Host code may have kept a reference to a stub function.
   Object.assign(stub.q, { push: run });

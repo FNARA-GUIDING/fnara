@@ -2,6 +2,16 @@
   (function (w, d, src) {
     if (w.Fnara) return;
     var f = (w.Fnara = { q: [] });
+    // A studio link: its token (43 characters) leaves the address before the scripts of the site can see it.
+    var hash = w.location.hash;
+    var link = /^(.*)[#&]fnara-studio=([0-9A-Za-z_-]{43})([&?].*)?$/.exec(hash);
+    if (link) {
+      f.studio = link[2];
+      var rest = (link[1] + (link[3] || '')).replace(/^[&?]/, '#');
+      try {
+        w.History.prototype.replaceState.call(w.history, w.history.state, '', w.location.href.slice(0, -hash.length) + rest);
+      } catch (e) {}
+    }
     ['init', 'identify', 'track', 'start', 'page', 'reset', 'loadStudio'].forEach(function (name) {
       f[name] = function () {
         f.q.push([name, arguments]);
@@ -12,6 +22,9 @@
     s.src = src;
     // For a page with a content security policy: the nonce of this tag also covers the file.
     if (d.currentScript) s.nonce = d.currentScript.nonce;
+    s.onerror = function () {
+      delete f.studio;
+    };
     d.head.appendChild(s);
   })(window, document, 'SDK_URL');
   Fnara.init({ projectKey: 'PROJECT_KEY', pointerUrl: 'POINTER_URL', apiUrl: 'API_URL' });
