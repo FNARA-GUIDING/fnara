@@ -1,7 +1,7 @@
 <app-dialog [heading]="action()" (closed)="closed.emit()">
   <div class="grid max-h-[60dvh] gap-5 overflow-y-auto px-5 pt-4 pb-5">
     <div class="flex items-center gap-3">
-      <app-icon-tile [name]="types[guide().type].icon" />
+      <app-icon-tile [name]="icon()" />
       <div class="min-w-0">
         <p class="font-display text-title-3 font-semibold break-words">{{ guide().name }}</p>
         <app-status-badge [status]="status()" [changed]="guide().hasUnpublishedChanges" />
@@ -15,7 +15,7 @@
             @for (problem of item.problems; track $index) {
               <app-callout tone="danger">
                 {{ item.itemId === guide().id ? '' : item.name + ': ' }}{{ problem.message }}
-                <a [routerLink]="current.url('guides/' + item.itemId)" (click)="close()">Fix it</a>
+                <a [routerLink]="current.url((item.itemId === guide().id ? kind() + 's/' : 'guides/') + item.itemId)" (click)="close()">Fix it</a>
               </app-callout>
             }
           }

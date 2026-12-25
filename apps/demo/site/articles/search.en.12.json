@@ -1,0 +1,14 @@
+{
+  "items": [
+    {
+      "id": "first-project",
+      "title": "Create your first project",
+      "words": "before you start a project holds the work of one team need role editor press new give it name short names are easier to find read more on our website or go calendar take tour"
+    },
+    {
+      "id": "invite-people",
+      "title": "Invite people",
+      "words": "open team in the settings and press invite a teammate they get an email with link"
+    }
+  ]
+}

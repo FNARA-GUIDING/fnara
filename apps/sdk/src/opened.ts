@@ -1,7 +1,7 @@
 import { storage } from './storage.js';
 
 /**
- * Which hotspots of a guide the person opened, in this browser. They can be on different pages, so it lasts over a page
+ * Which parts of a guide the person opened, in this browser: product updates they saw, and hotspots. Those can be on different pages, so it lasts over a page
  * load: an opened one does not come back, and the guide is complete once all were opened.
  */
 export function createOpened(projectKey: string) {

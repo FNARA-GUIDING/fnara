@@ -1,0 +1,93 @@
+<div class="flex flex-col gap-5 @min-[760px]:flex-row @min-[760px]:items-start">
+  <app-panel class="min-w-0 @min-[760px]:flex-1" heading="Content">
+    <app-block-editor
+      [message]="'announcement ' + editor.draftReplaced()"
+      [blocks]="blocks()"
+      [guides]="others.list()"
+      [guidesState]="others.state()"
+      (retryGuides)="others.retry()"
+      (blocksChange)="setBlocks($event)"
+      [choosePicture]="choosePicture"
+    />
+    @if (content().format === 'banner') {
+      <p class="hint mt-3">Keep a banner short. Its pictures are small, and lines between blocks do not show.</p>
+    }
+  </app-panel>
+
+  <app-panel class="min-w-0 @min-[760px]:w-80 @min-[760px]:shrink-0" heading="Settings">
+    <div class="grid gap-4">
+      <div class="field">
+        <label for="announcement-format">Show it as</label>
+        <select #format class="select" id="announcement-format" aria-describedby="announcement-format-hint" (change)="setFormat($any(format.value))">
+          <option value="modal" [selected]="content().format === 'modal'">Message</option>
+          <option value="banner" [selected]="content().format === 'banner'">Banner</option>
+        </select>
+        <p class="hint" id="announcement-format-hint">
+          {{ content().format === 'modal' ? 'A card in the middle of the window. The page waits until it is closed.' : 'A bar along the edge of the window. The page can still be used.' }}
+        </p>
+      </div>
+      @let announcement = content();
+      @if (announcement.format === 'modal') {
+        <div class="field">
+          <label for="announcement-size">Size</label>
+          <select #size class="select" id="announcement-size" (change)="setMessage({ size: $any(size.value) })">
+            @for (entry of sizes; track entry[0]) {
+              <option [value]="entry[0]" [selected]="entry[0] === announcement.size">{{ entry[1] }}</option>
+            }
+          </select>
+        </div>
+      } @else {
+        <div class="field">
+          <label for="announcement-position">Place</label>
+          <select #position class="select" id="announcement-position" (change)="setBanner({ position: $any(position.value) })">
+            @for (entry of positions; track entry[0]) {
+              <option [value]="entry[0]" [selected]="entry[0] === announcement.position">{{ entry[1] }}</option>
+            }
+          </select>
+        </div>
+        <div class="field">
+          <label for="announcement-mode">Beside the page</label>
+          <select #mode class="select" id="announcement-mode" aria-describedby="announcement-mode-hint" (change)="setBanner({ mode: $any(mode.value) })">
+            @for (entry of modes; track entry[0]) {
+              <option [value]="entry[0]" [selected]="entry[0] === announcement.mode">{{ entry[1] }}</option>
+            }
+          </select>
+          <p class="hint" id="announcement-mode-hint">
+            {{ announcement.mode === 'push' ? 'The page moves aside, with a menu that is fixed at that edge.' : 'What is under it, such as a menu, cannot be seen until it is closed.' }}
+          </p>
+        </div>
+        <div class="field">
+          <label for="announcement-color">Color</label>
+          <select #color class="select" id="announcement-color" (change)="setBanner({ color: $any(color.value) })">
+            @for (entry of colors; track entry[0]) {
+              <option [value]="entry[0]" [selected]="entry[0] === announcement.color">{{ entry[1] }}</option>
+            }
+          </select>
+        </div>
+      }
+      <div class="field">
+        <label class="flex min-h-8 items-center gap-2.5">
+          <input
+            #dismissible
+            type="checkbox"
+            class="size-5 shrink-0 accent-primary"
+            [attr.aria-describedby]="announcement.dismissible ? null : 'announcement-close-hint'"
+            [checked]="announcement.dismissible"
+            (change)="setDismissible(dismissible.checked)"
+          />
+          Show a close button
+        </label>
+        @if (!announcement.dismissible) {
+          @if (canEnd()) {
+            <p class="hint" id="announcement-close-hint">Only the buttons in it close it.</p>
+          } @else if (announcement.format === 'modal') {
+            <p class="field-error" id="announcement-close-hint">Nobody could close this message. Add a button that finishes, closes or starts another guide.</p>
+          } @else {
+            <p class="hint" id="announcement-close-hint">It stays until you pause the guide, or until its end date.</p>
+          }
+        }
+      </div>
+    </div>
+  </app-panel>
+</div>
+<app-picture-dialog />

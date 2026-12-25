@@ -105,7 +105,7 @@ test('another step, the settings of the step and of the tour show at once', asyn
 test('a phone gets a narrow page, where the card is narrower', async ({ page }) => {
   await open(page, { ...two(), steps: [step('one', 'Welcome', { size: 'large' })] });
   await expect(card(page)).toHaveCSS('width', '640px');
-  expect(await card(page).evaluate(() => [innerWidth, innerHeight])).toEqual([720, 576]);
+  expect(await card(page).evaluate(() => [innerWidth, innerHeight])).toEqual([720, 900]);
   // Made smaller to fit, all of it in sight.
   const fits = async () => {
     const [frame, panel] = [(await iframe(page).boundingBox())!, (await page.locator('app-tour-preview app-panel').boundingBox())!];
@@ -115,14 +115,14 @@ test('a phone gets a narrow page, where the card is narrower', async ({ page }) 
   await button(page, 'Phone').click();
   await expect(button(page, 'Phone')).toHaveAttribute('aria-pressed', 'true');
   await expect(card(page)).toHaveCSS('width', '366px');
-  expect(await card(page).evaluate(() => innerWidth)).toBe(390);
+  expect(await card(page).evaluate(() => [innerWidth, innerHeight])).toEqual([390, 740]);
   expect(await fits()).toBe(true);
 });
 
 test('a smaller card gets a smaller page, so that it is easier to read', async ({ page }) => {
   await open(page);
   await expect(card(page)).toBeVisible();
-  expect(await card(page).evaluate(() => [innerWidth, innerHeight])).toEqual([560, 448]);
+  expect(await card(page).evaluate(() => [innerWidth, innerHeight])).toEqual([560, 900]);
   await page.getByLabel('Size of the card').selectOption('large');
   await expect.poll(() => card(page).evaluate(() => innerWidth)).toBe(720);
 });
@@ -139,6 +139,8 @@ const inStage = async (page: Page) => {
 };
 
 test('the stage is only as high as the card needs, and grows in steps', async ({ page }) => {
+  // High enough that nothing of the card has to be scrolled to.
+  await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   await expect(card(page)).toBeVisible();
   await expect.poll(() => shownHeight(page)).toBe(240);
@@ -436,6 +438,9 @@ test('a card that is too high for the frame can be scrolled by keyboard, and sho
   await expect(iframe(page)).not.toHaveAttribute('tabindex');
   await expect(stage(page)).toHaveCSS('outline-style', 'none');
   await button(page, 'Phone').focus();
+  // It is also more than fits, so the part that is shown scrolls first.
+  await page.keyboard.press('Tab');
+  await expect(stage(page)).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(iframe(page)).toBeFocused();
   await expect(stage(page)).toHaveCSS('outline-style', 'solid');
@@ -447,7 +452,10 @@ test('a card that is too high for the frame can be scrolled by keyboard, and sho
     .toBeGreaterThan(0);
   // And out again.
   await page.keyboard.press('Shift+Tab');
+  await expect(stage(page)).toBeFocused();
   await expect(iframe(page)).not.toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(button(page, 'Phone')).toBeFocused();
   await expect(stage(page)).toHaveCSS('outline-style', 'none');
 });
 
@@ -492,3 +500,128 @@ for (const [width, height] of [[1280, 800], [1440, 900]] as const) {
     await page.screenshot({ path: `test-results/tour-preview-${width}.png`, animations: 'disabled' });
   });
 }
+
+/** A picture of this size, from an address that a guide can have. */
+const picture = (width: number, height: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#088"/></svg>`;
+const PICTURES = { '3x2': picture(1200, 800), '16x9': picture(1600, 900), square: picture(1000, 1000) };
+const pictures = (page: Page) =>
+  page.context().route('https://files.example/*.svg', (route) => route.fulfill({ contentType: 'image/svg+xml', body: PICTURES[new URL(route.request().url()).pathname.slice(1, -4) as keyof typeof PICTURES] }));
+const withPicture = (id: string, name: string, more: Partial<TourStep> = {}) =>
+  step(id, 'Welcome', { ...more, blocks: [{ type: 'image', id: `${id}-picture`, url: `https://files.example/${name}.svg`, alt: name }, ...step(id, 'Welcome').blocks] });
+
+/** How large the card and its picture are, in the pixels of the page they are on. */
+const sizesOf = (element: Element) => {
+  const picture = element.querySelector('img');
+  return { picture: picture && [picture.offsetWidth, picture.offsetHeight], card: [(element as HTMLElement).offsetWidth, (element as HTMLElement).offsetHeight] };
+};
+
+/** The same step, drawn by the same file in a window as large as a visitor may have. */
+const onASite = async (page: Page, backend: Backend, content: TourContent) => {
+  const site = await page.context().newPage();
+  await site.setViewportSize({ width: 1440, height: 900 });
+  await site.goto('/preview.html');
+  await site.addScriptTag({ url: '/fnara-preview.js' });
+  const { theme, languages } = backend.releaseSettings;
+  return {
+    async draw(stepId: string) {
+      await site.evaluate((input) => (window as unknown as { FnaraPreview: { show(input: unknown): void } }).FnaraPreview.show(input), {
+        flow: { id: tour, type: 'tour', content },
+        stepId,
+        theme,
+        languages: { main: languages.main, translations: [] },
+        language: languages.main.code,
+      });
+      await site.waitForFunction(() => [...document.getElementById('fnara-overlay-root')!.shadowRoot!.querySelectorAll('img')].every((img) => img.complete));
+      return site.locator('#fnara-overlay-root .card').evaluate(sizesOf);
+    },
+  };
+};
+
+test('pictures and a long text are drawn as large as a visitor sees them', async ({ page }) => {
+  await pictures(page);
+  const steps = [
+    ...(['3x2', '16x9', 'square'] as const).flatMap((name) =>
+      (['medium', 'large'] as const).flatMap((size) => [
+        withPicture(`${name}-${size}`, name, { size }),
+        withPicture(`${name}-${size}-at`, name, { size, element, placement: 'auto', advance: { type: 'click' } }),
+      ]),
+    ),
+    step('long', 'Welcome', { blocks: [{ type: 'text', id: 'long-text', text: 'A line\n'.repeat(20) }, ...step('long', 'Welcome').blocks] }),
+  ];
+  const content = { showProgress: true, showBack: true, steps };
+  const backend = await open(page, content);
+  const site = await onASite(page, backend, content);
+  for (const [i, { id }] of steps.entries()) {
+    await rows(page).nth(i).click();
+    await expect(iframe(page)).toHaveAttribute('title', `Preview of step ${i + 1} of ${steps.length}`);
+    const visitor = await site.draw(id);
+    await expect.poll(async () => ({ id, ...(await card(page).evaluate(sizesOf)) })).toEqual({ id, ...visitor });
+  }
+});
+
+/** How far the wheel has moved the page, after a turn over the middle of the card. */
+const wheelOver = async (page: Page, by: number) => {
+  const box = (await card(page).boundingBox())!;
+  const shown = (await stage(page).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, Math.max(shown.y, box.y) + 20);
+  await page.mouse.wheel(0, by);
+};
+const scrolled = (page: Page) => page.evaluate(() => Math.round(scrollY));
+
+test('the wheel over a card that cannot use it scrolls the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page, many());
+  await expect(card(page).locator('h2').first()).toHaveText('Line 0');
+  await page.getByLabel('Size of the card').selectOption('small');
+  await expect(card(page)).toHaveCSS('width', '380px');
+  expect(await scrolled(page)).toBe(0);
+  // First what can scroll: the part of the preview that is shown. Then the page.
+  await expect
+    .poll(async () => {
+      await wheelOver(page, 200);
+      return scrolled(page);
+    })
+    .toBeGreaterThan(0);
+});
+
+test('a high card is not made unreadably small: the part that is shown scrolls instead', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await pictures(page);
+  await open(page, { ...two(), steps: [step('one', 'Welcome', { element, placement: 'bottom', advance: { type: 'click' }, blocks: [{ type: 'image', id: 'p', url: 'https://files.example/square.svg', alt: 'Square' }, { type: 'text', id: 't', text: 'A line\n'.repeat(30) }] })] });
+  await expect(card(page).locator('img')).toHaveJSProperty('complete', true);
+  const shown = stage(page);
+  await expect(shown).toHaveAttribute('tabindex', '0');
+  await expect(shown).toHaveAccessibleName('Preview of step 1 of 1, scroll to see all of it');
+  const scale = () => iframe(page).evaluate((frame) => frame.getBoundingClientRect().width / (frame as HTMLElement).offsetWidth);
+  expect(await scale()).toBeGreaterThanOrEqual(0.6 - 0.001);
+  // Nothing is cut off at the sides, and the end of the card is reached by scrolling.
+  expect(await shown.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+  const end = async () => {
+    const [stageBox, cardBox] = [(await shown.boundingBox())!, await boxOf(page, 'card')];
+    return cardBox.y + cardBox.height <= stageBox.y + stageBox.height + 1;
+  };
+  expect(await end()).toBe(false);
+  await shown.focus();
+  await expect
+    .poll(async () => {
+      await page.keyboard.press('End');
+      return end();
+    })
+    .toBe(true);
+});
+
+test('after a deploy, an old page asks to be loaded again instead of drawing with the new file', async ({ page }) => {
+  let deployed = true;
+  await open(page, two(), async () => {
+    await page.route(/fnara-preview\.version\.json/, (route) => (deployed ? route.fulfill({ json: { version: '0000000000000000' } }) : route.fallback()));
+  });
+  const preview = page.locator('app-preview-frame');
+  await expect(preview).toContainText('The dashboard was updated. Load the page again to see the preview.');
+  await expect(iframe(page)).toBeHidden();
+  const field = await title(page);
+  await field.fill('Still editing');
+  await expect(rows(page).first()).toContainText('Still editing');
+  deployed = false;
+  await button(page, 'Load the page again').click();
+  await expect(card(page).locator('h2')).toHaveText('Still editing');
+});

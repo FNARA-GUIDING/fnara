@@ -32,6 +32,7 @@ function play(questions: SurveyQuestion[] = survey.content.questions, more: Part
     doneItems: () => [],
     itemClicked: vi.fn(),
     loadPanel: vi.fn(),
+    articleViewed: vi.fn(),
     ended,
     ...more,
   });

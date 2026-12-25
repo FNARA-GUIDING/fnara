@@ -1,5 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import type { Guide } from '@fnara/contracts';
+import type { Guide, GuideStage } from '@fnara/contracts';
 import { Api } from '../core/api/api';
 import { ApiFailure, failureMessage } from '../core/api/api-failure';
 import { AuthService } from '../core/auth/auth.service';
@@ -18,12 +18,12 @@ export const SAVE_TIMEOUT_MS = 15_000;
 const LIMIT = { timeout: SAVE_TIMEOUT_MS };
 
 /** What this browser keeps of changes that the server does not have yet. */
-interface Unsaved {
+interface Unsaved<D> {
   /** That `draft` started from. */
   revision: number;
-  draft?: Draft;
+  draft?: D;
   /** Drafts that went out without an answer so far: the server may have one of them. */
-  sent?: Draft[];
+  sent?: D[];
   name?: string;
   /** The name it replaces: a teammate's later rename wins. */
   nameWas?: string;
@@ -31,7 +31,7 @@ interface Unsaved {
   nameSent?: string[];
 }
 
-/** Where this browser keeps the changes of a guide that the server does not have yet. */
+/** Where this browser keeps the changes of a guide or an update that the server does not have yet. */
 const unsavedKey = (account: string | undefined, guideId: string) => `fnara.unsaved.${account}.${guideId}`;
 
 export function hasUnsaved(account: string | undefined, guideId: string): boolean {
@@ -66,8 +66,24 @@ const unanswered = (error: unknown) => error instanceof ApiFailure && error.code
 /** Without the advice to reload: the page offers buttons instead. */
 const whoSaved = (error: ApiFailure) => error.message.replace(/ Reload to .*$/, '');
 
+/** What `DraftEditor` needs to know of a guide or an update. */
+interface Drafted {
+  id: string;
+  /** An update has none: its title is in the draft. */
+  name?: string;
+  stage: GuideStage;
+  draft: object;
+  revision: number;
+  savedAt: string;
+  savedBy: string | null;
+  hasUnpublishedChanges: boolean;
+}
+
+const nameOf = ({ name = '' }: Drafted) => name;
+
 /**
- * The guide of one guide page. The tabs inject it: read `draft()` and give every change to `change()`, which saves it.
+ * The guide of one guide page, or the update of its page. What edits it injects it: read `draft()` and give every
+ * change to `change()`, which saves it.
  *
  * Nothing that was typed gets lost: each change is kept in the browser until the server has it, so it also survives a
  * reload without a network. When a teammate saved first, nothing is overwritten until the person chooses.
@@ -76,16 +92,18 @@ const whoSaved = (error: ApiFailure) => error.message.replace(/ Reload to .*$/, 
  *
  * A name has no revision. One that could not be sent at once gives way to a teammate's rename, and Undo brings it back.
  */
-@Injectable()
-export class GuideEditor {
+export abstract class DraftEditor<T extends Drafted> {
+  /** Also the name of the collection in the API, with an s. */
+  protected abstract readonly kind: 'guide' | 'update';
+
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
   private readonly current = inject(CurrentWorkspace);
   private readonly account = inject(AuthService).account()?.id;
 
   /** As the server last said it is. Its `draft` and `name` may be behind: show `draft()` and `name()`. */
-  readonly guide = signal<Guide | undefined>(undefined);
-  readonly draft = signal<Draft>(undefined as unknown as Draft);
+  readonly item = signal<T | undefined>(undefined);
+  readonly draft = signal<T['draft']>(undefined as unknown as T['draft']);
   readonly name = signal('');
   readonly draftChanged = signal(false);
   /**
@@ -106,7 +124,7 @@ export class GuideEditor {
 
   /** That the draft started from. Only saving, restoring and a choice after a conflict move it. */
   private revision = 0;
-  private sent: Draft[] = [];
+  private sent: T['draft'][] = [];
   /** The name that the typed one replaces. */
   private nameWas = '';
   private nameSent: string[] = [];
@@ -121,19 +139,19 @@ export class GuideEditor {
   /** The browser refused to keep a copy. */
   readonly keepFailed = signal(false);
 
-  open(guide: Guide): void {
-    this.guide.set(guide);
+  open(guide: T): void {
+    this.item.set(guide);
     this.replaceDraft(guide.draft);
-    this.name.set(guide.name);
+    this.name.set(nameOf(guide));
     this.draftChanged.set(false);
     this.nameChanged.set(false);
     this.conflict.set('');
     this.revision = guide.revision;
-    this.nameWas = guide.name;
+    this.nameWas = nameOf(guide);
     this.nameLate = false;
 
     this.kept = this.read();
-    const unsaved = this.kept ? (JSON.parse(this.kept) as Unsaved) : undefined;
+    const unsaved = this.kept ? (JSON.parse(this.kept) as Unsaved<T['draft']>) : undefined;
     this.sent = unsaved?.sent ?? [];
     this.nameSent = unsaved?.nameSent ?? [];
     if (unsaved?.draft && !same(unsaved.draft, guide.draft)) {
@@ -142,29 +160,29 @@ export class GuideEditor {
       // Unless what the server has is our own save, whose answer got lost.
       if (unsaved.revision !== guide.revision && !this.wasSent(guide.draft)) {
         this.revision = unsaved.revision;
-        this.conflict.set(`${guide.savedBy ?? 'Someone'} saved this guide after you made changes that were not saved.`);
+        this.conflict.set(`${guide.savedBy ?? 'Someone'} saved this ${this.kind} after you made changes that were not saved.`);
       }
     }
-    if (unsaved?.name && unsaved.name.trim() !== guide.name) {
-      if (unsaved.nameWas === guide.name || this.nameSent.includes(guide.name)) {
+    if (unsaved?.name && unsaved.name.trim() !== nameOf(guide)) {
+      if (unsaved.nameWas === nameOf(guide) || this.nameSent.includes(nameOf(guide))) {
         this.name.set(unsaved.name);
         this.nameChanged.set(true);
       } else {
-        this.giveWay(guide.name, unsaved.name);
+        this.giveWay(nameOf(guide), unsaved.name);
       }
     }
     this.keep();
     void this.flush();
   }
 
-  change(change: (draft: Draft) => Draft): void {
+  change(change: (draft: T['draft']) => T['draft']): void {
     this.draft.update(change);
     this.draftChanged.set(true);
     this.later();
   }
 
   rename(name: string): void {
-    if (!this.nameChanged()) this.nameWas = this.guide()!.name;
+    if (!this.nameChanged()) this.nameWas = nameOf(this.item()!);
     this.name.set(name);
     this.nameChanged.set(this.differs(name));
     this.later();
@@ -172,7 +190,7 @@ export class GuideEditor {
 
   /** A name cannot be empty: the last saved one comes back. */
   endRename(): void {
-    if (!this.name().trim()) this.name.set(this.guide()!.name);
+    if (!this.name().trim()) this.name.set(nameOf(this.item()!));
     void this.flush();
   }
 
@@ -188,12 +206,12 @@ export class GuideEditor {
   }
 
   /** A newer answer about the guide, after an action. It does not touch changes that are not saved. */
-  apply(answer: Guide): void {
-    const known = this.guide();
+  apply(answer: T): void {
+    const known = this.item();
     // It was on its way while a newer draft was saved: of the draft and its name, it says nothing new.
     const guide =
       known && answer.revision < known.revision
-        ? ({ ...answer, name: known.name, draft: known.draft, revision: known.revision, savedAt: known.savedAt, savedBy: known.savedBy, hasUnpublishedChanges: known.hasUnpublishedChanges } as Guide)
+        ? ({ ...answer, name: known.name, draft: known.draft, revision: known.revision, savedAt: known.savedAt, savedBy: known.savedBy, hasUnpublishedChanges: known.hasUnpublishedChanges } as T)
         : answer;
     const draftWas = known?.draft;
     this.show(guide);
@@ -205,16 +223,16 @@ export class GuideEditor {
    * Copies an old version into the draft. Gives the draft it replaced, `unchanged` when the draft already was like that
    * version, as after a second click, or nothing when it did not work.
    */
-  async restore(version: number): Promise<Draft | 'unchanged' | undefined> {
+  async restore(version: number): Promise<T['draft'] | 'unchanged' | undefined> {
     if (!(await this.flush())) {
       this.toasts.show('Your changes are not saved yet. Try again in a moment.');
       return;
     }
     const before = this.draft();
-    let replaced: Draft | 'unchanged' | undefined;
+    let replaced: T['draft'] | 'unchanged' | undefined;
     // Counts as a save under way: what is typed meanwhile is sent after it, not beside it.
     this.running = this.api
-      .post<Guide>(this.path(`/versions/${version}/restore`), { revision: this.revision }, LIMIT)
+      .post<T>(this.path(`/versions/${version}/restore`), { revision: this.revision }, LIMIT)
       .then((guide) => {
         if (this.draft() === before) {
           replaced = same(before, guide.draft) ? 'unchanged' : before;
@@ -227,7 +245,7 @@ export class GuideEditor {
         this.apply(guide);
         this.keep();
         void this.current.waiting.reload();
-        this.toasts.show(`You changed the guide while version ${version} was being restored, so your changes were kept. Restore it again to use that version.`);
+        this.toasts.show(`You changed the ${this.kind} while version ${version} was being restored, so your changes were kept. Restore it again to use that version.`);
       })
       .catch((error: unknown) => {
         if (error instanceof ApiFailure && error.code === 'conflict') this.conflict.set(whoSaved(error));
@@ -241,13 +259,13 @@ export class GuideEditor {
   /** After a conflict: saves this version over the teammate's. */
   async keepMine(): Promise<void> {
     try {
-      const latest = await this.api.get<Guide>(this.path());
+      const latest = await this.api.get<T>(this.path());
       this.revision = latest.revision;
       this.show(latest);
       this.conflict.set('');
       this.sent = [];
       // The person chose their own version, the name included.
-      this.nameWas = latest.name;
+      this.nameWas = nameOf(latest);
       await this.flush();
     } catch (error) {
       this.toasts.show(failureMessage(error));
@@ -257,13 +275,13 @@ export class GuideEditor {
   /** After a conflict: shows the teammate's version. Undo brings this one back. */
   async takeTheirs(): Promise<void> {
     try {
-      const latest = await this.api.get<Guide>(this.path());
+      const latest = await this.api.get<T>(this.path());
       // Another click was quicker.
       if (!this.conflict()) return;
       // Read after the answer: typing can go on while it is on its way.
       const mine = this.draftChanged() ? this.draft() : undefined;
       // Their new name belongs to their version. A name that only this person changed is still saved.
-      const myName = this.nameChanged() && latest.name !== this.nameWas ? this.name() : undefined;
+      const myName = this.nameChanged() && nameOf(latest) !== this.nameWas ? this.name() : undefined;
       if (myName) this.nameChanged.set(false);
       this.take(latest);
       this.conflict.set('');
@@ -297,7 +315,7 @@ export class GuideEditor {
     this.nameChanged.set(false);
     this.conflict.set('');
     this.problem.set('');
-    forgetUnsaved(this.account, this.guide()!.id);
+    forgetUnsaved(this.account, this.item()!.id);
   }
 
   private later(): void {
@@ -307,14 +325,14 @@ export class GuideEditor {
   }
 
   /** What the server says, and with it the name, unless this person changed it. */
-  private show(guide: Guide): void {
-    this.guide.set(guide);
+  private show(guide: T): void {
+    this.item.set(guide);
     // An emptied field stays empty while the person is at it: leaving it brings the name back.
-    if (!this.nameChanged() && this.name().trim()) this.name.set(guide.name);
+    if (!this.nameChanged() && this.name().trim()) this.name.set(nameOf(guide));
   }
 
   /** Shows the server's draft in place of this one. */
-  private take(guide: Guide): void {
+  private take(guide: T): void {
     this.revision = guide.revision;
     this.replaceDraft(guide.draft);
     this.draftChanged.set(false);
@@ -324,7 +342,7 @@ export class GuideEditor {
     void this.current.waiting.reload();
   }
 
-  private replaceDraft(draft: Draft): void {
+  private replaceDraft(draft: T['draft']): void {
     this.draft.set(draft);
     this.draftReplaced.update((times) => times + 1);
   }
@@ -360,9 +378,9 @@ export class GuideEditor {
 
   private async saveName(): Promise<void> {
     if (this.nameLate) {
-      const latest = await this.api.get<Guide>(this.path(), LIMIT);
+      const latest = await this.api.get<T>(this.path(), LIMIT);
       if (this.leftBehind()) return;
-      const theirs = latest.name !== this.nameWas && latest.name !== this.name().trim() && !this.nameSent.includes(latest.name);
+      const theirs = nameOf(latest) !== this.nameWas && nameOf(latest) !== this.name().trim() && !this.nameSent.includes(nameOf(latest));
       if (theirs && this.nameChanged()) {
         const mine = this.name();
         this.nameChanged.set(false);
@@ -370,7 +388,7 @@ export class GuideEditor {
         this.nameLate = false;
         this.apply(latest);
         this.keep();
-        this.giveWay(latest.name, mine);
+        this.giveWay(nameOf(latest), mine);
         return;
       }
     }
@@ -379,9 +397,9 @@ export class GuideEditor {
     const sentBefore = this.nameSent;
     this.nameSent = remember(sentBefore, name);
     this.keep();
-    let guide: Guide;
+    let guide: T;
     try {
-      guide = await this.api.patch<Guide>(this.path(), { name }, LIMIT);
+      guide = await this.api.patch<T>(this.path(), { name }, LIMIT);
     } catch (error) {
       this.nameLate = true;
       // Refused: the server does not have it.
@@ -393,21 +411,21 @@ export class GuideEditor {
     }
     this.nameLate = false;
     this.nameSent = [];
-    this.nameWas = guide.name;
-    this.guide.set(guide);
+    this.nameWas = nameOf(guide);
+    this.item.set(guide);
     // Typed on, maybe back to the old name.
     this.nameChanged.set(this.differs(this.name()));
     this.keep();
   }
 
-  private async saveDraft(draft: Draft): Promise<void> {
-    let guide: Guide;
+  private async saveDraft(draft: T['draft']): Promise<void> {
+    let guide: T;
     try {
       guide = await this.putDraft(draft);
     } catch (error) {
       if (!(error instanceof ApiFailure && error.code === 'conflict')) throw error;
       // It can be our own save: the server got it, and the answer got lost with the network.
-      guide = await this.api.get<Guide>(this.path(), LIMIT);
+      guide = await this.api.get<T>(this.path(), LIMIT);
       if (this.leftBehind()) return;
       if (!same(guide.draft, draft)) {
         if (!this.wasSent(guide.draft)) throw error;
@@ -423,13 +441,13 @@ export class GuideEditor {
     if (guide.stage === 'published') void this.current.waiting.reload();
   }
 
-  private async putDraft(draft: Draft): Promise<Guide> {
+  private async putDraft(draft: T['draft']): Promise<T> {
     // Like the name: written down before it goes out.
     const sentBefore = this.sent;
     this.sent = remember(sentBefore, draft);
     this.keep();
     try {
-      return await this.api.put<Guide>(this.path('/draft'), { revision: this.revision, draft }, LIMIT);
+      return await this.api.put<T>(this.path('/draft'), { revision: this.revision, draft }, LIMIT);
     } catch (error) {
       if (!unanswered(error)) {
         this.sent = sentBefore;
@@ -439,13 +457,13 @@ export class GuideEditor {
     }
   }
 
-  private wasSent(draft: Draft): boolean {
+  private wasSent(draft: T['draft']): boolean {
     return this.sent.some((sent) => same(sent, draft));
   }
 
   /** Whether a typed name is one to save. While a send has no answer, the old name can be one too. */
   private differs(name: string): boolean {
-    return !!name.trim() && (name.trim() !== this.guide()?.name || this.nameSent.length > 0);
+    return !!name.trim() && (name.trim() !== this.item()?.name || this.nameSent.length > 0);
   }
 
   private giveWay(theirs: string, mine: string): void {
@@ -456,11 +474,11 @@ export class GuideEditor {
   }
 
   private path(end = ''): string {
-    return this.current.apiPath(`/guides/${this.guide()!.id}${end}`);
+    return this.current.apiPath(`/${this.kind}s/${this.item()!.id}${end}`);
   }
 
   private get key(): string {
-    return unsavedKey(this.account, this.guide()!.id);
+    return unsavedKey(this.account, this.item()!.id);
   }
 
   private read(): string | null {
@@ -473,7 +491,7 @@ export class GuideEditor {
 
   private keep(): void {
     if (this.discarded) return;
-    const unsaved: Unsaved | undefined =
+    const unsaved: Unsaved<T['draft']> | undefined =
       this.draftChanged() || this.nameChanged()
         ? {
             revision: this.revision,
@@ -497,4 +515,10 @@ export class GuideEditor {
       this.keepFailed.set(true);
     }
   }
+}
+
+@Injectable()
+export class GuideEditor extends DraftEditor<Guide> {
+  protected readonly kind = 'guide';
+  readonly guide = this.item;
 }

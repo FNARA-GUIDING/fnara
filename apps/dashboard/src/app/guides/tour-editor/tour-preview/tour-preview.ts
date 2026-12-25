@@ -9,11 +9,13 @@ import { PreviewFrame } from '../../../ui/preview-frame/preview-frame';
 import { previewInput } from './preview-input';
 
 /**
- * The pages that are drawn into. A desktop one is only as large as the card needs, so its text stays readable when it
- * is made smaller to fit; a large card needs more. Both have the same shape, so the box does not change its height.
- * The phone one is as narrow as a phone, where the SDK draws the card narrower and may put it on another side.
+ * The pages that are drawn into. They are as high as a real window: the SDK limits a picture to a part of that, and a
+ * long card to all of it, so a lower page would draw them smaller than visitors see them. Only the part around the
+ * card is shown. A desktop one is no wider than the card needs, so its text stays readable when it is made smaller to
+ * fit; a large card needs more. The phone one is as large as the page of a phone, where the SDK draws the card narrower
+ * and may put it on another side.
  */
-const SIZES = { desktop: { width: 560, height: 448 }, large: { width: 720, height: 576 }, phone: { width: 390, height: 640 } } as const;
+const SIZES = { desktop: { width: 560, height: 900 }, large: { width: 720, height: 900 }, phone: { width: 390, height: 740 } } as const;
 type Device = 'desktop' | 'phone';
 
 /** The top bar of the dashboard, under which the preview stays. */

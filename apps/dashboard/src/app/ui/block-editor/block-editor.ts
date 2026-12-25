@@ -144,8 +144,8 @@ export class BlockEditor {
     try {
       const picture = await this.choosePicture()?.();
       if (!picture) return;
-      if (isGone()) this.toasts.show('The picture was not added, because the guide changed meanwhile.');
-      else this.edit(block, picture);
+      if (isGone()) this.toasts.show('The picture was not added, because the content changed meanwhile.');
+      else this.edit(block, { url: picture.url, alt: picture.alt });
     } catch {
       if (!isGone()) this.failedPicture.set(block.id);
     }

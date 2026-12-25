@@ -213,9 +213,10 @@ export class PublishPage {
     return this.data.hasValue() ? this.data.value().items.find(({ id, type }) => id === itemId && type === 'tour') : undefined;
   }
 
-  /** Where to fix it. Null for articles and updates, which have no page yet. */
+  /** Where to fix it. Null for articles, which have no page yet. */
   protected fixLink(itemId: string, path: string): string | null {
     const item = this.data.hasValue() ? this.data.value().items.find(({ id }) => id === itemId) : undefined;
+    if (item?.kind === 'update') return this.current.url(`updates/${itemId}`);
     if (item?.kind !== 'guide') return null;
     return this.current.url(`guides/${itemId}${path.startsWith('targeting') ? '/audience' : ''}`);
   }
