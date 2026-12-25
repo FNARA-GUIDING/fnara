@@ -506,6 +506,54 @@ test('"Check again" keeps the focus in the list', async ({ page }) => {
   backend.unchecked = false;
   await again.press('Enter');
   await expect(again).toHaveCount(0);
+  await expect(main(page).getByRole('group', { name: 'Check and publish' })).toBeFocused();
+});
+
+/** More than a screen full of changes. */
+const long = (backend: PublishBackend) => void (backend.articles = Array.from({ length: 11 }, (_, i) => content(100 + i, `Article ${i}`)));
+const scrolled = (page: Page) => page.evaluate(() => scrollY);
+
+test('"Check again" leaves the page where it is, and Tab finds it again', async ({ page }) => {
+  const backend = await open(page, (it) => {
+    long(it);
+    it.unchecked = true;
+  });
+  const again = main(page).getByRole('button', { name: 'Check again' });
+  await again.scrollIntoViewIfNeeded();
+  const before = await scrolled(page);
+  expect(before).toBeGreaterThan(500);
+  const checks = () => backend.calls.filter((call) => call === 'POST publish/check').length;
+  const made = checks();
+  await again.click();
+  await expect.poll(checks).toBeGreaterThan(made);
+  await expect(again).toBeVisible();
+  expect(await scrolled(page)).toBeGreaterThan(before - 250);
+  await page.keyboard.press('Tab');
+  await expect(again).toBeFocused();
+});
+
+test('discarding far down a long list leaves the page there', async ({ page }) => {
+  await open(page, long);
+  const discard = main(page).getByRole('button', { name: 'Discard changes to Article 10' });
+  await discard.click();
+  const before = await scrolled(page);
+  expect(before).toBeGreaterThan(500);
+  await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(discard).toHaveCount(0);
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
+  expect(await scrolled(page)).toBeGreaterThan(before - 300);
+});
+
+test('the focus comes to the list when the link in the top bar that had it goes', async ({ page }) => {
+  let go!: () => void;
+  const backend = await open(page, (it) => void (it.held = new Promise((resolve) => (go = resolve))));
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  await publish(page).press('Enter');
+  await expect.poll(() => backend.published.length).toBe(1);
+  const link = page.getByRole('link', { name: 'Review 2 changes' });
+  await link.focus();
+  go();
+  await expect(page.getByRole('link', { name: 'All changes are live' })).toBeVisible();
   await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
 });
 
