@@ -59,6 +59,20 @@ describe('PictureUploads', () => {
     expect(await sent).toBe('asset-1');
   });
 
+  it('gives up after a minute without progress, not after a minute of sending', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { sent, request } = await send();
+    const failed = expect(sent).rejects.toMatchObject({ code: 'unreachable' });
+    await vi.advanceTimersByTimeAsync(50_000);
+    request.upload.onprogress!({ loaded: 1, total: 4 });
+    await vi.advanceTimersByTimeAsync(50_000);
+    expect(request.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(request.aborted).toBe(true);
+    await failed;
+    vi.useRealTimers();
+  });
+
   it('rejects when storage refuses the file', async () => {
     const { sent, request } = await send();
     request.end(400);

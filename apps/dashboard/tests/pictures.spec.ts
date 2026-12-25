@@ -41,6 +41,9 @@ class Pictures {
   refusal?: string;
   /** The next checks that find no file. */
   missing = 0;
+  /** The next refusals whose answer does not arrive. The API has removed the file by then. */
+  unheard = 0;
+  private removed = false;
   /** The widths of the smaller copies that the check answers with. */
   variants: number[] = [];
 
@@ -56,12 +59,18 @@ class Pictures {
     const { pathname } = new URL(request.url());
     if (pathname.endsWith('/assets')) {
       this.calls.push(`start ${JSON.stringify(request.postDataJSON())}`);
+      this.removed = false;
       return route.fulfill({ status: 201, json: { id: 'asset-1', uploadUrl: 'https://storage.example/asset-1' } });
     }
     this.calls.push('check');
     await this.checking;
     if (this.unreachable-- > 0) return route.abort();
     if (this.missing-- > 0) return route.fulfill({ status: 409, json: { code: 'conflict', message: 'The file has not arrived yet. Upload it first.', fields: [], requestId: 'r' } });
+    if (this.removed) return route.fulfill({ status: 404, json: { code: 'not_found', message: 'Not found.', fields: [], requestId: 'r' } });
+    if (this.refusal && this.unheard-- > 0) {
+      this.removed = true;
+      return route.abort();
+    }
     if (this.refusal) return route.fulfill({ status: 400, json: { code: 'invalid_input', message: 'No.', fields: [{ path: 'file', message: this.refusal }], requestId: 'r' } });
     return route.fulfill({ json: { id: 'asset-1', url: address, type: 'image/png', size: png.length, width: 1, height: 1, variants: this.variants.map((width) => ({ width, url: copy(width) })) } });
   }
@@ -153,7 +162,7 @@ for (const [widths, stored] of [
   });
 }
 
-test('a picture that is only decoration is saved without a description, and replacing asks with that', async ({ page }) => {
+test('a picture that is only decoration is saved without a description, and a new file starts without either', async ({ page }) => {
   const { images } = await open(page);
   await addBlock(page);
   await give(page);
@@ -166,9 +175,123 @@ test('a picture that is only decoration is saved without a description, and repl
 
   await button(page, 'Replace picture').click();
   await give(page);
-  await expect(dialog(page).getByLabel('Only decoration')).toBeChecked();
+  await expect(dialog(page).getByLabel('Only decoration')).not.toBeChecked();
+  await expect(alt(page)).toHaveValue('');
   await button(page, 'Cancel').click();
   await expect(button(page, 'Replace picture')).toBeFocused();
+});
+
+test('the description of a picture that is replaced is not taken over', async ({ page }) => {
+  const { images } = await open(page);
+  await addBlock(page);
+  await give(page);
+  await alt(page).fill('A red boat');
+  await button(page, 'Add picture').click();
+  await button(page, 'Replace picture').click();
+  await give(page);
+  await expect(alt(page)).toHaveValue('');
+  // Pressed at once: nothing is added with words about the other picture.
+  await button(page, 'Add picture').click();
+  await expect(dialog(page).getByRole('alert')).toHaveText('Describe the picture, or say that it is only decoration.');
+  await button(page, 'Cancel').click();
+  await expect.poll(() => images()[0]).toEqual([{ url: address, alt: 'A red boat' }]);
+});
+
+test('a refusal that was not heard is heard at the next try', async ({ page }) => {
+  const { pictures } = await open(page);
+  await addBlock(page);
+  pictures.refusal = 'Use a picture of at most 50 megapixels.';
+  pictures.unheard = 1;
+  await give(page);
+  await button(page, 'Try again').click();
+  // Its row is gone, so there is nothing to check: the file has to go again.
+  await expect(dialog(page).getByRole('alert')).toHaveText('Not found.');
+  pictures.calls.length = 0;
+  await button(page, 'Try again').click();
+  await expect(dialog(page).getByRole('alert')).toHaveText('“boat.png” was not added. Use a picture of at most 50 megapixels.');
+  expect(pictures.calls.map((call) => call.split(' ')[0])).toEqual(['start', 'put', 'check']);
+});
+
+test('a press beside the dialog closes it only while no file is chosen', async ({ page }) => {
+  const { pictures } = await open(page);
+  const beside = () => page.mouse.click(5, 5);
+  await addBlock(page);
+  await beside();
+  await expect(dialog(page)).toBeHidden();
+
+  await button(page, 'Choose picture').click();
+  const stored = gate();
+  const checked = gate();
+  pictures.storage = stored.released;
+  pictures.checking = checked.released;
+  pictures.unreachable = 1;
+  await give(page);
+  await expect(dialog(page).getByRole('progressbar', { name: 'Uploading the picture' })).toBeVisible();
+  await beside();
+  await expect(dialog(page)).toBeVisible();
+  stored.release();
+  await expect(dialog(page).getByRole('progressbar', { name: 'Checking the picture' })).toBeVisible();
+  await beside();
+  await expect(dialog(page)).toBeVisible();
+  checked.release();
+  await expect(button(page, 'Try again')).toBeVisible();
+  await beside();
+  await button(page, 'Try again').click();
+  await alt(page).fill('A boat');
+  await beside();
+  await expect(alt(page)).toHaveValue('A boat');
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toBeHidden();
+});
+
+test('a check that takes over a minute, and an upload that stands still for one, can be tried again', async ({ page }) => {
+  await page.clock.install();
+  const { pictures } = await open(page);
+  await addBlock(page);
+  const checked = gate();
+  pictures.checking = checked.released;
+  await give(page);
+  await expect.poll(() => pictures.calls).toContain('check');
+  await page.clock.fastForward(55_000);
+  await expect(dialog(page).getByRole('progressbar', { name: 'Checking the picture' })).toBeVisible();
+  await page.clock.fastForward(10_000);
+  await expect(dialog(page).getByRole('alert')).toHaveText('We could not reach the server. Check your connection and try again.');
+  await expect(button(page, 'Try again')).toBeVisible();
+  checked.release();
+
+  await button(page, 'Cancel').click();
+  await button(page, 'Choose picture').click();
+  const stored = gate();
+  pictures.storage = stored.released;
+  pictures.calls.length = 0;
+  await give(page);
+  await expect.poll(() => pictures.calls.length).toBe(2);
+  await page.clock.fastForward(65_000);
+  await expect(dialog(page).getByRole('alert')).toHaveText('The file could not be sent. Check your connection and try again.');
+  await expect(button(page, 'Try again')).toBeVisible();
+  stored.release();
+});
+
+test('a link or a picture that is dragged from another page does not take the person away', async ({ page }) => {
+  await open(page);
+  await addBlock(page);
+  const drop = (selector: string) =>
+    page.locator(selector).evaluate((target) => {
+      const data = new DataTransfer();
+      data.setData('text/uri-list', 'https://elsewhere.example/boat.png');
+      return ['dragover', 'drop'].map((type) => {
+        const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data });
+        target.dispatchEvent(event);
+        return event.defaultPrevented;
+      });
+    });
+  for (const selector of ['app-picture-dialog dialog header', 'app-picture-dialog [data-drop]']) {
+    await button(page, 'Cancel').click();
+    await button(page, 'Choose picture').click();
+    await expect(dialog(page).getByRole('alert')).toHaveCount(0);
+    expect(await drop(selector)).toEqual([true, true]);
+    await expect(dialog(page).getByRole('alert')).toHaveText('Only files can be dropped here.');
+  }
 });
 
 test('a file that cannot be used is refused in words, before anything is sent', async ({ page }) => {

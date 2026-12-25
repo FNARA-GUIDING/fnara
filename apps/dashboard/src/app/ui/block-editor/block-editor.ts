@@ -58,10 +58,10 @@ export class BlockEditor {
   /** The person asks to load `guides` again. */
   readonly retryGuides = output<void>();
   /**
-   * Asks for a picture in place of the one given, or null when the person changes their mind. When it rejects, the
-   * block says that it failed. Without it, no pictures can be added.
+   * Asks for a picture and its description, or null when the person changes their mind. When it rejects, the block
+   * says that it failed. Without it, no pictures can be added.
    */
-  readonly choosePicture = input<(now: ChosenPicture) => Promise<ChosenPicture | null>>();
+  readonly choosePicture = input<() => Promise<ChosenPicture | null>>();
 
   private readonly toasts = inject(Toasts);
   private readonly announcer = inject(LiveAnnouncer);
@@ -141,7 +141,7 @@ export class BlockEditor {
     const isGone = () => this.destroyRef.destroyed || this.message() !== message;
     this.failedPicture.set(null);
     try {
-      const picture = await this.choosePicture()?.({ url: block.url, alt: block.alt });
+      const picture = await this.choosePicture()?.();
       if (picture && !isGone()) this.edit(block, picture);
     } catch {
       if (!isGone()) this.failedPicture.set(block.id);

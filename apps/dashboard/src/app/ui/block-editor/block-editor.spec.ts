@@ -13,7 +13,7 @@ const next: Block = { type: 'button', id: 'next', label: 'Next', style: 'primary
 class Host {
   readonly steps = { a: signal<Block[]>([title, next]), b: signal<Block[]>([{ type: 'divider', id: 'line' }]) };
   readonly step = signal<'a' | 'b' | null>('a');
-  readonly choosePicture = signal<((now: ChosenPicture) => Promise<ChosenPicture | null>) | undefined>(undefined);
+  readonly choosePicture = signal<(() => Promise<ChosenPicture | null>) | undefined>(undefined);
 }
 
 describe('BlockEditor', () => {
@@ -129,13 +129,12 @@ describe('BlockEditor', () => {
     expect(editor().blocks()[1]).toMatchObject({ type: 'image', url: 'https://files.example/a.png', alt: 'A boat' });
   });
 
-  it('asks with what is there now, and takes the address and the description', async () => {
+  it('takes the address and the description of the picture that replaces one', async () => {
     const choosePicture = vi.fn().mockResolvedValue({ url: 'https://files.example/b.png', alt: '' });
     await show([{ type: 'image', id: 'pic', url: 'https://files.example/a.png', alt: 'A boat' }], { choosePicture });
     await open('pic');
     [...el().querySelectorAll('button')].find((b) => b.textContent!.includes('Replace picture'))!.click();
     await fixture.whenStable();
-    expect(choosePicture).toHaveBeenCalledWith({ url: 'https://files.example/a.png', alt: 'A boat' });
     expect(editor().blocks()).toEqual([{ type: 'image', id: 'pic', url: 'https://files.example/b.png', alt: '' }]);
   });
 

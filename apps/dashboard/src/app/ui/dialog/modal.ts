@@ -1,4 +1,4 @@
-import { Directive, ElementRef, afterNextRender, inject, output } from '@angular/core';
+import { Directive, ElementRef, afterNextRender, inject, input, output } from '@angular/core';
 
 /**
  * `<dialog appModal>` opens as soon as it is in the page. The browser keeps the focus inside, closes on Escape and gives the
@@ -11,6 +11,8 @@ import { Directive, ElementRef, afterNextRender, inject, output } from '@angular
   host: { '(close)': 'closed.emit()', '(mousedown)': 'closeOnBackdrop($event)' },
 })
 export class Modal {
+  /** Whether a press beside the dialog closes it. Escape always does. */
+  readonly backdropCloses = input(true);
   readonly closed = output<void>();
   private readonly dialog: HTMLDialogElement = inject(ElementRef).nativeElement;
 
@@ -24,6 +26,6 @@ export class Modal {
 
   /** The dialog has no padding of its own, so only a press beside it lands on the element itself. */
   protected closeOnBackdrop(event: MouseEvent): void {
-    if (event.target === this.dialog) this.close();
+    if (event.target === this.dialog && this.backdropCloses()) this.close();
   }
 }

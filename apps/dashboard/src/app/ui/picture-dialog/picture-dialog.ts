@@ -42,7 +42,7 @@ const LIMITS = `${TYPES.slice(0, -1).map((type) => NAMES[type]).join(', ')} or $
 
 /**
  * Asks for a picture: the person uploads a file of theirs to the workspace and says what it shows. Put one
- * `<app-picture-dialog #pictures />` on a page of a workspace, and call `pictures.ask(current, width)`. Whoever may see the
+ * `<app-picture-dialog #pictures />` on a page of a workspace, and call `pictures.ask(width)`. Whoever may see the
  * page may upload, as in the API: every member of the workspace.
  */
 @Component({
@@ -50,7 +50,7 @@ const LIMITS = `${TYPES.slice(0, -1).map((type) => NAMES[type]).join(', ')} or $
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ButtonModule, Dialog, Icon, InputTextModule],
   templateUrl: './picture-dialog.html',
-  // A file that is dropped beside the target would open in place of the page.
+  // What is dropped beside the target, such as a file or a link, would open in place of the page.
   host: { '(window:dragover)': 'keepPage($event)', '(window:drop)': 'keepPage($event)' },
 })
 export class PictureDialog {
@@ -80,16 +80,16 @@ export class PictureDialog {
   }
 
   /**
-   * The picture the person chose, or null when they changed their mind or left the page. `now` is what is there to be
-   * replaced, with an empty `url` when there is nothing yet. `width`: how many pixels of a screen the picture has to
-   * fill where it goes. The address is that of the smallest copy that is sharp enough there.
+   * The picture the person chose, or null when they changed their mind or left the page. `width`: how many pixels of a
+   * screen the picture has to fill where it goes. The address is that of the smallest copy that is sharp enough there.
+   * The description starts empty, also for a replacement: the old one was about another picture.
    */
-  ask(now: ChosenPicture, width: number): Promise<ChosenPicture | null> {
+  ask(width: number): Promise<ChosenPicture | null> {
     this.finish(null);
     this.width = width;
     this.result = null;
-    this.alt.set(now.alt);
-    this.decorative.set(!!now.url && !now.alt);
+    this.alt.set('');
+    this.decorative.set(false);
     this.undescribed.set(false);
     this.dragging.set(false);
     this.stage.set({ at: 'choose' });
@@ -128,7 +128,11 @@ export class PictureDialog {
   }
 
   protected keepPage(event: DragEvent): void {
-    if (this.open() && event.dataTransfer?.types.includes('Files')) event.preventDefault();
+    if (!this.open()) return;
+    event.preventDefault();
+    if (event.type === 'drop' && this.stage().at === 'choose' && !event.dataTransfer?.types.includes('Files')) {
+      this.stage.set({ at: 'choose', problem: 'Only files can be dropped here.' });
+    }
   }
 
   protected retry(stage: Extract<Stage, { at: 'failed' }>): void {
@@ -186,8 +190,9 @@ export class PictureDialog {
         this.go({ at: 'choose', problem: `“${name}” was not added. ${error.fields[0]?.message ?? error.message}` });
         return;
       }
-      // A conflict means that the file did not arrive after all.
-      const arrived = error instanceof ApiFailure && error.code === 'conflict' ? undefined : sent;
+      // A conflict means that the file did not arrive after all. Not found: the API refused it and removed it, and that
+      // answer was lost. Sent again, it is refused in words.
+      const arrived = error instanceof ApiFailure && (error.code === 'conflict' || error.code === 'not_found') ? undefined : sent;
       this.go({ at: 'failed', file, sent: arrived, problem: failureMessage(error) });
     }
   }

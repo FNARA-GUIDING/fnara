@@ -9,7 +9,7 @@ import { BlockEditor } from '../../ui/block-editor/block-editor';
 import { EditorFrame } from '../../ui/editor-frame/editor-frame';
 import { Icon } from '../../ui/icon/icon';
 import { Panel } from '../../ui/panel/panel';
-import { type ChosenPicture, PictureDialog } from '../../ui/picture-dialog/picture-dialog';
+import { PictureDialog } from '../../ui/picture-dialog/picture-dialog';
 import { type Toast, Toasts } from '../../ui/toasts/toasts';
 import { type Draft, GuideEditor } from '../guide-editor';
 import { MAX_STEPS, copyStep, insertStep, moveStep, newStep, stepName } from './steps';
@@ -69,7 +69,7 @@ export class TourEditor {
   protected readonly guidesState = computed(() => (this.guideList.isLoading() ? 'loading' : this.guideList.error() ? 'failed' : 'ready'));
   private readonly frame = viewChild.required(EditorFrame);
   private readonly pictures = viewChild.required(PictureDialog);
-  protected readonly choosePicture = (now: ChosenPicture) => this.pictures().ask(now, PICTURE_WIDTH);
+  protected readonly choosePicture = () => this.pictures().ask(PICTURE_WIDTH);
 
   /** The time stamp of the press that deleted the last step. */
   private deletedAt = -Infinity;

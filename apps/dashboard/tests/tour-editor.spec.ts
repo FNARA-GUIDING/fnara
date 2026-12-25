@@ -431,23 +431,34 @@ for (const [width, height] of [[1280, 800], [390, 600]] as const) {
   });
 }
 
-test('a press that comes a while after an arrow moved away is taken as it is', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await open(page, { ...three(), steps: ['One', 'Two', 'Three', 'Four'].map((title, i) => plain(`s${i}`, title)) });
-  await choose(rows(page).nth(1));
-  await expect(stepHeading(page, 'Step 2 of 4')).toBeVisible();
-  const setTime = await pressTime(page);
-  const box = (await button(page, 'Move step up').boundingBox())!;
-  const at = { x: box.x + box.width - 4, y: box.y + box.height - 4 };
-  await page.mouse.click(at.x, at.y);
-  await expect(rows(page).first()).toContainText('Two');
-  await page.getByRole('button', { name: 'Title: Two' }).click();
-  await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Second');
-  const there = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)!.closest('[data-step]')!.textContent!.trim(), at);
-  await setTime(13_000);
-  await page.mouse.click(at.x, at.y);
-  await expect(page.locator('app-tour-editor [data-step][aria-current]')).toHaveText(there);
-});
+for (const [wait, taken] of [
+  [990, false],
+  [1010, true],
+] as const) {
+  test(`a press ${wait} ms after an arrow moved away is ${taken ? 'taken as it is' : 'still meant for the arrow'}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, { ...three(), steps: ['One', 'Two', 'Three', 'Four'].map((title, i) => plain(`s${i}`, title)) });
+    await choose(rows(page).nth(1));
+    await expect(stepHeading(page, 'Step 2 of 4')).toBeVisible();
+    const setTime = await pressTime(page);
+    const box = (await button(page, 'Move step up').boundingBox())!;
+    const at = { x: box.x + box.width - 4, y: box.y + box.height - 4 };
+    await page.mouse.click(at.x, at.y);
+    await expect(rows(page).first()).toContainText('Two');
+    await page.getByRole('button', { name: 'Title: Two' }).click();
+    await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Second');
+    const there = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)!.closest('[data-step]')!.textContent!.trim(), at);
+    await setTime(10_000 + wait);
+    await page.mouse.click(at.x, at.y);
+    await drawn(page);
+    const current = page.locator('app-tour-editor [data-step][aria-current]');
+    if (taken) await expect(current).toHaveText(there);
+    else {
+      expect(there).not.toContain('Second');
+      await expect(current).toContainText('Second');
+    }
+  });
+}
 
 test('a page that cannot bring the arrow back stays where it is', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });

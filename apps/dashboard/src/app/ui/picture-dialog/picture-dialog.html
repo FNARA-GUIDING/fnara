@@ -1,5 +1,6 @@
 @if (open()) {
-  <app-dialog heading="Add a picture" (closed)="closed()">
+  <!-- With a file chosen, a press beside the dialog would lose the upload and what was typed. -->
+  <app-dialog heading="Add a picture" [backdropCloses]="stage().at === 'choose'" (closed)="closed()">
     @let now = stage();
     <p class="sr-only" role="status">
       @switch (now.at) {
