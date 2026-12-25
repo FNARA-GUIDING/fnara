@@ -2,13 +2,15 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { AnnouncementEditor } from '../announcement-editor/announcement-editor';
 import { GuideEditor } from '../guide-editor';
 import { GuideSoon } from '../guide-soon/guide-soon';
+import { HotspotEditor } from '../hotspot-editor/hotspot-editor';
+import { SurveyEditor } from '../survey-editor/survey-editor';
 import { TourEditor } from '../tour-editor/tour-editor';
 
 /** The "Content" tab: the editor of the guide's type, as far as there is one. */
 @Component({
   selector: 'app-guide-content',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AnnouncementEditor, GuideSoon, TourEditor],
+  imports: [AnnouncementEditor, GuideSoon, HotspotEditor, SurveyEditor, TourEditor],
   templateUrl: './guide-content.html',
   host: { class: 'block min-w-0' },
 })

@@ -1,0 +1,45 @@
+<app-editor-frame listName="questions" [contentName]="contentName()">
+  <app-part-list
+    frameList
+    heading="Questions"
+    noun="question"
+    [parts]="parts"
+    [kinds]="kinds"
+    [copy]="copy"
+    [nameOf]="nameOf"
+    [problemOf]="problemOf"
+    [max]="max"
+    [version]="editor.draftReplaced()"
+  />
+
+  <!-- Under the list: it is not of the question that is chosen. -->
+  <app-panel frameList class="mt-5" heading="At the end">
+    @let isEmpty = !content()?.thankYou?.trim();
+    <div class="field">
+      <label for="survey-thanks">Thank-you message</label>
+      <textarea
+        #thanks
+        pTextarea
+        id="survey-thanks"
+        rows="3"
+        maxlength="1000"
+        dir="auto"
+        aria-describedby="survey-thanks-hint"
+        [attr.aria-invalid]="isEmpty || null"
+        [value]="content()?.thankYou ?? ''"
+        (input)="thank(thanks.value)"
+      ></textarea>
+      <p [class]="isEmpty ? 'field-error' : 'hint'" id="survey-thanks-hint">{{ isEmpty ? 'Write one. The guide cannot be published without it.' : 'After the last question.' }}</p>
+    </div>
+  </app-panel>
+
+  @if (parts.selected(); as question) {
+    <app-panel [heading]="contentName()!">
+      <span panelEnd class="text-ink-muted">{{ types[question.type].label }}</span>
+      <!-- New controls for each question: a key that comes just as another one is picked must not stay in a field of that one. -->
+      @for (id of [question.id]; track id) {
+        <app-question-fields [question]="question" (changed)="edit(id, $event)" />
+      }
+    </app-panel>
+  }
+</app-editor-frame>
