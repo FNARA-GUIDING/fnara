@@ -117,7 +117,8 @@ hover stays open. A touch moves no slider, and frames and the controls of a vide
 acts on those by itself. One that appears while picking is covered within about a second. Alt+Shift+P starts picking
 without moving the mouse or the focus. A key or a press that began while picking stays unheard until it ends, also when
 the picking or the session ends first: a held Enter that saved presses nothing of the site, and a held Escape closes no
-dialog.
+dialog. The other way round, the page hears the end of what it heard begin: the release of a modifier such as Alt, or of
+a mouse button held since before picking, which chooses nothing.
 
 **What still reaches the website:** Tab, shortcuts with Ctrl, Alt or Meta, scrolling, and the events `pointerrawupdate`
 and `gotpointercapture`. A listener that the site's own scripts put on `window` in the capture phase before the studio
@@ -139,7 +140,8 @@ focus stays on the button that says so.
 
 **Words of the page.** Some selectors find an element by its name or text, or by its `id`, `name`, `aria-label` or
 `data-testid`. They are saved with the guide, and the release file of a published guide is public. So the choice says
-which of these words it uses, each one whole, to pick something else when they name a person or are private.
+which of these words it uses, each one whole, to pick something else when they name a person or are private. A long list
+scrolls, also with the arrow keys once it has the focus.
 
 **An element that leaves the page** is said, while picking and after the choice. An equal element rendered in its place
 takes over: one of the same kind with the same whole name. A large part (more than 100 elements inside) and an element

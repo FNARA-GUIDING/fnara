@@ -29,6 +29,9 @@ const PRESS_ENDS = new Set([
 /** Also kept from their own effect. Not the touch events: the page must still scroll, and a tap must still click. */
 const PREVENTED = new Set(['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'dragstart', 'selectstart', 'submit']);
 
+/** How long after a release a click of the same press can still come, such as after a tap. */
+const CLICK_MS = 500;
+
 /** A finger moves these as soon as it touches them, unless the touch itself is prevented. Then there is no click. */
 const MOVES_BY_TOUCH = 'input[type=range]';
 
@@ -72,8 +75,12 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   let note = '';
   /** Where the mouse was last, for the key that starts picking without moving it. */
   let lastPointed: Element | null | undefined;
-  /** A press began while picking: what is left of it is not for the site, also when the picking ends before it does. */
-  let pressed = false;
+  /**
+   * Who heard the press begin that is going on. That one hears it end, also when the picking starts or ends before it
+   * does. None between presses: a click can come without a press, as from a screen reader.
+   */
+  let press: 'picker' | 'site' | undefined;
+  let over: ReturnType<typeof setTimeout> | undefined;
   /** The keys that were stopped and are still held, by `code`. */
   const down = new Set<string>();
 
@@ -270,10 +277,20 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
 
   function onPage(event: Event): void {
     if (!event.isTrusted) return;
-    if (event.type === 'pointerdown') pressed = holdsPage();
-    if (fromBar(event)) return keepFromSite(event);
+    const ours = fromBar(event);
+    if (event.type === 'pointerdown') {
+      clearTimeout(over);
+      press = holdsPage() ? 'picker' : ours ? undefined : 'site';
+    } else if (press && event.type !== 'mousedown' && endsPress(event)) {
+      // Not at once: what else comes of this press, a `dblclick` or a menu, comes right after its click.
+      clearTimeout(over);
+      over = setTimeout(() => (press = undefined), event.type === 'click' ? 0 : CLICK_MS);
+    }
+    if (ours) return keepFromSite(event);
+    // The site heard this press begin, before the picking did: its end is the site's, and chooses nothing.
+    if (holdsPage() && press === 'site' && endsPress(event)) return;
     if (!holdsPage()) {
-      if (pressed && endsPress(event)) {
+      if (press === 'picker' && endsPress(event)) {
         event.stopImmediatePropagation();
         if (PREVENTED.has(event.type) && event.cancelable) event.preventDefault();
       } else if (enabled && event.type === 'pointermove') lastPointed = targetOf(event);
@@ -323,7 +340,8 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
       return event.stopImmediatePropagation();
     }
     if (ours && type === 'keydown' && (key === 'Enter' || key === ' ')) down.add(code);
-    if (!enabled) return;
+    // A release that is not of a stopped key: the site heard the key go down, a modifier for example.
+    if (!enabled || (type === 'keyup' && !ours)) return;
     const starts = event.altKey && event.shiftKey && event.code === 'KeyP';
     if (!holdsPage()) {
       if (!starts) return;
@@ -332,8 +350,9 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
       return;
     }
     const action = starts ? undefined : actionOf(key);
-    // On a button of the bar, Enter and Space press it.
-    if (ours && !starts && (!action || key === 'Enter' || key === ' ')) return;
+    // On a button of the bar, Enter and Space press it. In the published words, the arrows scroll.
+    const scrolls = key.startsWith('Arrow') && (event.composedPath()[0] as Element).classList.contains('personal');
+    if (ours && !starts && (!action || key === 'Enter' || key === ' ' || scrolls)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (type !== 'keydown' || event.repeat) return;

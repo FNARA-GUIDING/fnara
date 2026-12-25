@@ -26,6 +26,10 @@ export function createTools(root: ShadowRoot, container: HTMLElement, act: (acti
   const element = line('element', 'auto');
   const grade = line('grade');
   const personal = line('personal');
+  // It can be long, and then it scrolls: also with the keyboard.
+  personal.element.tabIndex = 0;
+  personal.element.setAttribute('role', 'group');
+  personal.element.setAttribute('aria-label', PICK.published);
   const note = line('note');
   const actions = document.createElement('div');
   actions.className = 'actions';
@@ -70,8 +74,8 @@ export function createTools(root: ShadowRoot, container: HTMLElement, act: (acti
       save.setAttribute('aria-disabled', String(mode === 'saving'));
       cancel.hidden = !picking && mode !== 'chosen';
       move.textContent = barIsUp ? PICK.barDown : PICK.barUp;
-      // The button that had the focus may be gone: the main one of what comes next takes it.
-      if (focused instanceof HTMLButtonElement && actions.contains(focused) && focused.hidden) {
+      // What had the focus may be gone: the main button of what comes next takes it.
+      if (focused instanceof HTMLElement && (actions.contains(focused) || focused === personal.element) && focused.hidden) {
         [save, choose, pick, move].find((each) => !each.hidden)?.focus();
       }
     },

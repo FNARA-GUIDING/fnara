@@ -57,6 +57,7 @@ export const PICK = {
   parent: 'Parent',
   child: 'Child',
   choose: 'Choose',
+  published: 'Published words',
   cancel: 'Cancel',
   save: 'Save',
   saving: 'Saving…',

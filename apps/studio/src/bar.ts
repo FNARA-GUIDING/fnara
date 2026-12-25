@@ -29,12 +29,13 @@ p{margin:0;overflow-wrap:anywhere}
 .tools{flex:1 1 100%;order:1;display:grid;gap:6px}
 .tools .actions{justify-content:flex-start;margin:0}
 .element,.grade{font-weight:600}
+.personal{max-height:80px;overflow:auto}
 .compact .label,.compact .name,.compact .time:not(.soon){display:none}
 .actions{display:flex;flex-wrap:wrap;gap:8px;order:2;margin-inline-start:auto}
 button{min-height:36px;padding:4px 14px;font:inherit;font-weight:600;color:var(--fnara-color-accent);background:var(--fnara-color-bg);border:1px solid currentColor;border-radius:8px;cursor:pointer}
 button:hover{text-decoration:underline}
 button:disabled,button[aria-disabled=true]{cursor:default;opacity:.6;text-decoration:none}
-button:focus-visible,.bar:focus-visible{outline:2px solid var(--fnara-color-accent);outline-offset:2px}
+button:focus-visible,.bar:focus-visible,.personal:focus-visible{outline:2px solid var(--fnara-color-accent);outline-offset:2px}
 .status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media (prefers-reduced-motion:no-preference){.bar{animation:in .18s ease-out}@keyframes in{from{opacity:0}}}
 @media (forced-colors:active){.bar{border-color:CanvasText}}

@@ -1130,6 +1130,97 @@ test('the focus stays on Save while saving, and then goes to what is next', asyn
   expect(api.calls.filter(({ path }) => path === 'element')).toHaveLength(1);
 });
 
+/** What the site hears of the keys, with each key named. */
+async function listenKeys(page: Page) {
+  await page.evaluate(() => {
+    const keys: string[] = [];
+    Object.assign(window, { keys });
+    for (const type of ['keydown', 'keyup']) document.addEventListener(type, (e) => keys.push(`${type} ${(e as KeyboardEvent).key}`), true);
+  });
+  return () => page.evaluate(() => (window as unknown as { keys: string[] }).keys.splice(0));
+}
+
+test('a key that the website heard go down is also heard going up', async ({ page, baseURL }) => {
+  await open(page, baseURL!);
+  await newProject(page).focus();
+  const keys = await listenKeys(page);
+  await page.keyboard.press('Alt+Shift+P');
+  await expect(button(page, 'Choose')).toBeVisible();
+  expect(await keys()).toEqual(['keydown Alt', 'keydown Shift', 'keyup Shift', 'keyup Alt']);
+  await page.keyboard.press('Control+c');
+  expect(await keys()).toEqual(['keydown Control', 'keydown c', 'keyup c', 'keyup Control']);
+});
+
+test('a press that began before picking ends for the website, and chooses nothing', async ({ page, baseURL }) => {
+  await open(page, baseURL!);
+  await newProject(page).focus();
+  const heard = await listen(page);
+  await newProject(page).hover();
+  await page.mouse.down();
+  await page.keyboard.press('Alt+Shift+P');
+  await expect(button(page, 'Choose')).toBeVisible();
+  await page.mouse.up();
+  for (const type of ['pointerdown', 'pointerup', 'mouseup', 'click']) expect(await heard()).toContain(type);
+  await expect(button(page, 'Choose')).toBeVisible();
+  await expect(button(page, 'Save')).toBeHidden();
+  // The next press is one of picking.
+  await page.getByRole('link', { name: 'Projects' }).click();
+  await expect(chosen(page)).toHaveText('Chosen: Link “Projects”');
+});
+
+test('a click without a press is the website’s after a choice by mouse', async ({ page, baseURL }) => {
+  // Before the studio, so it can keep a `pointerdown` from it: as a screen reader or voice control, which send none.
+  await page.addInitScript(() => addEventListener('pointerdown', (e) => 'silent' in window && e.stopImmediatePropagation(), true));
+  await open(page, baseURL!);
+  await picking(page);
+  await page.getByRole('link', { name: 'Projects' }).click();
+  await expect(button(page, 'Save')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Pick element')).toBeVisible();
+  await page.evaluate(() => Object.assign(window, { silent: true }));
+  await newProject(page).click();
+  await expect(form(page)).toBeVisible();
+});
+
+test('a touch that is taken back after the picking ended is not heard by the website', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ hasTouch: true, baseURL: baseURL! });
+  const page = await context.newPage();
+  await open(page, baseURL!);
+  await picking(page);
+  const heard = await listen(page);
+  const box = (await newProject(page).boundingBox())!;
+  const protocol = await context.newCDPSession(page);
+  await protocol.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 5, y: box.y + 5 }] });
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Pick element')).toBeVisible();
+  await protocol.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await heard()).toEqual([]);
+  await context.close();
+});
+
+test('very long published words scroll, and Save and Cancel stay in view', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await open(page, baseURL!);
+  const long = 'Open the conversation with the support team about Anna Berg. '.repeat(14).trim();
+  // At the top, clear of the bar.
+  await page.evaluate((label) => document.querySelector('main')!.insertAdjacentHTML('afterbegin', `<button type="button" aria-label="${label}">?</button>`), long);
+  await picking(page);
+  await page.getByRole('button', { name: long }).click();
+  const personal = studioBar(page).getByRole('group', { name: 'Published words' });
+  await expect(personal).toContainText(`“${long}”`);
+  for (const name of ['Save', 'Cancel']) await expect(button(page, name)).toBeInViewport({ ratio: 1 });
+  const words = await chosen(page).textContent();
+  await personal.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => personal.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await expect(chosen(page)).toHaveText(words!);
+  expect((await new AxeBuilder({ page }).include('#fnara-studio-root').analyze()).violations).toEqual([]);
+  // The focus does not get lost with the words.
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Pick element')).toBeFocused();
+});
+
 test('the files a visitor loads hold no code of the studio', async () => {
   const sdk = fileURLToPath(new URL('.', import.meta.resolve('@fnara/sdk/snippet.html')));
   const read = async (folder: string) =>
