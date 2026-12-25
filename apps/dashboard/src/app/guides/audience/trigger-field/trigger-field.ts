@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, model } from '@angular/core';
 import type { ElementTarget, EventDefinition, Selector, Trigger } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
@@ -39,10 +39,10 @@ const isSelector = (css: string) => {
   host: { class: 'grid gap-4' },
 })
 export class TriggerField {
-  readonly trigger = input.required<Trigger>();
+  /** A model, so that the next event builds on this one also when the page was not drawn in between. */
+  readonly trigger = model.required<Trigger>();
   /** What the site has sent, to choose from. */
   readonly events = input.required<EventDefinition[]>();
-  readonly changed = output<Trigger>();
 
   protected readonly kinds = Object.entries(KINDS);
   protected readonly findBy = FIND_BY;
@@ -67,14 +67,25 @@ export class TriggerField {
   });
 
   protected choose(type: Trigger['type']): void {
-    if (type === 'event') this.changed.emit({ type, name: '' });
-    else if (type === 'click' || type === 'element') this.changed.emit({ type, element: this.target() ?? nothing() });
-    else this.changed.emit({ type });
+    if (type === 'event') this.trigger.set({ type, name: '' });
+    else if (type === 'click' || type === 'element') this.trigger.set({ type, element: this.target() ?? nothing() });
+    else this.trigger.set({ type });
   }
 
   protected find(kind: Selector['kind'], value: string): void {
     // Nobody looked at the page, so we cannot promise more.
     this.setElement({ selectors: [{ kind, value } as Selector], grade: 'fragile' });
+  }
+
+  /** A key can still reach the field of a trigger that was just changed, before the page has removed it. */
+  protected name(name: string): void {
+    if (this.trigger().type === 'event') this.trigger.set({ type: 'event', name });
+  }
+
+  /** The kind as it is now: the one on the page can be a moment old. */
+  protected write(value: string): void {
+    const selector = this.selector();
+    if (selector) this.find(selector.kind, value);
   }
 
   protected forget(): void {
@@ -83,6 +94,6 @@ export class TriggerField {
 
   private setElement(element: ElementTarget): void {
     const { type } = this.trigger();
-    if (type === 'click' || type === 'element') this.changed.emit({ type, element });
+    if (type === 'click' || type === 'element') this.trigger.set({ type, element });
   }
 }
