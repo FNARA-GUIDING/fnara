@@ -17,7 +17,8 @@ export const appConfig: ApplicationConfig = {
         preset: FnaraPreset,
         options: {
           darkModeSelector: DARK_MODE_SELECTOR,
-          cssLayer: { name: 'primeng', order: 'theme, base, primeng, components, utilities' },
+          // PrimeNG puts this order ahead of styles.css, so it has to name the layers that styles.css names.
+          cssLayer: { name: 'primeng', order: 'cdk-resets, theme, base, primeng, components, utilities' },
         },
       },
     }),
