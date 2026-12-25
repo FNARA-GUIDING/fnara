@@ -73,13 +73,14 @@ describe('WebsiteReleases', () => {
   });
 
   it('forgets why a press did not work when a newer release arrives', async () => {
-    get.mockResolvedValue(releases('failed'));
+    // A new object each time, as from the server.
+    get.mockImplementation(async () => releases('failed'));
     post.mockRejectedValue(unreachable);
     const { watch, button, later, text } = await show();
     button('Try again')!.click();
     await later();
     expect(text()).toContain('No answer.');
-    get.mockResolvedValue(releases('failed', 2));
+    get.mockImplementation(async () => releases('failed', 2));
     await watch.refresh();
     await later();
     expect(text()).toContain('Release 2 failed.');
