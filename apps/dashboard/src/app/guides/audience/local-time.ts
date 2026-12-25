@@ -16,3 +16,6 @@ export function zoneText(iso?: string): string {
   const offset = format.formatToParts(iso ? new Date(iso) : new Date()).find(({ type }) => type === 'timeZoneName')?.value;
   return `${format.resolvedOptions().timeZone}, ${offset}`;
 }
+
+/** `Feb 3, 2027, 10:00 AM (Africa/Tunis, GMT+01:00)`. */
+export const dateAndZone = (iso: string) => `${new Date(iso).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })} (${zoneText(iso)})`;

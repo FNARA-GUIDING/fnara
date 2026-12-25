@@ -63,7 +63,7 @@ export class Samples {
   protected readonly fragile: ElementTarget = { selectors: [{ kind: 'css', value: 'main > div:nth-child(2) > div:nth-child(1)' }], grade: 'fragile' };
   protected readonly target = signal<ElementTarget | null>(null);
 
-  protected readonly choosePicture = async () => ({ url: '/favicon.ico', alt: 'The Fnara mark' });
+  protected readonly choosePicture = async () => ({ assetId: 'sample', url: '/favicon.ico', alt: 'The Fnara mark' });
 
   protected archive(): void {
     this.toasts.show('Guide archived', () => this.toasts.show('Guide restored'));

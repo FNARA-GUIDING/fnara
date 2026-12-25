@@ -1,0 +1,82 @@
+<a class="mb-6 inline-flex min-h-6 items-center text-ink" routerLink=".." queryParamsHandling="preserve" [attr.lang]="words().code" [attr.dir]="words().dir">{{ words().all }}</a>
+@if (update(); as update) {
+  <article class="grid gap-5">
+    <div class="grid gap-2.5">
+      <!-- `dir="auto"`: a line without a translation may run the other way. -->
+      <h1 dir="auto" class="text-title-1 font-bold break-words">{{ update.title }}</h1>
+      <div class="flex flex-wrap items-center gap-2 text-small text-ink-muted">
+        <time [attr.datetime]="update.publishAt">{{ dayOf(update.publishAt, page().language.code) }}</time>
+        @for (label of update.labels; track label.id) {
+          <app-label-chip [label]="label" />
+        }
+      </div>
+    </div>
+    @if (update.summary) {
+      <p dir="auto" class="text-title-3 break-words whitespace-pre-line text-ink-muted">{{ update.summary }}</p>
+    }
+    @if (update.cover; as cover) {
+      <img class="max-h-[70vh] w-full object-contain" [style.border-radius.px]="page().theme.radius" [src]="cover.url" [alt]="cover.alt" />
+    }
+    @if (full.hasValue()) {
+      @for (part of blocks(); track part.block.id) {
+        @switch (part.block.type) {
+          @case ('heading') {
+            <h2 dir="auto" class="text-title-2 font-bold break-words">{{ part.block.text }}</h2>
+          }
+          @case ('text') {
+            <p dir="auto" class="break-words whitespace-pre-line">{{ part.block.text }}</p>
+          }
+          @case ('image') {
+            <img class="max-h-[70vh] w-full object-contain" loading="lazy" [style.border-radius.px]="page().theme.radius" [src]="part.block.url" [alt]="part.block.alt" />
+          }
+          @case ('video') {
+            @if (part.video) {
+              <iframe class="aspect-video w-full" [title]="words().video" allow="encrypted-media; fullscreen; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" [src]="part.video"></iframe>
+            }
+          }
+          @case ('button') {
+            @if (part.block.action.type === 'open_page') {
+              <a
+                dir="auto"
+                class="inline-flex min-h-10 max-w-full items-center justify-self-start px-4 py-1 font-medium break-words no-underline"
+                [class]="part.block.style === 'primary' ? '' : 'border border-line-strong text-ink'"
+                [style.background-color]="part.block.style === 'primary' ? page().theme.accentColor : null"
+                [style.color]="part.block.style === 'primary' ? buttonText() : null"
+                [style.border-radius.px]="page().theme.radius * 0.6"
+                [href]="part.block.action.url"
+                [attr.target]="part.block.action.newTab ? '_blank' : null"
+                rel="noopener"
+                >{{ part.block.label }}</a
+              >
+            }
+          }
+          @case ('divider') {
+            <hr class="border-line" />
+          }
+        }
+      }
+    } @else if (full.error()) {
+      <div class="grid justify-items-start gap-3" [attr.lang]="words().code" [attr.dir]="words().dir">
+        <p role="alert">{{ words().failed }}</p>
+        <button type="button" class="min-h-10 rounded-md border border-line-strong px-4 font-medium" (click)="retry()">{{ words().again }}</button>
+      </div>
+    }
+  </article>
+  <div class="mt-8 flex flex-wrap items-center gap-2.5" role="group" [attr.aria-label]="words().opinion" [attr.lang]="words().code" [attr.dir]="words().dir">
+    <span>{{ words().opinion }}</span>
+    @for (entry of faces; track entry.reaction) {
+      <button
+        type="button"
+        class="min-h-10 min-w-12 rounded-md border border-line-strong text-title-3 aria-pressed:border-ink aria-pressed:bg-surface-sunken aria-pressed:ring-1 aria-pressed:ring-ink"
+        [attr.aria-label]="words().reactions[entry.reaction]"
+        [attr.aria-pressed]="reaction() === entry.reaction"
+        (click)="react(entry.reaction)"
+      >
+        {{ entry.face }}
+      </button>
+    }
+    <span role="status">{{ said() }}</span>
+  </div>
+} @else {
+  <h1 class="text-title-2 font-bold" [attr.lang]="words().code" [attr.dir]="words().dir">{{ words().goneUpdate }}</h1>
+}

@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { AnnouncementEditor } from '../announcement-editor/announcement-editor';
 import { GuideEditor } from '../guide-editor';
 import { GuideSoon } from '../guide-soon/guide-soon';
 import { TourEditor } from '../tour-editor/tour-editor';
@@ -7,7 +8,7 @@ import { TourEditor } from '../tour-editor/tour-editor';
 @Component({
   selector: 'app-guide-content',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [GuideSoon, TourEditor],
+  imports: [AnnouncementEditor, GuideSoon, TourEditor],
   templateUrl: './guide-content.html',
   host: { class: 'block min-w-0' },
 })

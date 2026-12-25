@@ -1,0 +1,26 @@
+<!-- `dir="auto"`: a line without a translation may run the other way. -->
+<h1 dir="auto" class="mb-8 text-title-1 font-bold break-words">{{ page().title }}</h1>
+<ul class="grid gap-10">
+  @for (update of updates(); track update.id) {
+    <li class="grid gap-2.5">
+      <div class="flex flex-wrap items-center gap-2 text-small text-ink-muted">
+        <time [attr.datetime]="update.publishAt">{{ dayOf(update.publishAt, page().language.code) }}</time>
+        @for (label of update.labels; track label.id) {
+          <app-label-chip [label]="label" />
+        }
+      </div>
+      <h2 dir="auto" class="text-title-2 font-bold break-words"><a class="text-ink no-underline hover:underline" [routerLink]="[update.id]" queryParamsHandling="preserve">{{ update.title }}</a></h2>
+      @if (update.summary) {
+        <p dir="auto" class="break-words whitespace-pre-line">{{ update.summary }}</p>
+      }
+      @if (update.cover; as cover) {
+        <img class="max-h-[420px] w-full border border-line object-contain" loading="lazy" [style.border-radius.px]="page().theme.radius" [src]="cover.url" [alt]="cover.alt" />
+      }
+    </li>
+  } @empty {
+    <li class="text-ink-muted" [attr.lang]="words().code" [attr.dir]="words().dir">{{ words().none }}</li>
+  }
+</ul>
+@if (hasMore()) {
+  <button type="button" class="mt-10 min-h-10 rounded-md border border-line-strong px-4 font-medium" [attr.lang]="words().code" (click)="more()">{{ words().older }}</button>
+}

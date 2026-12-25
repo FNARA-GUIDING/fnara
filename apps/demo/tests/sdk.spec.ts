@@ -19,10 +19,12 @@ function watchProblems(page: Page): string[] {
 }
 
 for (const path of ['/home', '/ar', '/strict']) {
-  test(`${path} loads the SDK and the example release, and starts a flow from it`, async ({ page }) => {
+  test(`${path} loads the SDK and the example release, and starts a flow from it`, async ({ page, baseURL }) => {
     const problems = watchProblems(page);
+    // `server.mjs` has the articles itself.
+    const served: unknown = JSON.parse(JSON.stringify(release).replaceAll('https://cdn.example.com/articles/', `${baseURL!.replace('localhost', '127.0.0.1')}/articles/`));
     await page.goto(path);
-    await expect.poll(() => acceptedRelease(page)).toEqual(release);
+    await expect.poll(() => acceptedRelease(page)).toEqual(served);
 
     expect(await checklistFileRan(page)).toBe(false);
     await page.evaluate(() => (window as unknown as { Fnara: { start(id: string): void } }).Fnara.start('get-started'));
