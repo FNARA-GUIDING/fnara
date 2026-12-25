@@ -3,14 +3,13 @@
 <html lang="en" data-fnara-preview>
   <head>
     <meta charset="utf-8" />
-    <!-- Nothing but that file runs, and nothing is sent. `localhost`: the pictures of a local setup. -->
+    <!-- Nothing but that file runs, and nothing is sent. Pictures over `http` too: a guide can be published with one. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; img-src https: http://localhost:* http://127.0.0.1:*; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'self'; img-src https: http:; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Preview</title>
-    <link rel="icon" href="data:," />
   </head>
   <body></body>
 </html>

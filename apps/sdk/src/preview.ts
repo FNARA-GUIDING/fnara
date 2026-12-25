@@ -1,7 +1,7 @@
 /**
  * The live preview of the dashboard: one step of a tour, drawn like on a site. A box stands in for the element.
  * It is in a file of its own (`fnara-preview.js`), which no visitor loads. It takes no focus, sends nothing and keeps
- * nothing. Buttons and links do nothing, and the keyboard passes them by. What is edited may be unfinished.
+ * nothing. Buttons and links do nothing, the keyboard passes them by, and they are read out as unavailable. What is edited may be unfinished.
  */
 import type { Block, PreviewInput, TourStep } from '@fnara/contracts';
 import { addStyles, ensureShadowRoot, OVERLAY_ROOT_ID, type Rect } from '@fnara/ui-primitives';
@@ -57,7 +57,15 @@ function isUnfinished(block: Block): boolean {
   return block.type === 'image' && !isPicture(block.url);
 }
 
-function drawParts(step: TourStep, path: string, reader: Reader): HTMLElement[] {
+/** What each picture was drawn from. */
+const pictures = new WeakMap<Element, string>();
+
+/**
+ * `shownPictures` are those in the card now. One drawn from the same address and description stays: a new element
+ * would ask for the address again, also before it is on the page, and one that did not load would flicker. A part
+ * without an address takes its place here, and `same` says which.
+ */
+function drawParts(step: TourStep, path: string, reader: Reader, shownPictures: Element[], same: Map<Element, Element>): HTMLElement[] {
   const parts: HTMLElement[] = [];
   let run: Block[] = [];
   const draw = () => {
@@ -65,12 +73,23 @@ function drawParts(step: TourStep, path: string, reader: Reader): HTMLElement[] 
     run = [];
   };
   for (const block of step.blocks) {
-    if (!isUnfinished(block)) {
-      run.push(block);
-      continue;
-    }
-    draw();
-    parts.push(el('div', 'placeholder', block.type === 'video' ? reader.words.video : (block as { alt: string }).alt));
+    if (isUnfinished(block)) {
+      draw();
+      parts.push(el('div', 'placeholder', block.type === 'video' ? reader.words.video : (block as { alt: string }).alt));
+    } else if (block.type === 'image') {
+      draw();
+      const from = JSON.stringify([block.url, block.alt, reader.translate(`${path}.${block.id}.alt`), reader.language.code]);
+      const at = shownPictures.findIndex((picture) => pictures.get(picture) === from);
+      if (at < 0) {
+        const [picture] = renderBlocks([block], path, reader, nothing);
+        pictures.set(picture!, from);
+        parts.push(picture!);
+      } else {
+        const stand = el('img');
+        same.set(stand, shownPictures.splice(at, 1)[0]!);
+        parts.push(stand);
+      }
+    } else run.push(block);
   }
   draw();
   // A video can be clicked in the preview no more than the rest. `inert`, so the card can still be scrolled.
@@ -220,8 +239,9 @@ export function show(input: PreviewInput): void {
   const wanted = createLayer(theme, reader.language);
   // A step that still has no element, but a side, will have one.
   const hasElement = !!step.element || step.placement !== 'center';
+  const same = new Map<Element, Element>();
   const drawn = drawCard({
-    parts: drawParts(step, `flows.${flow.id}.content.steps.${step.id}.blocks`, reader),
+    parts: drawParts(step, `flows.${flow.id}.content.steps.${step.id}.blocks`, reader, [...(shown?.body.querySelectorAll(':scope > img') ?? [])], same),
     size: step.size,
     hasElement,
     words: reader.words,
@@ -233,7 +253,10 @@ export function show(input: PreviewInput): void {
     close: nothing,
   });
   // They do nothing, so the keyboard does not stop at them. A long card still gets the focus, to scroll.
-  for (const button of drawn.card.querySelectorAll('button')) button.tabIndex = -1;
+  for (const button of drawn.card.querySelectorAll('button')) {
+    button.tabIndex = -1;
+    button.setAttribute('aria-disabled', 'true');
+  }
 
   if (!shown) {
     const root = ensureShadowRoot(OVERLAY_ROOT_ID);
@@ -253,7 +276,7 @@ export function show(input: PreviewInput): void {
     for (const name of ['aria-label', 'aria-describedby']) card.setAttribute(name, drawn.card.getAttribute(name)!);
     card.style.width = drawn.card.style.width;
     closer.setAttribute('aria-label', reader.words.close);
-    update(body, [...drawn.body.children]);
+    update(body, [...drawn.body.children].map((part) => same.get(part) ?? part));
     measureAgain(body);
     shown.placement = step.placement;
   }

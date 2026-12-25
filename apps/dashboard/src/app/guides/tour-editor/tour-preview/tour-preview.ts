@@ -56,6 +56,7 @@ export class TourPreview {
     const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     const destroyed = inject(DestroyRef);
     afterNextRender(() => {
+      let height = 0;
       const measure = () => {
         // The button that opens the preview is only on a narrow screen.
         const wide = !this.toggle().nativeElement.offsetWidth;
@@ -65,6 +66,9 @@ export class TourPreview {
         const limit = wide && stage && most >= LEAST_STAGE ? most : undefined;
         this.stageLimit.set(limit);
         this.covered.set(limit === undefined ? undefined : BAR + host.offsetHeight + GAP);
+        // A card that grows while one types makes the preview grow over the field being typed into.
+        if (limit !== undefined && host.offsetHeight > height) this.uncover(host);
+        height = host.offsetHeight;
       };
       const sizes = new ResizeObserver(measure);
       sizes.observe(host);
@@ -74,6 +78,18 @@ export class TourPreview {
         window.removeEventListener('resize', measure);
       });
     });
+  }
+
+  /** Scrolls a focused field that the preview lies over out from under it, as far as its end stays in the window. */
+  private uncover(host: HTMLElement): void {
+    const field = document.activeElement;
+    // Only what is edited below the preview: the list and the settings are beside it.
+    if (!field || host.contains(field) || !host.parentElement!.contains(field)) return;
+    const box = field.getBoundingClientRect();
+    const { bottom } = host.getBoundingClientRect();
+    if (box.top >= bottom) return;
+    const by = Math.min(bottom + GAP - box.top, Math.max(0, window.innerHeight - box.bottom));
+    window.scrollBy({ top: -by, behavior: 'instant' });
   }
 
   protected readonly settings = inject(ReleaseSettingsStore).settings;

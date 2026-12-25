@@ -49,6 +49,8 @@ test('the chosen step is drawn with the look of the workspace, and follows each 
   page.on('request', (request) => asked.push(request.url()));
   const errors: string[] = [];
   page.on('pageerror', (error) => error.message.includes('ResizeObserver loop') || errors.push(error.message));
+  const refused: string[] = [];
+  page.on('console', (message) => message.text().includes('Content Security Policy') && refused.push(message.text()));
   await open(page);
   await expect(iframe(page)).toHaveAttribute('title', 'Preview of step 1 of 2');
   await expect(card(page).locator('h2')).toHaveText('Welcome');
@@ -69,6 +71,8 @@ test('the chosen step is drawn with the look of the workspace, and follows each 
   await expect(field).toHaveValue('Welcome aboard');
   expect(await card(page).evaluate((node) => (node as HTMLElement & { kept?: boolean }).kept)).toBe(true);
   expect(errors).toEqual([]);
+  // The page of the frame asks for nothing that its own policy refuses.
+  expect(refused).toEqual([]);
 });
 
 test('another step, the settings of the step and of the tour show at once', async ({ page }) => {
@@ -196,6 +200,46 @@ for (const [width, height] of [[1280, 800], [1440, 900]] as const) {
   });
 }
 
+test('a field being typed into stays in view while the preview grows over where it was', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // Lines below the text: rows to scroll past, which add little to the card.
+  const blocks: TourStep['blocks'] = [{ type: 'text', id: 'words', text: 'Hello' }, ...Array.from({ length: 8 }, (_, i) => ({ type: 'divider' as const, id: `d${i}` }))];
+  await open(page, { ...two(), steps: [step('one', 'Welcome', { blocks })] });
+  await expect(card(page)).toBeVisible();
+  await page.locator('app-block-editor li > button').first().click();
+  const field = page.getByRole('textbox', { name: 'Text', exact: true });
+  await field.fill('Hello');
+  const preview = page.locator('app-tour-preview');
+  const under = async () => {
+    const box = (await preview.boundingBox())!;
+    return box.y + box.height;
+  };
+  const room = async () => (await field.boundingBox())!.y - (await under());
+  // The field just under the preview that stays at the top.
+  await field.evaluate((node) => {
+    const bottom = document.querySelector('app-tour-preview')!.getBoundingClientRect().height + 60;
+    scrollBy(0, node.getBoundingClientRect().top - bottom - 4);
+  });
+  await expect.poll(async () => (await preview.boundingBox())!.y).toBe(60);
+  await expect.poll(room).toBeGreaterThanOrEqual(0);
+  const before = (await preview.boundingBox())!.height;
+  // A letter that leaves the preview as it is moves nothing.
+  const scrolled = await page.evaluate(() => scrollY);
+  await field.press('End');
+  await field.pressSequentially('!');
+  await expect(card(page).locator('p')).toHaveText('Hello!');
+  expect(await page.evaluate(() => scrollY)).toBe(scrolled);
+  for (let line = 1; line <= 9; line++) {
+    await field.press('Enter');
+    await field.pressSequentially(`Line ${line}`);
+  }
+  await expect(card(page).locator('p')).toContainText('Line 9');
+  expect((await preview.boundingBox())!.height).toBeGreaterThan(before + 40);
+  await expect.poll(room).toBeGreaterThanOrEqual(0);
+  await expect(field).toBeFocused();
+  await expect(field).toBeInViewport({ ratio: 1 });
+});
+
 test('in a low window the preview scrolls away with the rest', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 620 });
   await open(page, many());
@@ -258,14 +302,17 @@ test('nothing in the preview goes anywhere, is sent or is kept, and its page run
   await expect(card(page).locator('iframe')).toHaveAttribute('src', /^https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ/);
   const kept = () => page.evaluate(() => JSON.stringify([Object.keys(localStorage), Object.keys(sessionStorage)]));
   const before = { url: page.url(), calls: backend.calls.length, kept: await kept() };
-  await card(page).getByRole('button', { name: 'Read more' }).click();
-  await card(page).getByRole('button', { name: 'Close' }).click();
+  // Read out as unavailable, while their words stay.
+  await expect(card(page).getByRole('button', { name: 'Read more' })).toHaveAttribute('aria-disabled', 'true');
+  await expect(card(page).getByRole('button', { name: 'Close' })).toHaveAttribute('aria-disabled', 'true');
+  await card(page).getByRole('button', { name: 'Read more' }).click({ force: true });
+  await card(page).getByRole('button', { name: 'Close' }).click({ force: true });
   await expect(card(page)).toBeVisible();
   expect({ url: page.url(), calls: backend.calls.length, kept: await kept() }).toEqual(before);
   expect(page.context().pages()).toHaveLength(1);
   await expect(rows(page).first()).toHaveAttribute('aria-current', 'step');
 
-  // Its content security policy: a script in the page itself does not run, and a picture over http from elsewhere stays out.
+  // Its content security policy: a script in the page itself does not run, and no picture comes from data.
   const blocked = await iframe(page).evaluate(async (frame) => {
     const inside = (frame as HTMLIFrameElement).contentDocument!;
     const violations: string[] = [];
@@ -273,7 +320,7 @@ test('nothing in the preview goes anywhere, is sent or is kept, and its page run
     const script = inside.createElement('script');
     script.textContent = 'window.ran = true';
     inside.body.append(script);
-    inside.body.append(Object.assign(inside.createElement('img'), { src: 'http://elsewhere.example/x.png' }));
+    inside.body.append(Object.assign(inside.createElement('img'), { src: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' }));
     await new Promise((done) => setTimeout(done, 100));
     return { ran: 'ran' in (frame as HTMLIFrameElement).contentWindow!, violations: violations.sort() };
   });
@@ -312,15 +359,66 @@ test('when the look cannot be loaded, the preview says so and Try again works', 
   await expect(card(page).locator('h2')).toHaveText('Welcome');
 });
 
-test('the keyboard goes into the preview and out again', async ({ page }) => {
+test('a picture that did not load is not asked for again at each key, and stays where it is', async ({ page }) => {
+  let asked = 0;
+  await page.route('https://files.example/**', (route) => {
+    asked++;
+    return route.fulfill({ status: 404 });
+  });
+  await open(page, { ...two(), steps: [step('one', 'Welcome', { blocks: [...step('one', 'Welcome').blocks, { type: 'image', id: 'gone', url: 'https://files.example/gone.png', alt: 'A list of boats' }] })] });
+  const picture = card(page).locator('img');
+  await expect(picture).toHaveClass('broken');
+  await picture.evaluate((node) => ((node as HTMLElement & { kept?: boolean }).kept = true));
+  const field = await title(page);
+  await field.press('End');
+  await field.pressSequentially(' aboard');
+  await expect(card(page).locator('h2')).toHaveText('Welcome aboard');
+  expect(await picture.evaluate((node) => [(node as HTMLElement & { kept?: boolean }).kept, node.className])).toEqual([true, 'broken']);
+  expect(asked).toBe(1);
+});
+
+test('a frame that is loaded again draws again', async ({ page }) => {
+  await open(page);
+  await expect(card(page).locator('h2')).toHaveText('Welcome');
+  await iframe(page).evaluate((frame) => (frame as HTMLIFrameElement).contentWindow!.location.reload());
+  const field = await title(page);
+  await field.fill('Still alive');
+  await expect(card(page).locator('h2')).toHaveText('Still alive');
+});
+
+test('a picture over http shows, as it would on the site', async ({ page }) => {
+  await page.route('http://pictures.example/**', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"/>' }));
+  await open(page, { ...two(), steps: [step('one', 'Welcome', { blocks: [{ type: 'image', id: 'a', url: 'http://pictures.example/a.svg', alt: 'Boats' }] })] });
+  await expect.poll(() => card(page).locator('img').evaluate((node) => (node as HTMLImageElement).naturalWidth)).toBe(80);
+});
+
+test('a card that is too high for the frame can be scrolled by keyboard, and shows where the keyboard is', async ({ page }) => {
+  await open(page, { ...two(), steps: [step('one', 'Welcome', { blocks: [{ type: 'text', id: 'long', text: 'A line\n'.repeat(60) }] })] });
+  const body = card(page).locator('.body');
+  await expect.poll(() => body.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+  await expect(iframe(page)).not.toHaveAttribute('tabindex');
+  await expect(stage(page)).toHaveCSS('outline-style', 'none');
+  await button(page, 'Phone').focus();
+  await page.keyboard.press('Tab');
+  await expect(iframe(page)).toBeFocused();
+  await expect(stage(page)).toHaveCSS('outline-style', 'solid');
+  await expect
+    .poll(async () => {
+      await page.keyboard.press('ArrowDown');
+      return body.evaluate((node) => node.scrollTop);
+    })
+    .toBeGreaterThan(0);
+  // And out again.
+  await page.keyboard.press('Shift+Tab');
+  await expect(iframe(page)).not.toBeFocused();
+  await expect(stage(page)).toHaveCSS('outline-style', 'none');
+});
+
+test('the keyboard passes by a preview that has nothing to scroll', async ({ page }) => {
   await open(page);
   await expect(card(page)).toBeVisible();
   await button(page, 'Phone').focus();
-  const where = () => page.evaluate(() => document.activeElement?.tagName);
-  // Its buttons are not in the Tab order, so at most the frame itself stops the keyboard once.
   await page.keyboard.press('Tab');
-  if ((await where()) === 'IFRAME') await page.keyboard.press('Tab');
-  await expect.poll(where).not.toBe('IFRAME');
   await expect(page.locator('app-block-editor li > button').first()).toBeFocused();
 });
 

@@ -68,14 +68,17 @@ async function playOnSite(page: Page, value: PreviewInput, box: Box | undefined,
 
 /**
  * The card and the bright part as they are written, with their places. `preview`: without what only the preview adds,
- * which is that its buttons are not in the Tab order and its video is inert.
+ * which is that its buttons are not in the Tab order and are marked unavailable, and its video is inert.
  */
 const markup = async (page: Page, preview = false) => {
   const written = [
     await card(page).evaluate((element, preview) => {
       const copy = element.cloneNode(true) as HTMLElement;
       if (preview) {
-        for (const button of copy.querySelectorAll('button[tabindex="-1"]')) button.removeAttribute('tabindex');
+        for (const button of copy.querySelectorAll('button[tabindex="-1"][aria-disabled="true"]')) {
+          button.removeAttribute('tabindex');
+          button.removeAttribute('aria-disabled');
+        }
         copy.querySelector('iframe')?.removeAttribute('inert');
       }
       return copy.outerHTML;
@@ -314,7 +317,7 @@ test('buttons and the video of the preview do nothing', async ({ page, context, 
   await openPreview(page, baseURL!);
   await show(page, input([step('finish', { blocks: everything })]));
   const before = await settled(page);
-  for (const name of ['Read the docs', 'Done', 'Close']) await card(page).getByRole('button', { name }).click();
+  for (const name of ['Read the docs', 'Done', 'Close']) await card(page).getByRole('button', { name }).click({ force: true });
   await part(page, 'video').scrollIntoViewIfNeeded();
   const video = (await part(page, 'video').boundingBox())!;
   await page.mouse.click(video.x + video.width / 2, video.y + video.height / 2);

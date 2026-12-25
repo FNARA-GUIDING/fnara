@@ -13,7 +13,7 @@
   }
   <div #box [hidden]="stage() === 'failed'">
     <!-- Left to right, also in a right-to-left page: the frame is made smaller from its left corner. -->
-    <div data-stage class="relative mx-auto overflow-clip rounded-md bg-surface-sunken" dir="ltr" [style.width.px]="width() * scale()" [style.height.px]="crop().height * scale()">
+    <div data-stage class="relative mx-auto overflow-clip rounded-md bg-surface-sunken outline-offset-2 outline-primary" dir="ltr" [style.width.px]="width() * scale()" [class.outline-2]="focused()" [class.outline-solid]="focused()" [style.height.px]="crop().height * scale()">
       @for (try of [attempt()]; track try) {
         <iframe
           #frame
@@ -21,6 +21,7 @@
           src="preview.html"
           sandbox="allow-scripts allow-same-origin"
           [title]="name()"
+          [attr.tabindex]="scrolls() ? null : -1"
           [style.top.px]="-crop().top * scale()"
           [style.width.px]="width()"
           [style.height.px]="height()"

@@ -47,9 +47,15 @@ export class PreviewFrame {
   protected readonly stage = signal<'loading' | 'ready' | 'failed'>('loading');
   /** The file is there, and this input could not be drawn. */
   protected readonly undrawn = signal(false);
+  /** A card higher than the frame scrolls inside it, and the keyboard has to get there. */
+  protected readonly scrolls = signal(false);
+  /** The keyboard is in the frame. `:focus` does not say so for what is inside one. */
+  protected readonly focused = signal(false);
   /** Each try has a new frame. */
   protected readonly attempt = signal(1);
-  private view?: PreviewWindow;
+  private view?: PreviewWindow | undefined;
+  /** How often a page was loaded into a frame. */
+  private loads = 0;
   private timer?: ReturnType<typeof setTimeout>;
   private sizes?: ResizeObserver;
   /** Of what is drawn in the frame. */
@@ -77,21 +83,33 @@ export class PreviewFrame {
   protected retry(): void {
     // The button goes away.
     this.region().nativeElement.focus({ preventScroll: true });
+    this.attempt.update((n) => n + 1);
+    this.restart();
+  }
+
+  /** Forgets what was in the frame and waits for it anew. */
+  private restart(): void {
     this.parts?.disconnect();
     this.drawn.set(undefined);
+    this.scrolls.set(false);
+    this.focused.set(false);
+    this.undrawn.set(false);
     this.view = undefined;
     this.stage.set('loading');
-    this.attempt.update((n) => n + 1);
     this.await();
   }
 
-  /** The page of the frame is there, or what the server or the browser shows in its place. */
+  /**
+   * The page of the frame is there, or what the server or the browser shows in its place. A frame can load again, and
+   * then has nothing of what was put into it.
+   */
   protected async loaded(frame: HTMLIFrameElement): Promise<void> {
-    const attempt = this.attempt();
-    const isOld = () => this.destroyed || this.attempt() !== attempt || this.stage() !== 'loading';
     const page = frame.contentDocument;
     // An empty frame loads before it gets its address.
-    if (isOld() || page?.URL === 'about:blank') return;
+    if (this.destroyed || page?.URL === 'about:blank') return;
+    if (this.loads++ && this.stage() !== 'loading') this.restart();
+    const load = this.loads;
+    const isOld = () => this.destroyed || this.loads !== load || this.stage() !== 'loading';
     if (!page?.documentElement.hasAttribute('data-fnara-preview')) return this.fail();
     try {
       // Asked for afresh every time: it names the file that is deployed now.
@@ -105,6 +123,8 @@ export class PreviewFrame {
         if (!view?.FnaraPreview) return this.fail();
         clearTimeout(this.timer);
         this.view = view;
+        view.addEventListener('focus', () => this.focused.set(true), true);
+        view.addEventListener('blur', () => this.focused.set(false), true);
         this.stage.set('ready');
         this.draw(this.input());
       };
@@ -154,6 +174,7 @@ export class PreviewFrame {
       // Without a size the frame is hidden: what was measured last stays.
       if (boxes.length) this.drawn.set(cropAround(Math.min(...boxes.map((box) => box.top)), Math.max(...boxes.map((box) => box.bottom)), this.height()));
       else if (!root.querySelector('.card')) this.drawn.set(undefined);
+      this.scrolls.set([...root.querySelectorAll('.body')].some((body) => body.scrollHeight > body.clientHeight + 1));
     };
     this.parts = new view.ResizeObserver(measure);
     for (const part of root.querySelectorAll('.view, .card')) this.parts.observe(part);
