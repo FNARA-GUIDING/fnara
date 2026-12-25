@@ -6,7 +6,7 @@ import { Api } from '../../core/api/api';
 import { ApiFailure } from '../../core/api/api-failure';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
 import { type Draft, GuideEditor } from '../guide-editor';
-import { LOOK_EVERY_MS, StudioWait } from './studio-wait';
+import { LOOK_AGAIN_MS, LOOK_EVERY_MS, StudioWait } from './studio-wait';
 
 const slot: StudioSlot = { kind: 'step', stepId: 's', field: 'element' };
 
@@ -19,6 +19,11 @@ describe('StudioWait', () => {
     conflict: signal(''),
     problem: signal(''),
     awaited: signal<StudioSlot | null>(null),
+    picks: signal(0),
+    watch: (slot: StudioSlot | null) => {
+      editor.awaited.set(slot);
+      editor.picks.set(0);
+    },
     change: (change: (draft: Draft) => Draft) => draft.update(change),
     flush: async () => (calls.push(`save ${JSON.stringify((draft().content as { steps: unknown[] }).steps)}`), true),
     takePick: vi.fn(),
@@ -67,6 +72,17 @@ describe('StudioWait', () => {
     await vi.advanceTimersByTimeAsync(LOOK_EVERY_MS);
     expect(editor.awaited()).toBeNull();
     expect(studio.problem()).toContain('no longer asks');
+  });
+
+  it('looks more slowly after a pick', async () => {
+    await studio.open(slot, 'https://app.example/');
+    api.get.mockResolvedValue({ stage: 'draft' });
+    editor.takePick.mockImplementation(async () => editor.picks.set(1));
+    await vi.advanceTimersByTimeAsync(LOOK_EVERY_MS);
+    await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS - 1);
+    expect(api.get).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(api.get).toHaveBeenCalledTimes(2);
   });
 
   it('does not ask twice at the same time', async () => {

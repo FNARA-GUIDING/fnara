@@ -3,24 +3,29 @@ import type { Guide, StudioLink, StudioSlot } from '@fnara/contracts';
 import { Api } from '../../core/api/api';
 import { ApiFailure, failureMessage } from '../../core/api/api-failure';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
+import { Toasts } from '../../ui/toasts/toasts';
 import { GuideEditor, SAVE_TIMEOUT_MS } from '../guide-editor';
 import { elementAt, withElement } from './slots';
 
 /** Between two looks for the pick. */
 export const LOOK_EVERY_MS = 3000;
+/** After one, for the person picking again. */
+export const LOOK_AGAIN_MS = 10_000;
 /** The link works for 5 minutes, and the session it starts for 60. */
 export const WAIT_MS = 65 * 60_000;
 const LIMIT = { timeout: SAVE_TIMEOUT_MS };
 
 /**
- * Opens the customer's site with the studio, and waits for the pick, which the API saves to the draft. One per guide
- * page, so it goes on while the person looks at another tab of the guide, and ends when they leave.
+ * Opens the customer's site with the studio, and waits for the pick, which the API saves to the draft. After one it goes on
+ * looking while the session lasts: the studio offers to pick again. One per guide page, so it goes on while the person
+ * looks at another tab of the guide, and ends when they leave.
  */
 @Injectable()
 export class StudioWait {
   private readonly api = inject(Api);
   private readonly current = inject(CurrentWorkspace);
   private readonly editor = inject(GuideEditor);
+  private readonly toasts = inject(Toasts);
 
   /** The element that the last words below are about. */
   readonly slot = signal<StudioSlot | null>(null);
@@ -52,7 +57,7 @@ export class StudioWait {
   /** From a click or a key, and before anything is awaited: a browser opens a tab only then. */
   async open(slot: StudioSlot, pageUrl: string): Promise<void> {
     if (this.opening()) return;
-    this.stop();
+    // An earlier session is looked after until the new link is there.
     this.slot.set(slot);
     this.problem.set('');
     this.refused.set('');
@@ -92,7 +97,8 @@ export class StudioWait {
   stop(problem = ''): void {
     clearTimeout(this.timer);
     window.removeEventListener('focus', this.onFocus);
-    this.editor.awaited.set(null);
+    if (problem) this.slot.set(this.editor.awaited());
+    this.editor.watch(null);
     this.unreachable.set('');
     this.problem.set(problem);
   }
@@ -105,21 +111,22 @@ export class StudioWait {
 
   private wait(slot: StudioSlot): void {
     this.until = Date.now() + WAIT_MS;
-    this.editor.awaited.set(slot);
+    this.editor.watch(slot);
     window.addEventListener('focus', this.onFocus);
     this.later();
   }
 
   private later(): void {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.look(), LOOK_EVERY_MS);
+    this.timer = setTimeout(() => void this.look(), this.editor.picks() ? LOOK_AGAIN_MS : LOOK_EVERY_MS);
   }
 
   private async look(): Promise<void> {
     const slot = this.editor.awaited();
     if (!slot || this.looking) return;
-    if (Date.now() >= this.until) return this.stop('The studio session is over, so we stopped waiting. Pick again to go on.');
-    if (!elementAt(this.editor.draft(), slot)) return this.stop('The guide no longer asks for this element, so we stopped waiting.');
+    // Quietly, after a pick.
+    if (Date.now() >= this.until) return this.stop(this.editor.picks() ? '' : 'The studio session is over, so we stopped waiting. Pick again to go on.');
+    if (!elementAt(this.editor.draft(), slot)) return this.slotGone();
     this.looking = true;
     clearTimeout(this.timer);
     try {
@@ -140,6 +147,13 @@ export class StudioWait {
       if (this.editor.awaited()) this.later();
       else window.removeEventListener('focus', this.onFocus);
     }
+  }
+
+  /** The form with the element can be gone too, so it is also said at the bottom of the screen. */
+  private slotGone(): void {
+    const words = 'The guide no longer asks for this element, so we stopped looking for a pick.';
+    this.stop(words);
+    this.toasts.show(words);
   }
 
   private path(end = ''): string {

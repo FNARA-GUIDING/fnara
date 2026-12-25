@@ -647,7 +647,7 @@ describe('GuideEditor, while the studio is open', () => {
     const editor = TestBed.inject(GuideEditor);
     editor.open(await server.get());
     await vi.advanceTimersByTimeAsync(0);
-    editor.awaited.set({ kind: 'trigger' });
+    editor.watch({ kind: 'trigger' });
     return editor;
   }
 
@@ -665,11 +665,74 @@ describe('GuideEditor, while the studio is open', () => {
     await editor.takePick(await server.get());
     expect(trigger(editor.draft())).toEqual(element('#new'));
     expect(editor.state()).toBe('saved');
-    expect(editor.awaited()).toBeNull();
+    expect(editor.picks()).toBe(1);
     const [, undo] = vi.mocked(toasts.show).mock.lastCall!;
     undo!();
     await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
     expect(trigger(server.guide.draft)).toEqual(nothing);
+  });
+
+  const pick = async (editor: GuideEditor, value: string) => {
+    server.teammate(starts(element(value), wait(server.guide.draft)), 'Me');
+    await editor.takePick(await server.get());
+  };
+  const said = () => vi.mocked(toasts.show).mock.lastCall![0];
+
+  it('takes a later pick for the same element the same way', async () => {
+    const editor = await open();
+    await pick(editor, '#first');
+    await pick(editor, '#second');
+    expect(trigger(editor.draft())).toEqual(element('#second'));
+    expect(said()).toBe('Element picked again.');
+    editor.change(() => starts(element('#second'), 4));
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(editor.conflict()).toBe('');
+    expect(wait(server.guide.draft)).toBe(4);
+  });
+
+  it('after a pick, a teammate’s other change is not taken for one', async () => {
+    const editor = await open();
+    await pick(editor, '#first');
+    server.teammate(starts(element('#first'), 9));
+    await editor.takePick(await server.get());
+    expect(editor.picks()).toBe(1);
+    expect(wait(editor.draft())).toBe(0);
+  });
+
+  it('after a pick, a teammate’s rename is not taken for the same pick again', async () => {
+    const editor = await open();
+    await pick(editor, '#first');
+    server.teammate(server.guide.draft);
+    await editor.takePick(await server.get());
+    expect(editor.picks()).toBe(1);
+  });
+
+  it('does not take its own save, whose answer got lost, for a pick', async () => {
+    const editor = await open();
+    await pick(editor, '#first');
+    server.loseAnswer = true;
+    editor.change(() => starts(element('#typed')));
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    await editor.takePick(await server.get());
+    expect(editor.picks()).toBe(1);
+  });
+
+  it.each([
+    ['typed and not saved', 0],
+    ['typed and saved', SAVE_AFTER_MS],
+  ])('says so when a pick replaces an element %s, and Undo brings it back', async (_, pause) => {
+    const editor = await open();
+    await pick(editor, '#first');
+    editor.change(() => starts(element('#typed')));
+    await vi.advanceTimersByTimeAsync(pause);
+    // Looked for before the pick: our own save is none.
+    await editor.takePick(await server.get());
+    expect(trigger(editor.draft())).toEqual(element('#typed'));
+    await pick(editor, '#second');
+    expect(trigger(editor.draft())).toEqual(element('#second'));
+    expect(said()).toContain('It replaced your change to this element.');
+    vi.mocked(toasts.show).mock.lastCall![1]!();
+    expect(trigger(editor.draft())).toEqual(element('#typed'));
   });
 
   it('goes on waiting when the newer draft holds no pick', async () => {

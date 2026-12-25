@@ -46,7 +46,10 @@ export class StudioPick {
   });
   protected readonly archived = computed(() => this.editor.guide()?.stage === 'archived');
   private readonly mine = computed(() => sameSlot(this.studio.slot(), this.slot()));
-  protected readonly waiting = computed(() => sameSlot(this.editor.awaited(), this.slot()));
+  private readonly watched = computed(() => sameSlot(this.editor.awaited(), this.slot()));
+  protected readonly waiting = computed(() => this.watched() && !this.editor.picks());
+  /** A pick arrived, and another one still can. */
+  protected readonly looking = computed(() => this.watched() && !!this.editor.picks());
   protected readonly opening = computed(() => this.mine() && this.studio.opening());
   protected readonly problem = computed(() => (this.mine() ? this.studio.problem() : ''));
   protected readonly refused = computed(() => this.typed().problem || (this.mine() ? this.studio.refused() : ''));
@@ -70,12 +73,12 @@ export class StudioPick {
     inject(DestroyRef).onDestroy(() => (this.gone = true));
     // The focus goes to the first field when the form is there.
     effect(() => this.first()?.nativeElement.focus());
-    // "Stop waiting" goes with the waiting, which also a pick ends.
-    let waited = false;
+    // "Stop waiting" goes with its block, which also a pick ends.
+    let before = '';
     effect(() => {
-      const waiting = this.waiting();
-      if (waited && !waiting) untracked(() => this.keepFocus());
-      waited = waiting;
+      const now = this.waiting() ? 'waiting' : this.looking() ? 'looking' : '';
+      if (before && before !== now) untracked(() => this.keepFocus());
+      before = now;
     });
   }
 

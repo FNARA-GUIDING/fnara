@@ -131,6 +131,71 @@ test('asks for the link only when the changes are saved', async ({ page }) => {
   expect(backend.targeting()).toMatchObject({ priority: 60 });
 });
 
+test('takes a second pick of the same session, and saves after it without a question', async ({ page }) => {
+  const backend = await open(page);
+  await openSite(page);
+  backend.pick();
+  await comeBack(page);
+  await expect(page.getByText('You can pick again in the studio')).toBeVisible();
+  backend.pick({ selectors: [{ kind: 'role', value: 'link', name: 'Trips' }], grade: 'usable' });
+  await comeBack(page);
+  await expect(page.getByText('the “Trips” link', { exact: true })).toBeVisible();
+  await expect(page.getByText('Element picked again.')).toBeVisible();
+  await page.getByLabel('Priority').fill('60');
+  await page.getByLabel('Priority').press('Tab');
+  await expect.poll(() => backend.targeting()).toMatchObject({ priority: 60 });
+  await expect(button(page, 'Load their version')).toHaveCount(0);
+
+  await button(page, 'Stop waiting').press('Enter');
+  await expect(button(page, 'Pick again on your site')).toBeFocused();
+  const looks = backend.looks;
+  await comeBack(page);
+  await expect(page.getByText('You can pick again in the studio')).toHaveCount(0);
+  expect(backend.looks).toBe(looks);
+});
+
+test('looks more slowly after a pick, and stops quietly when the session is over', async ({ page }) => {
+  await page.clock.install();
+  const backend = await open(page);
+  await openSite(page);
+  backend.pick();
+  await comeBack(page);
+  await drawn(page, () => expect(page.getByText('You can pick again in the studio')).toBeVisible({ timeout: 200 }));
+  backend.pick({ selectors: [{ kind: 'role', value: 'link', name: 'Trips' }], grade: 'usable' });
+  // Without the focus: the timer alone finds it.
+  await page.clock.runFor(11_000);
+  await drawn(page, () => expect(page.getByText('the “Trips” link', { exact: true })).toBeVisible({ timeout: 200 }));
+  await page.clock.fastForward('01:06:00');
+  await drawn(page, () => expect(page.getByText('You can pick again in the studio')).toHaveCount(0, { timeout: 200 }));
+  await expect(page.getByText('The studio session is over')).toHaveCount(0);
+});
+
+test('says it when the element is not asked for any more', async ({ page }) => {
+  const backend = await open(page);
+  await openSite(page);
+  await expect(waiting(page)).toBeVisible();
+  await page.getByLabel('What starts it').selectOption('When the page opens');
+  await expect(page.getByText('The guide no longer asks for this element, so we stopped looking for a pick.')).toBeVisible();
+  await expect.poll(() => backend.targeting().trigger.type).toBe('page_load');
+  const looks = backend.looks;
+  await comeBack(page);
+  await page.getByLabel('What starts it').selectOption('When they click an element');
+  await expect(waiting(page)).toHaveCount(0);
+  expect(backend.looks).toBe(looks);
+});
+
+test('a link that is refused leaves the earlier session looked after', async ({ page }) => {
+  const backend = await open(page);
+  await openSite(page);
+  await expect(waiting(page)).toBeVisible();
+  backend.refusal = { status: 429, json: { code: 'too_many_requests', message: 'Too many links. Try again later.', fields: [] } };
+  await openSite(page);
+  await expect(page.getByText('Too many links. Try again later.')).toBeVisible();
+  backend.pick();
+  await comeBack(page);
+  await expect(button(page, 'Pick again on your site')).toBeVisible();
+});
+
 test('looks every few seconds without being asked, and remembers the page', async ({ page }) => {
   const backend = await open(page);
   await openSite(page, '/trips?week=2');

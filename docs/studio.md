@@ -26,9 +26,13 @@ asks for the link, the dashboard saves the draft, with `{ "selectors": [], "grad
 element. The address with the token goes to that tab only.
 
 While it waits, the dashboard reads the guide every 3 seconds and when its window gets the focus: for 65 minutes, until
-the person presses "Stop waiting" or leaves the guide, or until the first pick. It takes the element of the slot into the
+the person presses "Stop waiting" or leaves the guide, or gets a new link. After the first pick it looks every 10
+seconds, because the studio offers "Pick again". It takes the element of the slot into the
 editor and keeps what was typed meanwhile, also when an autosave runs into the pick. When something else was saved too
 and there are unsaved changes, the person chooses, as after any save.
+
+A pick is newer than what the person typed for that element before it arrived: it replaces that, the message says so, and
+Undo brings it back. When the guide no longer asks for the element, the dashboard stops looking and says so.
 
 It is at the element of the trigger so far. It works for every slot (`guides/studio`).
 

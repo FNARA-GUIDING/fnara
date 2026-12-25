@@ -1,5 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import type { Guide, StudioSlot } from '@fnara/contracts';
+import type { ElementTarget, Guide, StudioSlot } from '@fnara/contracts';
 import { Api } from '../core/api/api';
 import { ApiFailure, failureMessage } from '../core/api/api-failure';
 import { AuthService } from '../core/auth/auth.service';
@@ -94,8 +94,12 @@ export class GuideEditor {
    * remembers of the draft before, such as an Undo, no longer fits.
    */
   readonly draftReplaced = signal(0);
-  /** The element that the studio may be saving now. The pick ends it. */
+  /** The element that the studio may be saving, for as long as its session can last. */
   readonly awaited = signal<StudioSlot | null>(null);
+  /** How many picks were taken for it. */
+  readonly picks = signal(0);
+  /** That element as the studio or this page had it when it was last agreed on. Another one here was changed by hand. */
+  private agreed?: ElementTarget;
   private readonly nameChanged = signal(false);
   private readonly saving = signal(false);
   /** Why nothing is saved until the person chooses between their version and the teammate's. */
@@ -190,6 +194,13 @@ export class GuideEditor {
     return this.state() === 'saved';
   }
 
+  /** Takes the picks for this element from now on. `null` ends that. */
+  watch(slot: StudioSlot | null): void {
+    this.awaited.set(slot);
+    this.picks.set(0);
+    this.agreed = slot ? elementAt(this.draft(), slot) : undefined;
+  }
+
   /** A newer answer about the guide, while the studio is open: takes the pick from it, when it has one. */
   async takePick(latest: Guide): Promise<void> {
     // Not beside a save: its answer moves what the pick is compared with.
@@ -278,6 +289,7 @@ export class GuideEditor {
       this.take(latest);
       this.conflict.set('');
       this.keep();
+      this.noteShown();
       const undo = () => {
         if (mine) this.change(() => mine);
         if (myName) this.rename(myName);
@@ -449,17 +461,24 @@ export class GuideEditor {
     // What the server had when the pick was made: what we last heard, or something we sent since.
     const known = [this.guide()!.draft, ...this.sent];
     const element = elementAt(latest.draft, slot);
-    const picked = !!element?.selectors.length && (!same(element, elementAt(this.guide()!.draft, slot)) || known.some((draft) => same(latest.draft, draft)));
+    // Another element than the server had, and not one that we sent. Before the first pick, also the same one once more.
+    const picked =
+      !!element?.selectors.length &&
+      (same(element, elementAt(this.guide()!.draft, slot)) ? this.picks() === 0 && known.some((draft) => same(latest.draft, draft)) : !this.wasSent(latest.draft));
     const mine = this.draft();
     const merged = withSlot(mine, slot, latest.draft);
     if (!picked || !merged) return false;
-    this.awaited.set(null);
+    // The newer action wins, and the words say what it replaced: Undo brings it back.
+    const here = elementAt(mine, slot);
+    const replaced = !same(here, this.agreed) && !same(here, element);
+    const words = replaced ? 'Element picked on your site. It replaced your change to this element.' : this.picks() ? 'Element picked again.' : 'Element picked';
     const alone = known.some((draft) => {
       const only = withSlot(draft, slot, latest.draft);
       return !!only && same(latest.draft, only);
     });
     const undo = () => this.change((draft) => withSlot(draft, slot, mine) ?? draft);
     if (alone) {
+      this.took(element);
       this.revision = latest.revision;
       this.sent = [];
       this.show(latest);
@@ -469,7 +488,7 @@ export class GuideEditor {
       if (unsaved) this.later();
       else this.keep();
       void this.current.waiting.reload();
-      this.toasts.show('Element picked', undo);
+      this.toasts.show(words, undo);
       return true;
     }
     if (this.draftChanged()) {
@@ -477,10 +496,23 @@ export class GuideEditor {
       this.conflict.set(`${latest.savedBy ?? 'Someone'} saved this guide while you were picking.`);
       return false;
     }
+    this.took(element);
     this.take(latest);
     this.keep();
-    this.toasts.show('Element picked. You also see what else was changed meanwhile.', undo);
+    this.toasts.show(`${words.replace(/\.?$/, '.')} You also see what else was changed meanwhile.`, undo);
     return true;
+  }
+
+  private took(element: ElementTarget): void {
+    this.agreed = element;
+    this.picks.update((picks) => picks + 1);
+  }
+
+  /** Their version was loaded: a pick that is in it has arrived. */
+  private noteShown(): void {
+    const slot = this.awaited();
+    const element = slot ? elementAt(this.draft(), slot) : undefined;
+    if (element?.selectors.length && !same(element, this.agreed)) this.took(element);
   }
 
   private async putDraft(draft: Draft): Promise<Guide> {
