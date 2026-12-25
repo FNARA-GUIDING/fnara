@@ -12,6 +12,8 @@ export interface PickView {
   /** Why the chosen element can or cannot be found again. */
   grade: string;
   canSave: boolean;
+  /** The words of the page that the pick would publish. */
+  textWarning: string;
   /** About the frame or the hidden parts of the element, or what became of a save. */
   note: string;
   barIsUp: boolean;
@@ -23,6 +25,7 @@ export function createTools(root: ShadowRoot, container: HTMLElement, act: (acti
   const hint = line('hint');
   const element = line('element', 'auto');
   const grade = line('grade');
+  const personal = line('personal');
   const note = line('note');
   const actions = document.createElement('div');
   actions.className = 'actions';
@@ -38,7 +41,7 @@ export function createTools(root: ShadowRoot, container: HTMLElement, act: (acti
   const up = add('parent', PICK.up);
   const cancel = add('cancel', PICK.cancel);
   const move = add('moveBar', PICK.barUp);
-  container.append(hint.element, element.element, grade.element, note.element, actions);
+  container.append(hint.element, element.element, grade.element, personal.element, note.element, actions);
 
   const write = ({ element: box, text }: ReturnType<typeof line>, words: string) => {
     box.hidden = !words;
@@ -46,13 +49,14 @@ export function createTools(root: ShadowRoot, container: HTMLElement, act: (acti
   };
 
   return {
-    show({ mode, element: words, grade: why, canSave, note: more, barIsUp }: PickView): void {
+    show({ mode, element: words, grade: why, canSave, textWarning, note: more, barIsUp }: PickView): void {
       const focused = root.activeElement;
       const picking = mode === 'pick';
       const chosen = mode === 'chosen' || mode === 'saving';
       write(hint, mode === 'browse' ? PICK.browse : picking ? PICK.pick : mode === 'chosen' && canSave ? PICK.keys : '');
       write(element, chosen ? PICK.chosen(words) : picking ? words : '');
       write(grade, chosen ? why : '');
+      write(personal, chosen && canSave ? textWarning : '');
       write(note, more);
       pick.textContent = mode === 'saved' ? PICK.again : mode === 'chosen' ? PICK.again : PICK.pickElement;
       pick.hidden = picking || mode === 'saving';

@@ -112,10 +112,18 @@ change. "Pick element" or Alt+Shift+P starts picking. The element under the poin
 words. A click chooses it, and Escape or "Cancel" goes back.
 
 **The page hears nothing while picking**, until the pick is saved or cancelled: no pointer, mouse, touch or click event,
-no focus by a press, no submit and no key except Tab and the shortcuts of the browser. It also does not hear that the
-mouse left, so a menu that opened on hover stays open. Alt+Shift+P starts picking without moving the mouse or the focus.
-A press on the bar is not for the page either, and takes no focus away from it. A listener that the site's own scripts
-put on `window` in the capture phase before the studio loaded still hears the events.
+no focus by a press, no submit and no plain key. It also does not hear that the mouse left, so a menu that opened on
+hover stays open. A touch moves no slider, and frames and the controls of a video or audio are covered, as the browser
+acts on those by itself. Alt+Shift+P starts picking without moving the mouse or the focus.
+
+**What still reaches the website:** Tab, shortcuts with Ctrl, Alt or Meta, scrolling, and the events `pointerrawupdate`
+and `gotpointercapture`. A listener that the site's own scripts put on `window` in the capture phase before the studio
+loaded hears all of them.
+
+**The bar is not part of the page.** A press or key on it reaches no listener of the site (the same early listeners
+aside) and takes no focus away, so a menu that closes on a press outside stays open. A menu made by the style sheet
+alone closes when the pointer leaves it for the bar: the pick stays and can be saved. Pick in such a menu with a click
+in it, or with Alt+Shift+P and the keys while the pointer stays where it is.
 
 **Keyboard.** Up and Down go to the element before and after, Left to the parent, Right to the child (swapped on a
 right-to-left page), Enter or Space chooses, Escape cancels. The bar has a button for each, reached with Tab, and says
@@ -123,7 +131,15 @@ each step to screen readers. The page scrolls to the outlined element.
 
 **After the choice** the bar says how stable the element is and why, from the finder's grade, and offers "Save", "Pick
 again" and "Up to the parent". A fragile one can be saved. One that cannot be found again cannot. After the save it says
-so and the page works as usual again, with "Pick again" and "End session".
+so and the page works as usual again, with "Pick again" and "End session". Nothing new starts while it saves.
+
+**Words of the page.** Some selectors find an element by its name or text. They are saved with the guide, and the release
+file of a published guide is public. So the choice says which words of the page it uses, to pick something else when
+they name a person or are private.
+
+**An element that leaves the page** is said, while picking and after the choice. An equal element rendered in its place
+takes over. Otherwise a chosen one can still be saved, as it was found when it was chosen. A large part of the page is
+named only by its kind and `aria-label`.
 
 **What cannot be picked.** The elements of the studio and of the SDK (`id` starting with `fnara-`), which the finder also
 does not count. What is inside a frame: the frame can be picked, as a whole. What a closed shadow root hides: only its

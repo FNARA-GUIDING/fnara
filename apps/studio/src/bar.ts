@@ -16,7 +16,7 @@ const CSS = `
 :host::backdrop{display:none!important}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-.bar{pointer-events:auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;max-width:640px;max-height:70vh;overflow:auto;margin:8px auto;width:calc(100% - 16px);padding:12px 14px;font:14px/20px system-ui,sans-serif;text-align:start;color:var(--fnara-color-fg);background:var(--fnara-color-bg);border:2px solid var(--fnara-color-accent);border-radius:var(--fnara-radius);box-shadow:0 8px 32px rgba(30,20,70,.28)}
+.bar{position:relative;z-index:1;pointer-events:auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;max-width:640px;max-height:70vh;overflow:auto;margin:8px auto;width:calc(100% - 16px);padding:12px 14px;font:14px/20px system-ui,sans-serif;text-align:start;color:var(--fnara-color-fg);background:var(--fnara-color-bg);border:2px solid var(--fnara-color-accent);border-radius:var(--fnara-radius);box-shadow:0 8px 32px rgba(30,20,70,.28)}
 .info{flex:1 1 220px;min-width:0}
 .bar[dir=ltr] p{text-align:left}
 .bar[dir=rtl] p{text-align:right}
@@ -29,6 +29,7 @@ p{margin:0;overflow-wrap:anywhere}
 .tools{flex:1 1 100%;order:1;display:grid;gap:6px}
 .tools .actions{justify-content:flex-start;margin:0}
 .element,.grade{font-weight:600}
+.personal{color:#8a3b00}
 .compact .label,.compact .name,.compact .time:not(.soon){display:none}
 .actions{display:flex;flex-wrap:wrap;gap:8px;order:2;margin-inline-start:auto}
 button{min-height:36px;padding:4px 14px;font:inherit;font-weight:600;color:var(--fnara-color-accent);background:var(--fnara-color-bg);border:1px solid currentColor;border-radius:8px;cursor:pointer}
@@ -111,12 +112,8 @@ export function createBar({ onRetry, onClose }: { onRetry(): unknown; onClose():
   addStyles(root, OUTLINE_CSS);
   root.append(bar);
   const host = root.host as HTMLElement;
-  // What happens in the bar is not for the site: a menu or a dialog of it may close on a press outside.
-  for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'keydown', 'keypress', 'keyup', 'touchstart', 'touchend']) {
-    host.addEventListener(type, (event) => event.stopPropagation());
-  }
-  // A press does not take the focus away from the page: a menu that closes without it stays open.
-  host.addEventListener('mousedown', (event) => event.preventDefault());
+  /** Ends what listens outside of the bar, when it is removed. */
+  const removed = new AbortController();
 
   /** Puts the bar above everything else: showing it again brings it to the top of the top layer. */
   function raise(): void {
@@ -156,7 +153,7 @@ export function createBar({ onRetry, onClose }: { onRetry(): unknown; onClose():
       place();
       raise();
     },
-    true,
+    { capture: true, signal: removed.signal },
   );
   place();
   raise();
@@ -204,6 +201,7 @@ export function createBar({ onRetry, onClose }: { onRetry(): unknown; onClose():
     /** Keeps the bar where it must be: also a website that renders its `body` anew takes it along. */
     restore: place,
     remove(): void {
+      removed.abort();
       host.remove();
     },
     show(state: State): void {

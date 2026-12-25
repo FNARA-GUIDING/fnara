@@ -11,6 +11,10 @@ export function isShown(element: Element): boolean {
   return width > 0 && height > 0 && element.checkVisibility?.({ visibilityProperty: true }) !== false;
 }
 
+/** Removed, or no longer drawn: by `display` or `visibility`. */
+export const isGone = (element: Element): boolean =>
+  !element.isConnected || !element.getClientRects().length || element.checkVisibility?.({ visibilityProperty: true }) === false;
+
 /** The shown elements directly inside, also inside wrappers that take no space. A drawing is one element. */
 export function kids(element: Element): Element[] {
   if (element.localName === 'svg') return [];

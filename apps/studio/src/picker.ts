@@ -1,15 +1,15 @@
 /**
  * Picking an element on the page. While picking, the page hears nothing: no pointer, click, submit or key reaches it,
- * and also no "the mouse left", so a menu that opened on hover stays open.
+ * and also no "the mouse left", so a menu that opened on hover stays open. A press on the bar never reaches the page.
  */
 import type { ElementTarget, StudioElement } from '@fnara/contracts';
-import { describeElement } from '@fnara/ui-primitives';
+import { describeElement, findElement } from '@fnara/ui-primitives';
 import type { Bar } from './bar.js';
 import { createOutline } from './outline.js';
 import type { SaveResult } from './session.js';
-import { describeInWords, gradeText, PICK, SAVE_MESSAGES } from './texts.js';
+import { describeInWords, gradeText, PICK, SAVE_MESSAGES, textWarning } from './texts.js';
 import { createTools, type Action, type Mode } from './tools.js';
-import { isOurs, isShown, kids, pointed, sibling, up } from './tree.js';
+import { isGone, isOurs, isShown, kids, pointed, sibling, up } from './tree.js';
 
 /** Also follows the outlined element while the page moves by itself. */
 const FOLLOW_MS = 100;
@@ -23,6 +23,19 @@ const EVENTS = [
 /** Also kept from their own effect. Not the touch events: the page must still scroll, and a tap must still click. */
 const PREVENTED = new Set(['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'dragstart', 'selectstart', 'submit']);
 
+/** A finger moves these as soon as it touches them, unless the touch itself is prevented. Then there is no click. */
+const MOVES_BY_TOUCH = 'input[type=range]';
+
+/** A press on our own elements ends here, before any listener of the site, and is handed on to our button or cover. */
+function keepFromSite(event: Event): void {
+  event.stopImmediatePropagation();
+  // A press does not take the focus away from the page: a menu that closes without it stays open.
+  if (event.type === 'mousedown') event.preventDefault();
+  const [at] = event.composedPath();
+  const own = (at as Element).closest?.('button,.shield') as unknown as Record<string, ((event: Event) => void) | null> | null;
+  own?.[`on${event.type}`]?.(event);
+}
+
 const fromOurs = (event: Event) => event.composedPath().some((node) => node instanceof Element && isOurs(node));
 const targetOf = (event: Event) => {
   const [target] = event.composedPath();
@@ -34,6 +47,10 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   let enabled = false;
   let mode: Mode = 'browse';
   let current: Element | undefined;
+  /** `current` in words. Written when it changes, as reading a large element costs. */
+  let words = '';
+  /** `current` is no longer on the page. */
+  let gone = false;
   /** To step back down the way one came up. */
   let below: Element[] = [];
   let target: ElementTarget | undefined;
@@ -42,7 +59,11 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   let lastPointed: Element | null | undefined;
 
   const holdsPage = () => enabled && (mode === 'pick' || mode === 'chosen' || mode === 'saving');
-  const words = () => (current ? describeInWords(current) : '');
+  function look(element: Element | undefined): void {
+    current = element;
+    words = element ? describeInWords(element) : '';
+    gone = false;
+  }
   /** What one cannot pick inside of. */
   const limit = () => {
     if (current?.localName === 'iframe' || current?.localName === 'frame') return PICK.frame;
@@ -54,20 +75,33 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   const tools = createTools(bar.root, bar.tools, act);
 
   function follow(): void {
-    outline.show(holdsPage() ? current : undefined, words());
+    const left = holdsPage() && !!current && isGone(current);
+    if (holdsPage() && left !== gone) return leftOrBack(left);
+    outline.show(holdsPage() ? current : undefined, words);
     outline.shields(holdsPage());
+  }
+
+  /** A page that renders a part anew puts an equal element in its place: then that one is the chosen one. */
+  function leftOrBack(left: boolean): void {
+    const again = left && !current!.isConnected && target ? findElement(target).element : null;
+    if (again && !isGone(again)) current = again;
+    else gone = left;
+    render();
+    if (gone) bar.announce(mode === 'pick' ? PICK.gone : PICK.chosenGone);
   }
 
   function render(): void {
     bar.tools.hidden = !enabled;
     bar.compact(enabled && mode !== 'browse');
     if (enabled) {
+      const about = gone ? (mode === 'pick' ? PICK.gone : PICK.chosenGone) : limit();
       tools.show({
         mode,
-        element: words(),
+        element: words,
         grade: target ? gradeText(target) : '',
         canSave: !!target && target.grade !== 'missing',
-        note: note || (mode === 'pick' || mode === 'chosen' ? limit() : ''),
+        textWarning: target ? textWarning(target) : '',
+        note: note || (mode === 'pick' || mode === 'chosen' ? about : ''),
         barIsUp: bar.isUp(),
       });
     }
@@ -77,24 +111,26 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   function point(hit: Element): void {
     const meant = mode === 'pick' && pointed(hit);
     if (!meant || meant.element === current) return;
-    ({ element: current, below } = meant);
+    below = meant.below;
+    look(meant.element);
     render();
   }
 
   /** Writes the selectors of the outlined element, and says what was chosen. */
   function take(): void {
-    if (!current) return;
+    if (!current || isGone(current)) return;
     target = describeElement(current);
     mode = 'chosen';
     note = '';
     render();
-    bar.announce([PICK.chosen(words()), gradeText(target), limit()].join(' '));
+    bar.announce([PICK.chosen(words), gradeText(target), textWarning(target), limit()].join(' '));
   }
 
   function choose(hit: Element): void {
     const meant = (mode === 'pick' || mode === 'chosen') && pointed(hit);
     if (!meant) return;
-    ({ element: current, below } = meant);
+    below = meant.below;
+    look(meant.element);
     take();
   }
 
@@ -108,18 +144,21 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   }
 
   function begin(): void {
+    // The answer to a save still has to say what became of this pick.
+    if (mode === 'saving') return;
     mode = 'pick';
     target = undefined;
     note = '';
     below = [];
-    current = first();
+    look(first());
     render();
-    bar.announce(`${PICK.pick} ${words()}`);
+    bar.announce(`${PICK.pick} ${words}`);
   }
 
   function cancel(): void {
     mode = 'browse';
-    current = target = undefined;
+    target = undefined;
+    look(undefined);
     note = '';
     render();
     bar.announce(PICK.browse);
@@ -128,7 +167,7 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   function go(to: 'previous' | 'next' | 'parent' | 'child'): void {
     if (mode !== 'pick' && mode !== 'chosen') return;
     let found: Element | undefined;
-    if (!current?.isConnected) {
+    if (!current || isGone(current)) {
       found = first();
     } else if (to === 'parent') {
       found = up(current);
@@ -143,12 +182,12 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
     if (!found) {
       return bar.announce({ previous: PICK.noPrevious, next: PICK.noNext, parent: PICK.noParent, child: PICK.noChild }[to]);
     }
-    current = found;
+    look(found);
     found.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     bar.avoid(found.getBoundingClientRect());
     if (mode === 'chosen') return take();
     render();
-    bar.announce(`${words()} ${limit()}`);
+    bar.announce(`${words} ${limit()}`);
   }
 
   async function keepPick(): Promise<void> {
@@ -178,20 +217,24 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   }
 
   function onPage(event: Event): void {
-    if (!enabled || !event.isTrusted) return;
+    if (!event.isTrusted) return;
+    if (fromOurs(event)) return keepFromSite(event);
+    if (!enabled) return;
     if (!holdsPage()) {
-      if (event.type === 'pointermove' && !fromOurs(event)) lastPointed = targetOf(event);
+      if (event.type === 'pointermove') lastPointed = targetOf(event);
       return;
     }
-    if (fromOurs(event)) return;
     event.stopImmediatePropagation();
-    if (PREVENTED.has(event.type) && event.cancelable) event.preventDefault();
     const hit = targetOf(event);
+    const held = event.type === 'touchstart' && hit?.matches(MOVES_BY_TOUCH);
+    if ((PREVENTED.has(event.type) || held) && event.cancelable) event.preventDefault();
     if (!hit) return;
     if (event.type === 'pointermove' || event.type === 'pointerover') point(hit);
     else if (event.type === 'click') choose(hit);
-    // A disabled button or field gets no click.
-    else if (event.type === 'pointerup' && hit.closest(':disabled')) choose(hit);
+    // A disabled button or field gets no click, and neither does what was held by its touch.
+    else if (event.type === 'pointerup' && (hit.closest(':disabled') || ((event as PointerEvent).pointerType === 'touch' && hit.matches(MOVES_BY_TOUCH)))) {
+      choose(hit);
+    }
   }
 
   /** What a key does while picking. Left and right swap on a right-to-left page, like the branches of a tree. */
@@ -207,7 +250,11 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   }
 
   function onKey(event: KeyboardEvent): void {
-    if (!enabled || !event.isTrusted) return;
+    if (!event.isTrusted) return;
+    const ours = fromOurs(event);
+    // The keys of the bar are not for the site either. Its buttons still work: that is not stopped by this.
+    if (ours) event.stopImmediatePropagation();
+    if (!enabled) return;
     const { key, type } = event;
     const starts = event.altKey && event.shiftKey && event.code === 'KeyP';
     if (!holdsPage()) {
@@ -218,7 +265,7 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
     }
     const action = starts ? undefined : actionOf(key);
     // On a button of the bar, Enter and Space press it.
-    if (fromOurs(event) && !starts && (!action || key === 'Enter' || key === ' ')) return;
+    if (ours && !starts && (!action || key === 'Enter' || key === ' ')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (type !== 'keydown' || event.repeat) return;
@@ -226,10 +273,12 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
     else if (action) act(action);
   }
 
-  for (const type of EVENTS) addEventListener(type, onPage, { capture: true, passive: false });
-  for (const type of ['keydown', 'keypress', 'keyup']) addEventListener(type, onKey as EventListener, true);
-  addEventListener('scroll', follow, true);
-  addEventListener('resize', follow);
+  const stopped = new AbortController();
+  const listening = { capture: true, passive: false, signal: stopped.signal };
+  for (const type of EVENTS) addEventListener(type, onPage, listening);
+  for (const type of ['keydown', 'keypress', 'keyup']) addEventListener(type, onKey as EventListener, listening);
+  addEventListener('scroll', follow, listening);
+  addEventListener('resize', follow, listening);
   const following = setInterval(follow, FOLLOW_MS);
   render();
 
@@ -244,6 +293,7 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
       enabled = false;
       render();
       clearInterval(following);
+      stopped.abort();
     },
   };
 }

@@ -25,6 +25,8 @@ export async function fakeApi(page: Page, baseURL: string) {
     expiresInSeconds: 3600,
     /** What `element` answers: the status, and `lost` for an answer that never arrives. */
     save: 200 as number | 'lost',
+    /** `element` answers only after this. */
+    hold: undefined as Promise<void> | undefined,
     /** The element the draft has for the step. */
     element: undefined as unknown,
     calls: [] as { path: string; body: Record<string, unknown> }[],
@@ -56,6 +58,7 @@ export async function fakeApi(page: Page, baseURL: string) {
     }
     if (body.session !== SESSION || api.ended) return answer(401, {});
     if (path === 'element') {
+      await api.hold;
       // Lost: it was saved, but the browser never hears of it.
       if (api.save === 200 || api.save === 'lost') api.element = body.element;
       if (api.save === 'lost') return route.abort();

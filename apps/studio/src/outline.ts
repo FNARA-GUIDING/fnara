@@ -1,4 +1,7 @@
-/** The frame around the outlined element, and the covers that keep a click out of the frames of the page. */
+/**
+ * The frame around the outlined element, and the covers that keep a click out of what the page's events do not guard:
+ * frames, and the controls that the browser draws on a video or audio.
+ */
 import { isOurs } from './tree.js';
 
 export const OUTLINE_CSS = `
@@ -15,13 +18,25 @@ function cover(box: HTMLElement, { left, top, width, height }: DOMRect): void {
   Object.assign(box.style, { left: px(left), top: px(top), width: px(width), height: px(height) });
 }
 
-/** Also the frames in open shadow roots. */
-function framesIn(root: Document | ShadowRoot): Element[] {
+const UNGUARDED = 'iframe,frame,video[controls],audio[controls]';
+/** How often the page is searched for them: walking a large page costs. */
+const SEARCH_MS = 1000;
+
+/** Also in open shadow roots. */
+function unguardedIn(root: Document | ShadowRoot): Element[] {
   return [...root.querySelectorAll('*')].flatMap((element) => {
     if (isOurs(element)) return [];
-    if (element.shadowRoot) return framesIn(element.shadowRoot);
-    return element.localName === 'iframe' || element.localName === 'frame' ? [element] : [];
+    if (element.shadowRoot) return unguardedIn(element.shadowRoot);
+    return element.matches(UNGUARDED) ? [element] : [];
   });
+}
+
+/** Where a click would reach it. An element that is see-through still takes clicks, so it stays. */
+function takesClicks(element: Element): DOMRect[] {
+  const rect = element.getBoundingClientRect();
+  const hidden =
+    element.checkVisibility?.({ visibilityProperty: true }) === false || getComputedStyle(element).pointerEvents === 'none';
+  return rect.width && rect.height && !hidden ? [rect] : [];
 }
 
 /** What is really at a point of the window, under our own elements and also in open shadow roots. */
@@ -43,6 +58,8 @@ export function createOutline(root: ShadowRoot, { onPoint, onChoose }: { onPoint
   box.hidden = tag.hidden = true;
   root.append(box, tag);
   const shields: HTMLElement[] = [];
+  let unguarded: Element[] = [];
+  let searched = 0;
 
   function shield(): HTMLElement {
     const element = document.createElement('div');
@@ -72,9 +89,14 @@ export function createOutline(root: ShadowRoot, { onPoint, onChoose }: { onPoint
     },
     /** A click in a frame goes to the frame's own page, so while picking each one gets a cover. */
     shields(on: boolean): void {
-      const frames = on ? framesIn(document).map((frame) => frame.getBoundingClientRect()).filter((r) => r.width && r.height) : [];
-      while (shields.length > frames.length) shields.pop()!.remove();
-      frames.forEach((rect, i) => cover((shields[i] ??= shield()), rect));
+      if (!on) searched = 0;
+      else if (Date.now() - searched >= SEARCH_MS) {
+        searched = Date.now();
+        unguarded = unguardedIn(document);
+      }
+      const rects = on ? unguarded.filter((element) => element.isConnected).flatMap(takesClicks) : [];
+      while (shields.length > rects.length) shields.pop()!.remove();
+      rects.forEach((rect, i) => cover((shields[i] ??= shield()), rect));
     },
   };
 }

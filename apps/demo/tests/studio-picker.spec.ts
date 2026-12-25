@@ -469,6 +469,241 @@ test('picking works under the strict policy of the SDK', async ({ page, baseURL 
   expect(blocked).toEqual([]);
 });
 
+test('a frame under the bar, and one that cannot be clicked, do not get in the way', async ({ page, baseURL }) => {
+  await open(page, baseURL!);
+  const frame = (style: string) => `<iframe title="chat" srcdoc="chat" style="position:fixed;left:0;width:100%;border:0;${style}"></iframe>`;
+  await insert(page, frame('bottom:0;height:260px'));
+  await insert(page, frame('top:0;height:100%;visibility:hidden'));
+  await insert(page, frame('top:0;height:100%;pointer-events:none;opacity:0'));
+  await picking(page);
+  await newProject(page).click();
+  await expect(chosen(page)).toHaveText('Chosen: Button “New project”');
+  await button(page, 'Cancel').click({ timeout: 3000 });
+  await expect(button(page, 'Pick element')).toBeVisible();
+});
+
+test('a large part of the page is named without reading all of it', async ({ page, baseURL }) => {
+  await open(page, baseURL!);
+  await page.evaluate(() => {
+    const big = document.createElement('div');
+    big.innerHTML = '<p>Row</p>'.repeat(200);
+    document.body.prepend(big);
+  });
+  await page.keyboard.press('Alt+Shift+P');
+  await expect(tag(page)).toHaveText('Area');
+  await page.keyboard.press('ArrowDown');
+  await expect(tag(page)).toHaveText(/^Header/);
+});
+
+test('nothing starts while a pick is being saved', async ({ page, baseURL }) => {
+  const api = await open(page, baseURL!);
+  let release = () => {};
+  api.hold = new Promise<void>((resolve) => (release = resolve));
+  api.save = 409;
+  await picking(page);
+  await newProject(page).click();
+  await button(page, 'Save').click();
+  await expect(button(page, 'Saving…')).toBeDisabled();
+  await page.keyboard.press('Alt+Shift+P');
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Saving…')).toBeDisabled();
+  await expect(button(page, 'Choose')).toBeHidden();
+  release();
+  await expect(note(page)).toContainText('removed or changed');
+  await expect(chosen(page)).toHaveText('Chosen: Button “New project”');
+});
+
+test('a touch changes nothing while picking: a slider, a video, a list, a fold', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ hasTouch: true, baseURL: baseURL!, viewport: { width: 500, height: 900 } });
+  const page = await context.newPage();
+  await open(page, baseURL!);
+  await page.evaluate(() => document.querySelector('header')!.remove());
+  await insert(page, '<input type="range" aria-label="Volume" style="width:200px"><select aria-label="Size"><option>Small</option><option>Big</option></select><details><summary>More</summary>x</details>');
+  await insert(page, '<video controls muted style="display:block;width:300px;height:150px"></video>');
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.getContext('2d')!.fillRect(0, 0, 1, 1);
+    const video = document.querySelector('video')!;
+    video.srcObject = canvas.captureStream(10);
+    await video.play();
+  });
+  await button(page, 'Pick element').tap();
+
+  const slider = page.getByRole('slider', { name: 'Volume' });
+  await slider.scrollIntoViewIfNeeded();
+  await slider.tap({ position: { x: 10, y: 8 } });
+  await expect(chosen(page)).toHaveText('Chosen: Field “Volume”');
+  await expect(slider).toHaveValue('50');
+  await page.getByRole('combobox', { name: 'Size' }).tap();
+  await expect(chosen(page)).toHaveText('Chosen: List box “Size”');
+  await page.locator('summary').tap();
+  await expect(page.locator('details')).not.toHaveAttribute('open');
+  // The controls of a video act without the page hearing of it, so it has a cover: also where its play button is.
+  const video = page.locator('video');
+  await video.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+  const box = (await video.boundingBox())!;
+  await expect.poll(async () => (await page.locator('#fnara-studio-root .shield').boundingBox())?.y).toBe(box.y);
+  await page.touchscreen.tap(box.x + 30, box.y + box.height - 35);
+  await expect(chosen(page)).toHaveText('Chosen: Element');
+  await page.mouse.click(box.x + 30, box.y + box.height - 35);
+  expect(await video.evaluate((element: HTMLVideoElement) => element.paused)).toBe(false);
+  await context.close();
+});
+
+test('a press on the bar is heard by no listener of the site, also with the keyboard', async ({ page, baseURL }) => {
+  await open(page, baseURL!);
+  // Closes on a press or a key outside, the way many menus do.
+  await insert(page, '<div id="box"><button type="button">Alpha</button></div>');
+  await page.evaluate(() => {
+    const heard: string[] = [];
+    Object.assign(window, { heard });
+    for (const type of ['pointerdown', 'mousedown', 'click', 'keydown', 'keyup', 'touchstart']) {
+      document.addEventListener(type, () => {
+        heard.push(type);
+        document.querySelector<HTMLElement>('#box')!.hidden = true;
+      }, true);
+    }
+  });
+  await button(page, 'Pick element').click();
+  await button(page, 'Cancel').click();
+  await button(page, 'Pick element').focus();
+  await page.keyboard.press('Space');
+  await expect(button(page, 'Choose')).toBeVisible();
+  await button(page, 'Cancel').focus();
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Pick element')).toBeVisible();
+  await expect(page.locator('#box')).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { heard: string[] }).heard)).toEqual([]);
+});
+
+test('a closed studio stays closed when the site opens something', async ({ page, baseURL }) => {
+  await open(page, baseURL!);
+  page.on('dialog', (dialog) => void dialog.dismiss());
+  await page.evaluate(() => addEventListener('beforeunload', (event) => event.preventDefault()));
+  await insert(page, '<details><summary>More</summary>x</details><div popover id="pop">Help</div>');
+  await button(page, 'End session').click();
+  await button(page, 'Close').click();
+  await expect(studioBar(page)).toHaveCount(0);
+  await page.locator('summary').click();
+  await page.evaluate(() => document.querySelector<HTMLElement>('#pop')!.showPopover());
+  // Longer than the bar took to look for its place.
+  await page.waitForTimeout(500);
+  await expect(page.locator('#fnara-studio-root')).toHaveCount(0);
+});
+
+test('an element that leaves the page is said, before and after the choice', async ({ page, baseURL }) => {
+  const api = await open(page, baseURL!);
+  const status = studioBar(page).getByRole('status');
+  await insert(page, '<div class="slot"><button type="button" data-testid="alpha">Alpha</button></div>');
+  const alpha = page.getByTestId('alpha');
+  await picking(page);
+  await alpha.hover();
+  await alpha.evaluate((element: HTMLElement) => (element.style.display = 'none'));
+  await expect(note(page)).toContainText('The outlined element is gone');
+  await expect(status).toContainText('The outlined element is gone');
+  await button(page, 'Choose').click();
+  await expect(button(page, 'Choose')).toBeVisible();
+  await expect(button(page, 'Save')).toBeHidden();
+
+  await alpha.evaluate((element: HTMLElement) => (element.style.display = ''));
+  await alpha.click();
+  // Rendered anew: the equal element takes its place, without a word.
+  await page.evaluate(() => (document.querySelector('.slot')!.innerHTML += ''));
+  await page.evaluate(() => (document.querySelector<HTMLElement>('.slot')!.style.marginTop = '40px'));
+  await expect.poll(async () => page.locator('#fnara-studio-root .outline').boundingBox()).toEqual(await alpha.boundingBox());
+  await expect(note(page)).toBeHidden();
+  await page.evaluate(() => document.querySelector('.slot')!.replaceChildren());
+  await expect(note(page)).toContainText('no longer shown on the page. Saving keeps it as it was found');
+  await button(page, 'Save').click();
+  await expect(note(page)).toContainText('Saved to the draft');
+  expect((api.calls.at(-1)!.body.element as { selectors: unknown[] }).selectors[0]).toEqual({ kind: 'testid', value: 'alpha' });
+});
+
+test('a choice that writes words of the page into the draft says which', async ({ page, baseURL }) => {
+  await open(page, baseURL!);
+  const personal = studioBar(page).locator('.personal');
+  await insert(page, '<article><canvas width="50" height="20"></canvas></article><button type="button" aria-label="Chat with Anna Berg">✉</button>');
+  await picking(page);
+  await page.locator('canvas').click();
+  await expect(grade(page)).toHaveText(/^Fragile/);
+  await expect(personal).toBeHidden();
+  await page.getByRole('button', { name: 'Chat with Anna Berg' }).click();
+  await expect(personal).toContainText('This choice uses text on the page: “Chat with Anna Berg”, “✉”');
+  await expect(studioBar(page).getByRole('status')).toContainText('Chat with Anna Berg');
+});
+
+test('the request holds every selector with the grade, also of a fragile pick', async ({ page, baseURL }) => {
+  const api = await open(page, baseURL!);
+  await insert(page, '<article><canvas width="50" height="20"></canvas></article><a href="/x" id="help" data-testid="help">Get help</a>');
+  const sent = () => api.calls.at(-1)!.body.element;
+  await picking(page);
+  await page.locator('canvas').click();
+  await button(page, 'Save').click();
+  await expect(note(page)).toContainText('Saved');
+  expect(sent()).toEqual({ grade: 'fragile', selectors: [{ kind: 'css', value: 'html > body > main > article > canvas' }] });
+  await button(page, 'Pick again').click();
+  await page.getByTestId('help').click();
+  await button(page, 'Save').click();
+  await expect.poll(() => api.calls.filter(({ path }) => path === 'element').length).toBe(2);
+  expect(sent()).toEqual({
+    grade: 'stable',
+    selectors: [
+      { kind: 'testid', value: 'help' },
+      { kind: 'css', value: '[id="help"]' },
+      { kind: 'role', value: 'link', name: 'Get help' },
+      { kind: 'text', value: 'Get help' },
+      { kind: 'css', value: 'html > body > main > a' },
+    ],
+  });
+});
+
+test('a key that is held down moves once', async ({ page, baseURL }) => {
+  await open(page, baseURL!);
+  await insert(page, '<div><button type="button">One</button><button type="button">Two</button><button type="button">Three</button></div>');
+  await page.getByRole('button', { name: 'One' }).focus();
+  await page.keyboard.press('Alt+Shift+P');
+  await page.keyboard.down('ArrowDown');
+  await page.keyboard.down('ArrowDown');
+  await page.keyboard.up('ArrowDown');
+  await expect(tag(page)).toHaveText('Button “Two”');
+});
+
+test('the outline follows its element when the page scrolls or moves it', async ({ page, baseURL }) => {
+  await open(page, baseURL!);
+  await insert(page, '<div id="space" style="height:100px"></div><button type="button" data-testid="far">Far</button><div style="height:2000px"></div>');
+  const far = page.getByTestId('far');
+  const outline = page.locator('#fnara-studio-root .outline');
+  const follows = async () => {
+    const box = await far.boundingBox();
+    await expect.poll(() => outline.boundingBox()).toEqual(box);
+    return box!.y;
+  };
+  await picking(page);
+  await far.click();
+  const first = await follows();
+  await page.mouse.wheel(0, 120);
+  await expect.poll(async () => (await far.boundingBox())!.y).toBeLessThan(first);
+  const scrolled = await follows();
+  await page.evaluate(() => (document.querySelector<HTMLElement>('#space')!.style.height = '200px'));
+  await expect.poll(async () => (await far.boundingBox())!.y).toBeGreaterThan(scrolled);
+  await follows();
+});
+
+test('a menu of the style sheet closes when the pointer goes to the bar, and the pick can still be saved', async ({ page, baseURL }) => {
+  const api = await open(page, baseURL!);
+  await page.addStyleTag({ content: '.css-menu ul{display:none;margin:0}.css-menu:hover ul{display:block}' });
+  await insert(page, '<div class="css-menu" style="width:200px">Reports<ul><li><a href="/calendar">Yearly</a></li></ul></div>');
+  await picking(page);
+  await page.getByText('Reports').hover();
+  await page.getByRole('link', { name: 'Yearly' }).click();
+  await button(page, 'Save').hover();
+  await expect(page.getByRole('link', { name: 'Yearly' })).toBeHidden();
+  await expect(note(page)).toContainText('no longer shown on the page');
+  await button(page, 'Save').click();
+  await expect(note(page)).toContainText('Saved to the draft');
+  expect(api.element).toMatchObject({ grade: 'usable' });
+});
+
 test('the files a visitor loads hold no code of the studio', async () => {
   const sdk = fileURLToPath(new URL('.', import.meta.resolve('@fnara/sdk/snippet.html')));
   const read = async (folder: string) =>

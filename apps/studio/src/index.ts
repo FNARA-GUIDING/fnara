@@ -41,14 +41,19 @@ function open(options: StudioStart): void {
     if (shown?.name === 'active') bar?.show(shown);
   }, TICK_MS);
   const placing = setInterval(() => bar?.restore(), PLACE_MS);
+  const checking = setInterval(() => document.visibilityState === 'visible' && void session.check(), CHECK_MS);
+  /** Ends the listeners, when the studio is gone from the page. */
+  const gone = new AbortController();
   const dismiss = () => {
     clearInterval(ticking);
     clearInterval(placing);
+    clearInterval(checking);
+    gone.abort();
     picker?.stop();
     bar?.remove();
   };
   void session.open();
-  setInterval(() => document.visibilityState === 'visible' && void session.check(), CHECK_MS);
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void session.check());
-  addEventListener('pageshow', ({ persisted }) => persisted && void session.restored());
+  const { signal } = gone;
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void session.check(), { signal });
+  addEventListener('pageshow', ({ persisted }) => persisted && void session.restored(), { signal });
 }

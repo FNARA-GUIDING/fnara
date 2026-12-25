@@ -72,6 +72,8 @@ export const PICK = {
   keys: 'Press Enter to save. Escape cancels.',
   frame: 'This is a frame. What is inside it cannot be picked, only the frame as a whole.',
   closed: 'If this part hides what is inside it, only the whole of it can be picked.',
+  gone: 'The outlined element is gone from the page. Point at another one, or press an arrow key.',
+  chosenGone: 'The element you chose is no longer shown on the page. Saving keeps it as it was found when you chose it.',
   saved: 'Saved to the draft of the guide. People see it after the guide is published in the dashboard.',
 };
 
@@ -81,6 +83,24 @@ export const SAVE_MESSAGES: Record<Exclude<SaveResult, 'saved' | 'over'>, string
   not_saved: 'Not saved: Fnara did not get it. Press Save to try again.',
   unreachable: 'Fnara did not answer, so it may not be saved.',
 };
+
+/** The words of the page that are written into the selectors: the finder's by name, by text and by label. */
+function pageWords({ selectors }: ElementTarget): string[] {
+  const words = selectors.flatMap((s) => {
+    if (s.kind === 'role') return s.name ? [s.name] : [];
+    if (s.kind === 'text') return [s.value];
+    return [...(s.kind === 'css' ? s.value.matchAll(/aria-label="((?:[^"\\]|\\.)*)"/g) : [])].map((m) => m[1]!.replace(/\\(.)/g, '$1'));
+  });
+  return [...new Set(words)];
+}
+
+/** Says when a pick would publish words of the page, which can name a person. */
+export function textWarning(target: ElementTarget): string {
+  const words = pageWords(target).map((word) => `“${short(word)}”`);
+  return words.length
+    ? `This choice uses text on the page: ${words.join(', ')}. Anyone can read it once the guide is published, so pick something else if it names a person or is private.`
+    : '';
+}
 
 /** Why the finder's first selector has its grade. */
 export function gradeText({ grade, selectors }: ElementTarget): string {
@@ -107,10 +127,15 @@ const KINDS: Record<string, string> = {
   div: 'Area', section: 'Section', header: 'Header', footer: 'Footer', label: 'Label', input: 'Field', aside: 'Side area',
 };
 const MAX_NAME = 40;
+/** Past this many elements inside, only a label names the element: reading all its text would hold the page up. */
+const MAX_READ = 100;
+
+const short = (words: string) => (words.length > MAX_NAME ? `${words.slice(0, MAX_NAME)}…` : words);
 
 /** An element in words, such as `Button “New project”`. Its name never holds what a person typed. */
 export function describeInWords(element: Element): string {
   const kind = KINDS[roleOf(element) ?? ''] ?? KINDS[element.localName] ?? 'Element';
-  const name = nameOf(element);
-  return name ? `${kind} “${name.length > MAX_NAME ? `${name.slice(0, MAX_NAME)}…` : name}”` : kind;
+  const large = element.getElementsByTagName('*').length > MAX_READ;
+  const name = large ? element.getAttribute('aria-label') : nameOf(element);
+  return name ? `${kind} “${short(name)}”` : kind;
 }
