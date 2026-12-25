@@ -30,7 +30,7 @@ const CSS = `
 .panel .button{display:inline-block;margin-top:10px;padding:8px 16px;overflow-wrap:anywhere}
 .panel :is(a,[tabindex]):focus-visible{outline:2px solid;outline-offset:-2px}
 .panel .button:focus-visible{outline-offset:2px}
-.panel [hidden]{display:none!important}
+.panel[hidden],.panel [hidden]{display:none!important}
 .view{display:flex;flex-direction:column;flex:1;min-height:0}
 /* As wide as the lines below it: only the title has to leave room for the close button. */
 input{width:calc(100% + 28px);min-height:38px;margin-top:8px;padding:6px 12px;font:inherit;color:inherit;background:none;border:1px solid rgba(30,26,53,.6);border-radius:calc(var(--fnara-radius)*.6)}
