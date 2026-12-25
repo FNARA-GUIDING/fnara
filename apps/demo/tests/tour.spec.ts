@@ -32,6 +32,28 @@ const next = (page: Page) => card(page).getByRole('button', { name: 'Next' }).cl
 const progressOf = (page: Page) =>
   page.evaluate(() => JSON.parse(localStorage.getItem('fnara:pk_demo_local:progress') ?? '{}').flows?.['welcome-tour']?.state);
 
+/**
+ * What the person gets from an ended tour: loaded anew, with rules that would start it, it stays away and the next
+ * tour comes instead.
+ */
+async function expectGoneForGood(page: Page) {
+  const tour = release.flows.find((flow) => flow.type === 'tour')!;
+  const flows = [['gone', 90], ['other', 10]].map(([name, priority]) => ({
+    ...tour,
+    ...(name === 'other' && { id: 'other-tour' }),
+    targeting: { ...tour.targeting, pages: [], people: { match: 'all', rules: [] }, trigger: { type: 'page_load' }, repeat: 'once', delaySeconds: 0, priority },
+    content: { ...tour.content, steps: [step(`${name}`)] },
+  }));
+  await page.route('**/release.json*', (route) =>
+    route.fulfill({ json: { ...release, frequency: {}, flows }, headers: { 'access-control-allow-origin': '*' } }),
+  );
+  // The SDK keeps the release it has.
+  await page.evaluate(() => localStorage.removeItem('fnara:pk_demo_local:release'));
+  await page.reload();
+  await expect(card(page, 'other')).toBeVisible();
+  await expect(card(page, 'gone')).toHaveCount(0);
+}
+
 type Sdk = { Fnara: { start(id: string): void; reset(): void } };
 const start = (page: Page) => page.evaluate(() => (window as unknown as Sdk).Fnara.start('welcome-tour'));
 
@@ -880,7 +902,18 @@ for (const [width, height] of [[1280, 800], [390, 844]] as const) {
         await expect(card(page, 'one')).toBeVisible();
         await card(page).getByRole('button', { name: 'Stop' }).click();
         await expectNoTrace(page);
-        expect(await progressOf(page)).toBe('dismissed');
+        // Not the stored progress: the new tab may be writing that right now, from what it read before the click.
+        await expectGoneForGood(page);
+      });
+
+      test('a closed tour stays closed when another tab writes what it read before', async ({ page }) => {
+        await play(page, [step('one')]);
+        await expect(card(page, 'one')).toBeVisible();
+        const before = await page.evaluate(() => localStorage.getItem('fnara:pk_demo_local:progress')!);
+        await card(page).getByRole('button', { name: 'Close' }).click();
+        await expectNoTrace(page);
+        await page.evaluate((before) => localStorage.setItem('fnara:pk_demo_local:progress', before), before);
+        await expectGoneForGood(page);
       });
     });
 

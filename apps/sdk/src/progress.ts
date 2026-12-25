@@ -61,16 +61,61 @@ function withPrint(stored: string | undefined, traits: Traits): string | undefin
   return [...(prints.some((other) => other.startsWith(names)) ? [] : prints), print].slice(-MAX_PRINTS).join(' ');
 }
 
+/** What one of the keys of `keptName` says. */
+type Kept = { flowId: string } & ({ itemId: string; told: boolean } | { itemId?: never; state: FlowHistory['state']; shownAt: number; endedAt?: number });
+
+/** Puts back what another tab wrote over. */
+function restore(progress: Progress, kept: Kept): void {
+  const { flowId } = kept;
+  if (kept.itemId !== undefined) {
+    const items = progress.items?.[flowId];
+    const told = !!items?.[kept.itemId] || kept.told;
+    progress.items = { ...progress.items, [flowId]: { ...items, [kept.itemId]: told } };
+    return;
+  }
+  const { state, shownAt, endedAt } = kept;
+  let entry = progress.flows[flowId];
+  if (!entry || isFurther(state, entry.state)) {
+    // An ending put back may be one the server has not heard of.
+    entry = { ...entry, state, shownAt, ...(endedAt !== undefined && { endedAt, unconfirmed: true, asked: 0 }) };
+  }
+  progress.flows[flowId] = { ...entry, shownAt: Math.max(entry.shownAt, shownAt) };
+}
+
 export type ProgressStore = ReturnType<typeof createProgressStore>;
 
 /** What the person already saw, in this browser and, once identified, on the server. Shared by the tabs. */
 export function createProgressStore(projectKey: string) {
   const key = `fnara:${projectKey}:progress`;
   const empty = (): Progress => ({ visitAt: 0, seenAt: 0, flows: {} });
+  /**
+   * Tabs rewrite `key` as a whole, and nothing stops one from writing over what another has just written. So each
+   * thing the person did also has a key of its own, which the other writes leave alone.
+   */
+  const keptPrefix = `${key}:`;
+  const keptName = (flowId: string, what: FlowHistory['state'] | `item:${string}`) => `${keptPrefix}${flowId}:${what}`;
   /** For when storage is blocked or full. */
   let memory = empty();
   /** The last write failed: what is in storage is older than `memory`. */
   let unsaved = false;
+
+  function readKept(): (Kept & { name: string })[] {
+    return storage.keys(keptPrefix).flatMap<Kept & { name: string }>((name) => {
+      const [flowId, what, itemId] = name.slice(keptPrefix.length).split(':') as [string, string, string?];
+      const value = storage.get(name);
+      if (itemId !== undefined) return [{ name, flowId, itemId, told: value === '1' }];
+      try {
+        return [{ name, flowId, state: what as FlowHistory['state'], ...(JSON.parse(value!) as { shownAt: number; endedAt?: number }) }];
+      } catch {
+        return []; // Not ours.
+      }
+    });
+  }
+
+  /** What the server, or another person signing in, takes back must not be put back. */
+  function forget(isGone: (kept: Kept) => boolean = () => true): void {
+    for (const kept of readKept()) if (isGone(kept)) storage.remove(kept.name);
+  }
 
   /** From storage each time: another tab may have written. */
   function read(): Progress {
@@ -81,6 +126,7 @@ export function createProgressStore(projectKey: string) {
     } catch {
       // Not ours. The next write replaces it.
     }
+    for (const kept of readKept()) restore(memory, kept);
     return memory;
   }
 
@@ -112,20 +158,23 @@ export function createProgressStore(projectKey: string) {
       if (before?.state === 'started' && state === 'started') return;
       // Never backwards: finished stays finished.
       const next = before && isFurther(before.state, state) ? before.state : state;
-      progress.flows[flowId] = {
+      const entry: Entry = {
         shownAt: now,
         ...before,
         state: next,
         ...(next !== 'started' && next !== before?.state && { unconfirmed: true, asked: 0 }),
         ...(state === 'started' ? { shownAt: now } : { endedAt: now }),
       };
+      progress.flows[flowId] = entry;
       write(progress);
+      storage.set(keptName(flowId, next), JSON.stringify({ shownAt: entry.shownAt, endedAt: entry.endedAt }));
     },
     /** Finished items of a checklist, and whether each was reported. */
     items: (flowId: string): Record<string, boolean> => read().items?.[flowId] ?? {},
     tick(flowId: string, itemId: string, told: boolean): void {
       const progress = read();
       write({ ...progress, items: { ...progress.items, [flowId]: { ...progress.items?.[flowId], [itemId]: told } } });
+      storage.set(keptName(flowId, `item:${itemId}`), told ? '1' : '0');
     },
     /** Keeps what the person did before they signed in, unless it was someone else. Returns true when it was. */
     identify(personId: string): boolean {
@@ -133,6 +182,7 @@ export function createProgressStore(projectKey: string) {
       const progress = read();
       if (progress.owner === owner) return false;
       const isOther = progress.owner !== undefined;
+      if (isOther) forget();
       write({ ...(isOther ? empty() : progress), owner });
       return isOther;
     },
@@ -160,6 +210,13 @@ export function createProgressStore(projectKey: string) {
       for (const entry of Object.values(flows)) {
         if (entry.unconfirmed && entry.sentAt !== undefined) entry.asked = (entry.asked ?? 0) + 1;
       }
+      // Only what was read above and the server takes back: another tab may have added a key just now.
+      forget((kept) => {
+        const { flowId } = kept;
+        if (kept.itemId !== undefined) return progress.items?.[flowId]?.[kept.itemId] !== undefined && items[flowId]?.[kept.itemId] === undefined;
+        const had = progress.flows[flowId];
+        return !!had && !isFurther(kept.state, had.state) && (!flows[flowId] || isFurther(kept.state, flows[flowId].state));
+      });
       const prints = withPrint(progress.traits, traits);
       write({ ...progress, flows, items, syncedAt: now, ...(prints && { traits: prints }) });
     },
@@ -183,6 +240,7 @@ export function createProgressStore(projectKey: string) {
       memory = empty();
       unsaved = false;
       storage.remove(key);
+      forget();
     },
   };
 }
