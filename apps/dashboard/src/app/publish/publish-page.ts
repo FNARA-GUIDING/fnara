@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, linkedSignal, resource, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterEveryRender, computed, inject, linkedSignal, resource, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { Guide, GuideChanges, PublishProblem, PublishResult } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
@@ -45,6 +45,8 @@ export class PublishPage {
   private readonly releases = inject(ReleaseWatch);
   protected readonly current = inject(CurrentWorkspace);
   private readonly top = viewChild<ElementRef<HTMLElement>>('top');
+  /** The check's result and the button that publishes. */
+  private readonly foot = viewChild<ElementRef<HTMLElement>>('foot');
 
   protected readonly ago = ago;
   /** A publish or a discard is under way. */
@@ -120,6 +122,20 @@ export class PublishPage {
   constructor() {
     inject(DestroyRef).onDestroy(() => (this.left = true));
     void this.releases.refresh();
+    // An answer can take the focus away: what had it is gone, has moved or is disabled. Then it goes to the heading.
+    let held = document.activeElement !== document.body;
+    // Also after a click, which can take the focus away too: that was the person, and stays so.
+    const note = () => (held = document.activeElement !== document.body);
+    const events = ['focusin', 'mouseup'];
+    events.forEach((event) => document.addEventListener(event, note));
+    inject(DestroyRef).onDestroy(() => events.forEach((event) => document.removeEventListener(event, note)));
+    // In `read`, so after the releases panel has kept its own.
+    afterEveryRender({
+      read: () => {
+        const at = document.activeElement;
+        if (held && (at === document.body || at?.matches(':disabled'))) this.top()?.nativeElement.focus({ preventScroll: true });
+      },
+    });
   }
 
   protected isPicked(row: PublishRow): boolean {
@@ -159,6 +175,8 @@ export class PublishPage {
 
   protected retry(): void {
     this.list.reload();
+    // "Check again" goes with the problem. Its place is at the end of a long list, so the page stays there.
+    this.foot()?.nativeElement.focus({ preventScroll: true });
   }
 
   protected async publish(): Promise<void> {
@@ -246,7 +264,6 @@ export class PublishPage {
       this.forget([id]);
       this.list.reload();
       this.count.reload();
-      this.focusTop();
     } catch (error) {
       if (sent && unanswered(error)) {
         this.tell(`We got no answer, so we do not know whether the changes to “${name}” were discarded. Check the list.`);
@@ -280,9 +297,11 @@ export class PublishPage {
     if (error instanceof ApiFailure && (error.code === 'conflict' || error.code === 'not_found')) this.list.reload();
   }
 
-  /** The button that was pressed may be gone. */
+  /** To what there is to read. Not when the person has moved on to something outside the list. */
   private focusTop(): void {
-    if (!this.left) this.top()?.nativeElement.focus();
+    const top = this.top()?.nativeElement;
+    const at = document.activeElement;
+    if (!this.left && (at === document.body || top?.closest('section')?.contains(at))) top?.focus();
   }
 
   private async changesOf(item: PublishItem, signal: AbortSignal): Promise<string[] | null> {
