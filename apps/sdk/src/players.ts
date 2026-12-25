@@ -1,4 +1,4 @@
-import type { Flow, FlowType, Release } from '@fnara/contracts';
+import type { Flow, FlowType, Release, UpdateReaction } from '@fnara/contracts';
 import type { FlowEventInput } from './events.js';
 import { loadScript, origin } from './files.js';
 import type { FindElement, waitForElement } from './finder.js';
@@ -25,7 +25,7 @@ export interface PlayerContext {
   steps: string[];
   /** Keeps `steps` over a page load. `isOpen`: the tour goes on by itself on the next page. An empty list forgets them. */
   saveSteps(steps: string[], isOpen: boolean): void;
-  /** Hotspots only. Ids of those the person already opened, also on another page. */
+  /** Ids of the hotspots the person already opened, or of the product updates they saw, also on another page. */
   opened: string[];
   /** Keeps `opened` over a page load. An empty list forgets them. */
   saveOpened(ids: string[]): void;
@@ -39,6 +39,8 @@ export interface PlayerContext {
   articleViewed(articleId: string): void;
   /** Resource center only. Tells whether an article helped. False: it did not arrive. Missing: there is no API to tell. */
   rateArticle?: ((answer: { articleId: string; helpful: boolean }) => Promise<boolean>) | undefined;
+  /** Resource center only. A reaction to a product update, or null to take it back. As `rateArticle`. */
+  reactToUpdate?: ((answer: { updateId: string; reaction: UpdateReaction | null }) => Promise<boolean>) | undefined;
   /** The flow ended by itself. The core forgets it and does not call `stop`. */
   ended(): void;
 }
