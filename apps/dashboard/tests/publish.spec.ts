@@ -595,9 +595,12 @@ test('the focus comes to the heading when an answer disables the button that has
     await held;
     await route.fallback();
   });
-  await main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' }).press('Enter');
+  const discard = main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' });
+  await discard.press('Enter');
   await dialog(page).getByRole('button', { name: 'Discard changes' }).press('Enter');
-  await expect(box(page, 'Welcome to Tidemark')).toBeDisabled();
+  // The closing dialog gives the focus back. A Tab before that would move inside the dialog.
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(discard).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(publish(page)).toBeFocused();
   go();
@@ -615,10 +618,30 @@ test('the focus comes to the heading when the list moves the row that has it', a
   await main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' }).click();
   await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
   await expect(toast(page)).toContainText('Changes discarded');
+  await expect(box(page, 'Welcome to Tidemark')).toBeEnabled();
   await box(page, 'Welcome to Tidemark').focus();
+  await expect(box(page, 'Welcome to Tidemark')).toBeFocused();
   go();
   await expect(box(page, 'Set up your calendar')).toHaveCount(0);
   await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
+});
+
+test('a person who clicked beside the list keeps the focus there when an answer comes', async ({ page }) => {
+  let go!: () => void;
+  const backend = await open(page);
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  backend.listed = new Promise((resolve) => (go = resolve));
+  await main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' }).click();
+  await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(toast(page)).toContainText('Changes discarded');
+  await expect(box(page, 'Welcome to Tidemark')).toBeEnabled();
+  await box(page, 'Welcome to Tidemark').focus();
+  await page.getByText('Edits wait here until you publish them.').click();
+  await expect(box(page, 'Welcome to Tidemark')).not.toBeFocused();
+  go();
+  await expect(box(page, 'Set up your calendar')).toHaveCount(0);
+  await expect(publish(page)).toHaveText('Publish 1 item');
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).not.toBeFocused();
 });
 
 test('leaving the page answers the question with no, also before it was asked', async ({ page }) => {

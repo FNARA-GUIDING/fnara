@@ -123,7 +123,7 @@ export class PublishPage {
     inject(DestroyRef).onDestroy(() => (this.left = true));
     void this.releases.refresh();
     // An answer can take the focus away: what had it is gone, has moved or is disabled. Then it goes to the heading.
-    let held = false;
+    let held = document.activeElement !== document.body;
     // Also after a click, which can take the focus away too: that was the person, and stays so.
     const note = () => (held = document.activeElement !== document.body);
     const events = ['focusin', 'mouseup'];
