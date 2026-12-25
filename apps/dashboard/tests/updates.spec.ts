@@ -41,12 +41,13 @@ class UpdatesBackend extends Backend {
     update(4, { title: 'Old news', publishAt: ago(400) }, { stage: 'archived' }),
   ];
   labels = structuredClone(LABELS);
+  page = { slug: null as string | null, title: "What's new", enabled: false };
   problems: { path: string; message: string }[] = [];
   readonly published: string[][] = [];
 
   override async answer(page: Page): Promise<this> {
     await super.answer(page);
-    await page.route(/\/v1\/projects\/[^/]+\/(updates|update-labels|publish|assets)(\/|$)/, (route) => this.updating(route));
+    await page.route(/\/v1\/projects\/[^/]+\/(updates-page|updates|update-labels|publish|assets)(\/|$)/, (route) => this.updating(route));
     await page.route('https://files.example/**', (route) =>
       route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><rect width="300" height="100" fill="#246"/></svg>' }),
     );
@@ -63,11 +64,16 @@ class UpdatesBackend extends Backend {
     if (this.down) return route.abort();
     const request = route.request();
     const method = request.method();
-    const [, part, itemId, action] = /\/(updates|update-labels|publish|assets)(?:\/([^/]+))?(?:\/(.+))?$/.exec(new URL(request.url()).pathname) ?? [];
+    const [, part, itemId, action] = /\/(updates-page|updates|update-labels|publish|assets)(?:\/([^/]+))?(?:\/(.+))?$/.exec(new URL(request.url()).pathname) ?? [];
     this.calls.push(`${method} /${[part, itemId, action].filter(Boolean).join('/')}`);
     const body = request.postData() ? request.postDataJSON() : undefined;
     const fail = (status: number, code: string, message: string) => route.fulfill({ status, json: { code, message, fields: [], requestId: 'r' } });
 
+    if (part === 'updates-page') {
+      if (body?.slug === 'taken') return fail(409, 'conflict', 'This address is taken. Choose another one.');
+      if (method === 'PUT') this.page = body;
+      return route.fulfill({ json: this.page });
+    }
     if (part === 'assets') return route.fulfill({ json: { id: itemId, url: 'https://files.example/boat.svg', type: 'image/svg+xml', size: 90, width: 300, height: 100, variants: [] } });
     if (part === 'publish') {
       const items = this.problems.length ? [{ itemId: body.itemIds[0], kind: 'update', name: 'x', problems: this.problems }] : [];
@@ -291,6 +297,41 @@ test('a teammate who saved first is not overwritten, and nothing typed is lost w
   await page.reload();
   await expect(page.getByLabel('Title')).toHaveValue('Written offline');
   await expect.poll(() => draftOf(backend, 3).title).toBe('Written offline');
+});
+
+test('the public page gets an address and a title, is turned on, and off again', async ({ page }) => {
+  const backend = await start(page);
+  const dialog = page.getByRole('dialog', { name: 'Public page' });
+  const open = () => page.getByRole('button', { name: 'Public page' }).click();
+  await open();
+  const address = dialog.getByLabel('Address', { exact: true });
+  await expect(address).toHaveValue('tidemark');
+  await expect(address).toHaveAccessibleDescription(/^http:\/\/localhost:\d+\/updates\/tidemark$/);
+  await dialog.getByRole('checkbox', { name: 'Show the public page' }).check();
+  await address.fill('Not Good');
+  await expect(address).toHaveAccessibleDescription('Use 3 to 64 lowercase letters, digits and single dashes.');
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await address.fill('taken');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('This address is taken.');
+  await address.fill('tidemark-news');
+  await dialog.getByLabel('Title').fill('News from Tidemark');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(toast(page)).toContainText('The public page shows it within a minute.');
+  expect(backend.page).toEqual({ slug: 'tidemark-news', title: 'News from Tidemark', enabled: true });
+
+  await open();
+  await expect(dialog.getByRole('link', { name: 'Open the public page' })).toHaveAttribute('href', /\/updates\/tidemark-news$/);
+  await expect(dialog.getByLabel('Feed address', { exact: true })).toHaveValue('http://localhost:3000/v1/updates-pages/tidemark-news/feed.xml');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await address.fill('other');
+  await expect(dialog).toContainText('Links to the old address stop working');
+  await address.fill('tidemark-news');
+  await dialog.getByRole('checkbox', { name: 'Show the public page' }).uncheck();
+  await expect(dialog).toContainText('The page and its feed are gone within a minute.');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(toast(page)).toContainText('The public page is off.');
+  expect(backend.page.enabled).toBe(false);
 });
 
 test('an update that is gone says so', async ({ page }) => {
