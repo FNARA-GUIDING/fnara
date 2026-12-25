@@ -10,7 +10,7 @@
     "test": "ng test && node --test ../../scripts/check-colors.test.mjs",
     "test:browser": "playwright test",
     "dev": "ng serve",
-    "build:deploy": "node ../../scripts/write-dashboard-env.mjs && ng build --configuration deploy"
+    "build:deploy": "node ../../scripts/check-preview-files.mjs && node ../../scripts/write-dashboard-env.mjs && ng build --configuration deploy"
   },
   "private": true,
   "dependencies": {
@@ -33,6 +33,7 @@
     "@angular/build": "^21.2.34",
     "@angular/cli": "^21.2.34",
     "@angular/compiler-cli": "^21.2.0",
+    "@fnara/sdk": "workspace:*",
     "@fnara/tsconfig": "workspace:*",
     "@playwright/test": "1.63.0",
     "@tailwindcss/postcss": "^4.3.5",

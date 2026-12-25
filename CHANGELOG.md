@@ -6,6 +6,7 @@ The Release workflow folds Unreleased into a dated version entry.
 ## [Unreleased]
 
 ### Added
+- Dashboard: a live preview in the tour editor. It shows the chosen step as visitors see it, with your colors and languages, on a desktop or a phone.
 - Dashboard: write announcements. Choose a message in three sizes or a banner at the top or bottom, its color, whether it covers the page or makes room for itself, and whether it can be closed. A message that nobody could close is marked.
 - Dashboard: product updates. A list with status, search, labels and how people reacted, and a page to write each one: title, summary, content, cover, labels and a date. With a date to come, an update shows up by itself, and its time zone is always said. A public page shows all updates to anyone, in the look of your guides and in your languages, with links for each update, reactions, and a feed. Turn it on, and choose its address and title, under "Public page".
 - Dashboard: pictures in tours. Choose or drop a file in a picture block, watch it upload, and describe it for screen readers or mark it as only decoration.

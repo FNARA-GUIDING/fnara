@@ -11,6 +11,9 @@ import { TourEditor } from './tour-editor';
 const step = (id: string): TourStep => ({ ...newStep(), id, blocks: [{ type: 'heading', id: `${id}-title`, text: id }, { type: 'divider', id: `${id}-line` }] });
 const guide = (steps: TourStep[]) => ({ id: 'g', name: 'Tour', type: 'tour', stage: 'draft', revision: 1, draft: { content: { showProgress: true, showBack: true, steps } } }) as unknown as Guide;
 
+// For the preview beside the editor.
+const settings = { theme: { accentColor: '#000000', fontFamily: 'serif', radius: 0 }, languages: { main: { code: 'en', direction: 'ltr' }, others: [] } };
+
 /**
  * Another draft takes the place of this one while the tab is open, without a toast of its own that would replace the
  * one with Undo. So only the editor can take that Undo away.
@@ -35,7 +38,7 @@ describe('TourEditor, when the draft is replaced', () => {
     TestBed.configureTestingModule({
       providers: [
         GuideEditor,
-        { provide: Api, useValue: { get: async () => [], put: () => new Promise(() => undefined) } },
+        { provide: Api, useValue: { get: async (path: string) => (path === '/release-settings' ? settings : []), put: () => new Promise(() => undefined) } },
         { provide: AuthService, useValue: { account: () => ({ id: 'me' }) } },
         { provide: CurrentWorkspace, useValue: { apiPath: (path: string) => path, waiting: { reload: () => true } } },
       ],

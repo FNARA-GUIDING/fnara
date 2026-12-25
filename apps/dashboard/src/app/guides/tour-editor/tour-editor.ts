@@ -15,6 +15,7 @@ import { type Toast, Toasts } from '../../ui/toasts/toasts';
 import { type Draft, GuideEditor } from '../guide-editor';
 import { StepSettings } from './step-settings/step-settings';
 import { TourSettings } from './step-settings/tour-settings';
+import { TourPreview } from './tour-preview/tour-preview';
 import { type StepChange, MAX_STEPS, changeStep, copyStep, insertStep, moveStep, newStep, stepName } from './steps';
 
 /**
@@ -27,7 +28,7 @@ const PICTURE_WIDTH = (640 - 2 * 18) * 2;
 @Component({
   selector: 'app-tour-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BlockEditor, ButtonModule, DragDropModule, EditorFrame, Icon, Panel, PictureDialog, StepSettings, TourSettings],
+  imports: [BlockEditor, ButtonModule, DragDropModule, EditorFrame, Icon, Panel, PictureDialog, StepSettings, TourPreview, TourSettings],
   templateUrl: './tour-editor.html',
   host: { class: 'block min-w-0' },
 })

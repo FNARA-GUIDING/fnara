@@ -1,7 +1,7 @@
 /**
  * The live preview of the dashboard: one step of a tour, drawn like on a site. A box stands in for the element.
  * It is in a file of its own (`fnara-preview.js`), which no visitor loads. It takes no focus, sends nothing and keeps
- * nothing. Buttons and links do nothing, and the keyboard passes them by. What is edited may be unfinished.
+ * nothing. Buttons and links do nothing, the keyboard passes them by, and they are read out as unavailable. What is edited may be unfinished.
  */
 import type { Block, PreviewInput, TourStep } from '@fnara/contracts';
 import { addStyles, ensureShadowRoot, OVERLAY_ROOT_ID, type Rect } from '@fnara/ui-primitives';
@@ -15,6 +15,7 @@ import { drawCard, drawSpot, heightOf, measureAgain, placeCard } from './tour-ca
 /** `.view` is as large as the window, so a change of that size is noticed. */
 const CSS = `
 .view{position:fixed;inset:0;visibility:hidden;pointer-events:none}
+.body{overscroll-behavior:auto}
 .stand-in{position:fixed;border-radius:8px;background:#d9d7e1;box-shadow:inset 0 0 0 1px #a9a6b8}
 .placeholder{display:grid;place-items:center;aspect-ratio:16/9;padding:8px;text-align:center;overflow-wrap:anywhere;background:rgba(127,127,127,.2);border-radius:calc(var(--fnara-radius)*.6)}
 `;
@@ -29,6 +30,8 @@ const BESIDE = 32;
 const CARD_MARGIN = 12;
 /** Around the box, for the bright part around it. */
 const CLEAR = 8;
+/** The box is no further above a card in the center than this, so that the two stay one picture on a high page. */
+const APART = 40;
 
 const nothing = () => {};
 
@@ -57,7 +60,13 @@ function isUnfinished(block: Block): boolean {
   return block.type === 'image' && !isPicture(block.url);
 }
 
-function drawParts(step: TourStep, path: string, reader: Reader): HTMLElement[] {
+/**
+ * `shownPictures` are those in the card now. One with the same address stays, whatever its description and language:
+ * a new element would ask for the address again, also before it is on the page, and one that did not load would
+ * flicker. It gets what is written on a new one, and `same` says which new one it takes the place of. Pictures with
+ * the same address are taken in their order.
+ */
+function drawParts(step: TourStep, path: string, reader: Reader, shownPictures: Element[], same: Map<Element, Element>): HTMLElement[] {
   const parts: HTMLElement[] = [];
   let run: Block[] = [];
   const draw = () => {
@@ -65,12 +74,25 @@ function drawParts(step: TourStep, path: string, reader: Reader): HTMLElement[] 
     run = [];
   };
   for (const block of step.blocks) {
-    if (!isUnfinished(block)) {
-      run.push(block);
-      continue;
-    }
-    draw();
-    parts.push(el('div', 'placeholder', block.type === 'video' ? reader.words.video : (block as { alt: string }).alt));
+    if (isUnfinished(block)) {
+      draw();
+      parts.push(el('div', 'placeholder', block.type === 'video' ? reader.words.video : (block as { alt: string }).alt));
+    } else if (block.type === 'image') {
+      draw();
+      const at = shownPictures.findIndex((picture) => picture.getAttribute('src') === block.url);
+      // Without the address, the new one asks for nothing.
+      const [picture] = renderBlocks([at < 0 ? block : { ...block, url: '' }], path, reader, nothing);
+      if (at >= 0) {
+        const kept = shownPictures.splice(at, 1)[0]!;
+        for (const name of ['alt', 'lang', 'dir']) {
+          const value = picture!.getAttribute(name);
+          if (value === null) kept.removeAttribute(name);
+          else kept.setAttribute(name, value);
+        }
+        same.set(picture!, kept);
+      }
+      parts.push(picture!);
+    } else run.push(block);
   }
   draw();
   // A video can be clicked in the preview no more than the rest. `inert`, so the card can still be scrolled.
@@ -121,7 +143,7 @@ function clearOfCard(view: Rect, card: HTMLElement, body: HTMLElement): Rect {
   const height = isAbove ? fit(above, STAND_IN.height) : STAND_IN.height;
   return {
     left: view.left + ((isAbove ? view.width : beside) - width) / 2,
-    top: view.top + ((isAbove ? above : view.height) - height) / 2,
+    top: view.top + (isAbove ? above - height - Math.min(APART, (above - height) / 2) : (view.height - height) / 2),
     width,
     height,
   };
@@ -220,8 +242,9 @@ export function show(input: PreviewInput): void {
   const wanted = createLayer(theme, reader.language);
   // A step that still has no element, but a side, will have one.
   const hasElement = !!step.element || step.placement !== 'center';
+  const same = new Map<Element, Element>();
   const drawn = drawCard({
-    parts: drawParts(step, `flows.${flow.id}.content.steps.${step.id}.blocks`, reader),
+    parts: drawParts(step, `flows.${flow.id}.content.steps.${step.id}.blocks`, reader, [...(shown?.body.children ?? [])].filter((part) => part.tagName === 'IMG'), same),
     size: step.size,
     hasElement,
     words: reader.words,
@@ -233,7 +256,10 @@ export function show(input: PreviewInput): void {
     close: nothing,
   });
   // They do nothing, so the keyboard does not stop at them. A long card still gets the focus, to scroll.
-  for (const button of drawn.card.querySelectorAll('button')) button.tabIndex = -1;
+  for (const button of drawn.card.querySelectorAll('button')) {
+    button.tabIndex = -1;
+    button.setAttribute('aria-disabled', 'true');
+  }
 
   if (!shown) {
     const root = ensureShadowRoot(OVERLAY_ROOT_ID);
@@ -253,7 +279,7 @@ export function show(input: PreviewInput): void {
     for (const name of ['aria-label', 'aria-describedby']) card.setAttribute(name, drawn.card.getAttribute(name)!);
     card.style.width = drawn.card.style.width;
     closer.setAttribute('aria-label', reader.words.close);
-    update(body, [...drawn.body.children]);
+    update(body, [...drawn.body.children].map((part) => same.get(part) ?? part));
     measureAgain(body);
     shown.placement = step.placement;
   }

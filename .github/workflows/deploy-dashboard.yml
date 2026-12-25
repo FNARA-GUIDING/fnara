@@ -6,7 +6,7 @@ name: Deploy dashboard
 
 on:
   pull_request:
-    paths: [apps/dashboard/**, packages/**, pnpm-lock.yaml, .github/workflows/deploy-dashboard.yml]
+    paths: [apps/dashboard/**, apps/sdk/**, packages/**, pnpm-lock.yaml, .github/workflows/deploy-dashboard.yml]
 
 concurrency:
   group: deploy-dashboard-${{ github.event.pull_request.number }}

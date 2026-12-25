@@ -1,4 +1,5 @@
-import { rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 
 const common = { bundle: true, minify: true, target: 'es2020', legalComments: 'none' };
@@ -21,3 +22,6 @@ for (const [type, name] of Object.entries(separate)) {
 
 // The live preview of the dashboard. The core never loads it, so no visitor downloads it.
 await build({ ...common, entryPoints: ['src/parts/preview.ts'], format: 'iife', globalName: 'FnaraPreview', outfile: 'dist/fnara-preview.js' });
+// The dashboard copies the file, and adds this to its address so that a browser never takes an old one from its cache.
+const version = createHash('sha256').update(await readFile('dist/fnara-preview.js')).digest('hex').slice(0, 16);
+await writeFile('dist/fnara-preview.version.json', JSON.stringify({ version }));

@@ -1,0 +1,53 @@
+<!-- Keeps the keyboard focus when Try again goes away. -->
+<div #region class="rounded-md" tabindex="-1" role="group" aria-label="Preview area">
+  @if (stage() === 'failed') {
+    <app-callout tone="danger">
+      <p>The preview could not be loaded. You can go on editing.</p>
+      <p-button class="mt-3 block" size="small" severity="secondary" label="Try again" (onClick)="retry()" />
+    </app-callout>
+  } @else if (stage() === 'outdated') {
+    <app-callout tone="warning">
+      <p role="status">The dashboard was updated. Load the page again to see the preview.</p>
+      <p-button class="mt-3 block" size="small" severity="secondary" label="Load the page again" (onClick)="reload()" />
+    </app-callout>
+  } @else if (stage() === 'loading') {
+    <p class="animate-[appear_0s_0.4s_both] pb-2 text-center text-ink-muted" role="status">Loading the preview…</p>
+  }
+  @if (undrawn()) {
+    <p class="field-error pb-2" role="status">This step cannot be shown. You can go on editing.</p>
+  }
+  <div #box [hidden]="stage() === 'failed' || stage() === 'outdated'">
+    <!-- Left to right, also in a right-to-left page: the frame is made smaller from its left corner. -->
+    <div
+      data-stage
+      class="mx-auto w-fit max-w-full overflow-x-hidden rounded-md bg-surface-sunken outline-offset-2 outline-primary"
+      dir="ltr"
+      [class.overflow-y-auto]="pans()"
+      [class.overflow-y-hidden]="!pans()"
+      [class.outline-2]="focused()"
+      [class.outline-solid]="focused()"
+      [attr.tabindex]="pans() ? 0 : null"
+      [attr.role]="pans() ? 'group' : null"
+      [attr.aria-label]="pans() ? name() + ', scroll to see all of it' : null"
+      [style.height.px]="shownHeight()"
+    >
+      <div class="relative overflow-clip" [style.width.px]="width() * scale()" [style.height.px]="crop().height * scale()">
+        @for (try of [attempt()]; track try) {
+          <iframe
+            #frame
+            class="absolute left-0 origin-top-left border-0"
+            src="preview.html"
+            sandbox="allow-scripts allow-same-origin"
+            [title]="name()"
+            [attr.tabindex]="scrolls() ? null : -1"
+            [style.top.px]="-crop().top * scale()"
+            [style.width.px]="width()"
+            [style.height.px]="height()"
+            [style.transform]="'scale(' + scale() + ')'"
+            (load)="loaded(frame)"
+          ></iframe>
+        }
+      </div>
+    </div>
+  </div>
+</div>

@@ -67,6 +67,11 @@ export class Backend {
   found: Record<string, unknown[]> = {};
   guides: ReturnType<typeof guide>[] = [];
   folders = [folder];
+  releaseSettings: Record<string, unknown> = {
+    theme: { accentColor: '#0b7a5c', fontFamily: 'system-ui, sans-serif', radius: 12 },
+    frequency: {},
+    languages: { main: { code: 'en', direction: 'ltr' }, others: [] },
+  };
   /** `GET /v1/projects`, for example. */
   readonly calls: string[] = [];
 
@@ -108,6 +113,7 @@ export class Backend {
     if (pathname === '/v1/projects') return route.fulfill({ json: this.workspaces });
     if (!this.workspaces.some(({ id }) => pathname.includes(id))) return fail(404, 'not_found');
     if (pathname.endsWith('/changes') && !pathname.includes('/guides/')) return route.fulfill({ json: { count: this.waiting } });
+    if (pathname.endsWith('/release-settings')) return route.fulfill({ json: this.releaseSettings });
     if (pathname.endsWith('/overview')) return route.fulfill({ json: overview(Number(searchParams.get('days'))) });
     if (pathname.endsWith('/people/search')) return route.fulfill({ json: { people: [], pageSize: 50, counts: { all: 0, new: 0, active: 0, inactive: 0 } } });
     if (pathname.endsWith('/search')) {
