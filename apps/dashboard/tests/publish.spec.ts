@@ -587,6 +587,40 @@ test('the link in the top bar can get the focus while the count is on its way', 
   await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
 });
 
+test('the focus comes to the heading when an answer disables the button that has it', async ({ page }) => {
+  let go!: () => void;
+  const held = new Promise<void>((resolve) => (go = resolve));
+  await open(page);
+  await page.route(/\/articles\/[^/]+\/discard$/, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' }).press('Enter');
+  await dialog(page).getByRole('button', { name: 'Discard changes' }).press('Enter');
+  await expect(box(page, 'Welcome to Tidemark')).toBeDisabled();
+  await page.keyboard.press('Tab');
+  await expect(publish(page)).toBeFocused();
+  go();
+  await expect(box(page, 'Set up your calendar')).toHaveCount(0);
+  await expect(publish(page)).toHaveText('Publish 1 item');
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
+});
+
+test('the focus comes to the heading when the list moves the row that has it', async ({ page }) => {
+  let go!: () => void;
+  const backend = await open(page, (it) => void it.guides.push(guide(7, 'Second tour', 'tour', { hasUnpublishedChanges: true })));
+  await expect(publish(page)).toHaveText('Publish 3 items');
+  backend.listed = new Promise((resolve) => (go = resolve));
+  backend.guides.reverse();
+  await main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' }).click();
+  await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(toast(page)).toContainText('Changes discarded');
+  await box(page, 'Welcome to Tidemark').focus();
+  go();
+  await expect(box(page, 'Set up your calendar')).toHaveCount(0);
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
+});
+
 test('leaving the page answers the question with no, also before it was asked', async ({ page }) => {
   let go!: () => void;
   const backend = await open(page);

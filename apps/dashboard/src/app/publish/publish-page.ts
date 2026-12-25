@@ -122,15 +122,18 @@ export class PublishPage {
   constructor() {
     inject(DestroyRef).onDestroy(() => (this.left = true));
     void this.releases.refresh();
-    // An answer can take away what has the focus: a button, a row, the link in the top bar. Then it goes to the heading.
-    let held = document.activeElement;
-    const hold = ({ target }: FocusEvent) => (held = target as Element);
-    document.addEventListener('focusin', hold);
-    inject(DestroyRef).onDestroy(() => document.removeEventListener('focusin', hold));
+    // An answer can take the focus away: what had it is gone, has moved or is disabled. Then it goes to the heading.
+    let held = false;
+    // Also after a click, which can take the focus away too: that was the person, and stays so.
+    const note = () => (held = document.activeElement !== document.body);
+    const events = ['focusin', 'mouseup'];
+    events.forEach((event) => document.addEventListener(event, note));
+    inject(DestroyRef).onDestroy(() => events.forEach((event) => document.removeEventListener(event, note)));
     // In `read`, so after the releases panel has kept its own.
     afterEveryRender({
       read: () => {
-        if (held && !held.isConnected && document.activeElement === document.body) this.top()?.nativeElement.focus({ preventScroll: true });
+        const at = document.activeElement;
+        if (held && (at === document.body || at?.matches(':disabled'))) this.top()?.nativeElement.focus({ preventScroll: true });
       },
     });
   }
