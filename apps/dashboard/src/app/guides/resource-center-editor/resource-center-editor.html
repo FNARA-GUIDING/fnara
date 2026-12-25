@@ -22,7 +22,7 @@
       <span panelEnd class="text-ink-muted">{{ types[section.type].label }}</span>
       <!-- New controls for each section: a key that comes just as another one is picked must not stay in a field of that one. -->
       @for (id of [section.id]; track id) {
-        <app-section-fields [section]="section" [events]="events()" (changed)="parts.edit(id, $event)" />
+        <app-section-fields [section]="section" (changed)="parts.edit(id, $event)" />
       }
     </app-panel>
   }

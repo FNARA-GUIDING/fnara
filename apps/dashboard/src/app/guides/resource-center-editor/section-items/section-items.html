@@ -4,10 +4,10 @@
   <div class="grid gap-3 rounded-md border border-line-strong p-3" role="group" [attr.aria-label]="noun() + ' ' + (index + 1)" [attr.data-item]="item.id">
     <div class="flex items-center">
       <span class="flex-1 font-semibold" aria-hidden="true">{{ noun() }} {{ index + 1 }}</span>
-      <p-button data-up size="small" severity="secondary" [text]="true" [ariaLabel]="'Move ' + of() + ' ' + (index + 1) + ' up'" [disabled]="index === 0" (onClick)="moveUp(index)">
+      <p-button data-up size="small" severity="secondary" [text]="true" [ariaLabel]="'Move ' + of() + ' ' + (index + 1) + ' up'" [disabled]="index === 0" (onClick)="moveUp(index, $event)">
         <app-icon name="arrowUp" [size]="16" />
       </p-button>
-      <p-button size="small" severity="danger" [text]="true" [ariaLabel]="'Remove ' + of() + ' ' + (index + 1)" (onClick)="remove(index)">
+      <p-button size="small" severity="danger" [text]="true" [ariaLabel]="'Remove ' + of() + ' ' + (index + 1)" (onClick)="remove(index, $event)">
         <app-icon name="trash" [size]="16" />
       </p-button>
     </div>

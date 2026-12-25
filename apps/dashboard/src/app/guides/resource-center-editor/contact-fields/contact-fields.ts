@@ -1,11 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
-import type { ContactAction, EventDefinition } from '@fnara/contracts';
+import type { ContactAction } from '@fnara/contracts';
 import { contactActionSchema } from '@fnara/contracts/schemas';
 import { InputTextModule } from 'primeng/inputtext';
 import { TextareaModule } from 'primeng/textarea';
-import { EventField } from '../../event-field/event-field';
 import { PageField } from '../../page-field/page-field';
-import { type SectionOf, newContactAction } from '../sections';
+import { type SectionOf, complete, newContactAction } from '../sections';
 
 const ACTIONS: Record<ContactAction['type'], string> = { email: 'Writes an email', link: 'Opens a page', event: 'Opens your own chat' };
 
@@ -13,13 +12,12 @@ const ACTIONS: Record<ContactAction['type'], string> = { email: 'Writes an email
 @Component({
   selector: 'app-contact-fields',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EventField, InputTextModule, PageField, TextareaModule],
+  imports: [InputTextModule, PageField, TextareaModule],
   templateUrl: './contact-fields.html',
   host: { class: 'grid gap-4' },
 })
 export class ContactFields {
-  readonly section = input.required<SectionOf<'contact'>>();
-  readonly events = input.required<EventDefinition[]>();
+  readonly section = input.required<SectionOf<'contact'>, SectionOf<'contact'>>({ transform: complete });
   readonly changed = output<Partial<SectionOf<'contact'>>>();
 
   protected readonly actions = Object.entries(ACTIONS);

@@ -1,8 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, inject, resource } from '@angular/core';
-import type { EventDefinition, GuideDraft, ResourceCenterContent, ResourceSection } from '@fnara/contracts';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import type { GuideDraft, ResourceCenterContent, ResourceSection } from '@fnara/contracts';
 import { InputTextModule } from 'primeng/inputtext';
-import { Api } from '../../core/api/api';
-import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
 import { Callout } from '../../ui/callout/callout';
 import { EditorFrame } from '../../ui/editor-frame/editor-frame';
 import { Panel } from '../../ui/panel/panel';
@@ -23,8 +21,6 @@ import { MAX_SECTIONS, SECTION_KINDS, SECTION_TYPES, copySection, sectionName, s
   host: { class: 'block min-w-0' },
 })
 export class ResourceCenterEditor {
-  private readonly api = inject(Api);
-  private readonly current = inject(CurrentWorkspace);
   private readonly others = inject(OtherGuides);
   protected readonly editor = inject(GuideEditor);
 
@@ -45,12 +41,6 @@ export class ResourceCenterEditor {
   /** The search looks through articles and guides, and is not shown without them. */
   protected readonly canSearch = computed(() => this.all().some(({ type }) => type === 'articles' || type === 'flows'));
 
-  // Only suggestions: without them, names are typed.
-  private readonly eventList = resource({
-    loader: ({ abortSignal }) => this.api.get<EventDefinition[]>(this.current.apiPath('/people/events'), { signal: abortSignal }),
-  });
-  protected readonly events = computed(() => (this.eventList.hasValue() ? this.eventList.value() : []));
-
   protected set(change: Partial<ResourceCenterContent>): void {
     this.change((content) => ({ ...content, ...change }));
   }
@@ -69,6 +59,8 @@ export class ResourceCenterEditor {
   }
 
   private change(change: (content: ResourceCenterContent) => ResourceCenterContent): void {
-    this.editor.change((draft) => ({ ...draft, content: change((draft as GuideDraft<'resource_center'>).content) }) as Draft);
+    // An old draft can lack a part, and is not saved without it.
+    const empty: ResourceCenterContent = { title: '', search: true, tabs: false, button: { label: '', corner: 'bottom-right' }, sections: [] };
+    this.editor.change((draft) => ({ ...draft, content: change({ ...empty, ...(draft as GuideDraft<'resource_center'>).content }) }) as Draft);
   }
 }

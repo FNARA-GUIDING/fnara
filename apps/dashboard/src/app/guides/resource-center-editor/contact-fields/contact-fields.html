@@ -39,7 +39,21 @@
     <app-page-field name="contact" [url]="contact.action.url" (changed)="act({ type: 'link', url: $event.url ?? '' })" />
   }
   @case ('event') {
-    <app-event-field name="contact" [event]="contact.action.name" [events]="events()" (written)="act({ type: 'event', name: $event })" />
-    <p class="hint">Your site gets this event when the button is pressed. Your code opens the chat.</p>
+    <div class="field">
+      <label for="contact-event">Name of the event</label>
+      <input
+        #event
+        pInputText
+        id="contact-event"
+        autocomplete="off"
+        spellcheck="false"
+        maxlength="100"
+        placeholder="open_chat"
+        aria-describedby="contact-event-hint"
+        [value]="contact.action.name"
+        (input)="act({ type: 'event', name: event.value })"
+      />
+      <p class="hint" id="contact-event-hint">Your page gets this event when the button is pressed. Listen for exactly this name on <code class="font-mono">document</code>, and open your chat.</p>
+    </div>
   }
 }
