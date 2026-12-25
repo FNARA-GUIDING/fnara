@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../fixtures/release.json' with { type: 'json' };
 import type { Block, ButtonAction, Flow, FlowType, Release } from '../index.js';
-import { releaseSchema, themeSchema } from './index.js';
+import { isTranslatable, releaseSchema, textAt, textsOf, themeSchema } from './index.js';
 
 /** Changes a copy of the fixture and returns the paths of the problems. */
 function problems(change: (release: Release) => void): string[] {
@@ -52,6 +52,16 @@ describe('release', () => {
 
   it('refuses a second resource center', () => {
     expect(problems((r) => r.flows.push({ ...get(r, 'resource_center'), id: 'other' }))).toEqual(['flows']);
+  });
+
+  it('finds every text to translate, under the key it has in a translation', () => {
+    const release = fixture as unknown as Release;
+    const texts = new Map(textsOf(release.flows, 'flows'));
+    for (const [key, text] of texts) expect([isTranslatable(release, key), textAt(release, key)]).toEqual([true, text]);
+    const translated = release.languages.translations.flatMap((translation) => Object.keys(translation.texts)).filter((key) => key.startsWith('flows.'));
+    expect(translated.length).toBeGreaterThan(0);
+    expect(translated.filter((key) => !texts.has(key))).toEqual([]);
+    expect(textsOf({ text: 'B', title: 'A', items: [{ id: 'i', label: ' ' }, { id: 'j', label: 'C' }], url: '/x' }, 'at')).toEqual([['at.title', 'A'], ['at.text', 'B'], ['at.items.j.label', 'C']]);
   });
 
   it('refuses a translation without a text to translate, or of an address', () => {

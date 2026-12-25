@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import type { FlowType, ItemProblems, PublishResult } from '@fnara/contracts';
 import { type LiveArticle, loadVersions } from '../articles/article-files.js';
-import { type ContentKind, PUBLISHED_REVISION } from '../content/items.js';
+import { type ContentKind, WAITS } from '../content/items.js';
+import { TRANSLATED } from '../content/translations.js';
 import { Database, type Queryable } from '../database.js';
 import { ApiError } from '../http/api-error.js';
 import { Storage } from '../storage.js';
@@ -87,20 +88,14 @@ const BODY = `case when p.id is null then i.draft else ${updateBody(`coalesce(p.
 /** An item whose live version is the same as the draft keeps that version. */
 async function goLive(tx: Queryable, projectId: string, accountId: string, ids: string[]): Promise<void> {
   await tx.query(
-    `with texts as (
-       select t.item_id, jsonb_object_agg(t.language, l.lines) as translations
-       from content_translations t, lateral (
-         select coalesce(jsonb_object_agg(key, value -> 'text'), '{}') as lines from jsonb_each(t.texts) where value ->> 'text' ~ '\\S'
-       ) l
-       where t.project_id = $1 and t.item_id = any($2::uuid[]) group by t.item_id
-     ), added as (
+    `with added as (
        insert into content_versions (project_id, item_id, number, body, translations, draft_revision, published_by)
        select i.project_id, i.id, 1 + coalesce((select max(number) from content_versions where item_id = i.id), 0),
-         ${BODY}, coalesce(t.translations, '{}'), i.draft_revision, $3
-       from content_items i left join texts t on t.item_id = i.id left join content_versions live on live.id = i.live_version_id
+         ${BODY}, ${TRANSLATED}, i.draft_revision, $3
+       from content_items i left join content_versions live on live.id = i.live_version_id
          left join product_updates p on p.id = i.id
        where i.project_id = $1 and i.id = any($2::uuid[])
-         and (live.id is null or (${PUBLISHED_REVISION('live')}, live.translations) is distinct from (i.draft_revision, coalesce(t.translations, '{}')))
+         and (live.id is null or ${WAITS('live')})
        returning id, item_id
      )
      update content_items i set stage = 'published', live_version_id = coalesce((select id from added where item_id = i.id), i.live_version_id)

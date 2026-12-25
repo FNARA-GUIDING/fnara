@@ -7,6 +7,7 @@ import { Api } from '../../core/api/api';
 import { ApiFailure, failureMessage } from '../../core/api/api-failure';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
 import { StatusBadge } from '../../ui/badge/status-badge';
+import { Callout } from '../../ui/callout/callout';
 import { Confirm } from '../../ui/confirm/confirm';
 import { EmptyState } from '../../ui/empty-state/empty-state';
 import { Icon } from '../../ui/icon/icon';
@@ -23,6 +24,7 @@ import { GUIDE_TYPES } from '../guide-types';
 import { canLeaveDraft, losesChanges } from '../leave-draft';
 import { ListFilters } from '../list-filters';
 import { SaveProblems } from '../save-problems/save-problems';
+import { Translations } from '../translations/translations';
 
 const TABS = [
   { path: '', label: 'Content' },
@@ -36,12 +38,12 @@ const TABS = [
 @Component({
   selector: 'app-guide-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonModule, EmptyState, GuideDialogs, Icon, IconTile, LoadState, Menu, RouterLink, RouterLinkActive, RouterOutlet, SaveProblems, StatusBadge],
-  providers: [GuideEditor, GuideActions],
+  imports: [ButtonModule, Callout, EmptyState, GuideDialogs, Icon, IconTile, LoadState, Menu, RouterLink, RouterLinkActive, RouterOutlet, SaveProblems, StatusBadge],
+  providers: [GuideEditor, GuideActions, Translations],
   templateUrl: './guide-page.html',
   host: {
     class: 'block',
-    '(window:online)': 'editor.flush()',
+    '(window:online)': 'translations.flush(); editor.flush()',
     '(window:beforeunload)': 'warn($event)',
   },
 })
@@ -53,6 +55,7 @@ export class GuidePage {
   protected readonly current = inject(CurrentWorkspace);
   protected readonly editor = inject(GuideEditor);
   protected readonly actions = inject(GuideActions);
+  protected readonly translations = inject(Translations);
 
   private readonly id = inject(ActivatedRoute).snapshot.paramMap.get('guideId')!;
   private readonly path = this.current.apiPath(`/guides/${this.id}`);
@@ -73,9 +76,9 @@ export class GuidePage {
 
   protected readonly guide = this.editor.guide;
   protected readonly status = computed(() => statusOf(this.guide()!));
-  protected readonly changed = computed(() => this.guide()!.hasUnpublishedChanges || this.editor.draftChanged());
+  protected readonly changed = computed(() => this.guide()!.hasUnpublishedChanges || this.editor.draftChanged() || this.translations.state() !== 'saved');
   protected readonly savedText = computed(() => {
-    switch (this.editor.state()) {
+    switch (this.saveState()) {
       case 'saving':
         return 'Saving';
       case 'unsaved':
@@ -83,6 +86,10 @@ export class GuidePage {
       default:
         return `Saved ${ago(this.guide()!.savedAt)}`;
     }
+  });
+  protected readonly saveState = computed(() => {
+    const states = [this.editor.state(), this.translations.state()];
+    return states.find((state) => state === 'saving') ?? states.find((state) => state === 'unsaved') ?? 'saved';
   });
   /** The website of the workspace, at the first page the guide is limited to. */
   protected readonly site = computed(() => {
@@ -102,13 +109,20 @@ export class GuidePage {
   constructor() {
     this.actions.host = {
       saveFirst: async () => {
-        const saved = await this.editor.flush();
+        const saved = (await this.editor.flush()) && (await this.translations.flush());
         if (!saved) this.toasts.show('Your changes are not saved yet. Try again in a moment.');
         return saved;
       },
-      changed: (guide) => void (guide ? this.editor.apply(guide) : this.refresh()),
+      changed: (guide) => {
+        if (guide) this.editor.apply(guide);
+        else void this.refresh();
+        this.translations.reload();
+      },
       deleted: (id) => {
-        if (id === this.id) this.editor.discard();
+        if (id === this.id) {
+          this.editor.discard();
+          this.translations.forget();
+        }
         void this.router.navigate([this.current.url('guides')], { queryParams: this.back });
       },
       duplicated: (copy) => void this.router.navigateByUrl(this.current.url(`guides/${copy.id}`)),
@@ -119,13 +133,15 @@ export class GuidePage {
         if (guide.id === this.id && this.guide()) this.editor.apply(guide);
       });
     inject(DestroyRef).onDestroy(() => {
-      if (this.guide()) void this.editor.close();
+      if (!this.guide()) return;
+      void this.editor.close();
+      void this.translations.close();
     });
   }
 
-  /** The route asks this. Only when the browser could not keep a copy: otherwise nothing is lost by leaving. */
-  canLeave(): Promise<boolean> {
-    return canLeaveDraft(this.editor, this.confirm);
+  /** The route asks this. Only when the browser has no copy: otherwise nothing is lost by leaving. */
+  async canLeave(): Promise<boolean> {
+    return (await canLeaveDraft(this.editor, this.confirm)) && canLeaveDraft(this.translations, this.confirm);
   }
 
   protected publish(): void {
@@ -134,7 +150,7 @@ export class GuidePage {
 
   /** Like `canLeave`, for closing and reloading. */
   protected warn(event: Event): void {
-    if (losesChanges(this.editor)) event.preventDefault();
+    if (losesChanges(this.editor) || losesChanges(this.translations)) event.preventDefault();
   }
 
   private async refresh(): Promise<void> {

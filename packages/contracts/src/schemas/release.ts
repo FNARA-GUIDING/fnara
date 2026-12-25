@@ -211,10 +211,10 @@ function checkArticles({ articles, languages }: Release, report: Report): void {
 }
 
 // Addresses are left out: a translation is not checked as an address, so it must not replace one.
-/** The fields that can be translated. The last part of a translation key is one of them. */
+/** The fields that can be translated, in the order people read them. The last part of a translation key is one of them. */
 export const TEXT_FIELDS: ReadonlySet<string> = new Set([
-  'alt', 'buttonLabel', 'finishedMessage', 'highLabel', 'html', 'label', 'lowLabel',
-  'subtitle', 'summary', 'text', 'thankYou', 'title',
+  'title', 'subtitle', 'summary', 'text', 'html', 'alt', 'label', 'lowLabel',
+  'highLabel', 'buttonLabel', 'finishedMessage', 'thankYou',
 ]);
 
 /** Follows a translation key (see `Translation`) and tells whether it ends at a text people see. */
@@ -231,4 +231,16 @@ export function textAt(root: object, key: string): string | undefined {
     else return undefined;
   }
   return typeof value === 'string' ? value : undefined;
+}
+
+/** Every text that can be translated, with its key. `at` is where the value is: the start of its keys. Texts that are empty are left out. */
+export function textsOf(value: unknown, at: string): [key: string, text: string][] {
+  if (Array.isArray(value)) return value.flatMap((entry: { id?: string } | null) => (entry?.id ? textsOf(entry, `${at}.${entry.id}`) : []));
+  if (typeof value !== 'object' || value === null) return [];
+  const fields = value as Record<string, unknown>;
+  const own = [...TEXT_FIELDS].flatMap((field): [string, string][] => {
+    const text = Object.hasOwn(fields, field) ? fields[field] : undefined;
+    return typeof text === 'string' && /\S/.test(text) ? [[`${at}.${field}`, text]] : [];
+  });
+  return [...own, ...Object.entries(fields).flatMap(([field, inside]) => (typeof inside === 'object' ? textsOf(inside, `${at}.${field}`) : []))];
 }

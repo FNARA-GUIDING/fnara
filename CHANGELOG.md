@@ -6,6 +6,8 @@ The Release workflow folds Unreleased into a dated version entry.
 ## [Unreleased]
 
 ### Added
+- Dashboard: translate guides. Each text is next to its translation, with how far every language is, and a mark on lines whose text changed since. Translations wait with the draft, go live when the guide is published, and are copied with it.
+- API: read and save the translations of a guide, line by line, so two people can translate at the same time. A guide whose translations changed counts as changed, in its history and in what publishing would change too, and discarding puts the live ones back.
 - Dashboard: write the resource center. Sections for guides, a checklist, articles, what's new, links and contact, with search and tabs on or off, and the text and corner of its button. It says when another resource center is live already, and marks links to guides that cannot start.
 - Dashboard: write checklists. Each item starts a guide, opens a page or does nothing, and is done when it is clicked, a guide is finished, your site sends an event, or an element is clicked. An item that leads to a guide that cannot start, such as one that is not published, is marked in the list.
 - Dashboard: write hotspots and surveys. Several hotspots in one guide, each with its element, look, side and tip. Surveys with up to 20 questions of five types, their choices or scale, and a thank-you message. Reorder, duplicate or delete with Undo, and see in the list what is not finished.

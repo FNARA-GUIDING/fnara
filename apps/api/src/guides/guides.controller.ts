@@ -7,11 +7,23 @@ import type {
   GuideFilters,
   GuideHistoryEntry,
   GuideListItem,
+  GuideTranslations,
+  DiscardChanges,
   RestoreGuideVersion,
   SaveGuideDraft,
+  SaveTranslation,
   UpdateGuide,
 } from '@fnara/contracts';
-import { createGuideSchema, guideFiltersSchema, restoreGuideVersionSchema, saveGuideDraftSchema, updateGuideSchema } from '@fnara/contracts/schemas';
+import {
+  createGuideSchema,
+  guideFiltersSchema,
+  languageCodeSchema,
+  discardChangesSchema,
+  restoreGuideVersionSchema,
+  saveGuideDraftSchema,
+  saveTranslationSchema,
+  updateGuideSchema,
+} from '@fnara/contracts/schemas';
 import { z } from 'zod';
 import { CurrentAccount, CurrentProjectId } from '../access/access.js';
 import { GuidesService } from './guides.service.js';
@@ -59,6 +71,22 @@ export class GuidesController {
     return this.guides.saveDraft(projectId, me.id, id, save);
   }
 
+  @Get(':guideId/translations')
+  translations(@CurrentProjectId() projectId: string, @GuideId() id: string): Promise<GuideTranslations> {
+    return this.guides.translations(projectId, id);
+  }
+
+  /** Lines whose text is not in the draft any more are left out. */
+  @Patch(':guideId/translations/:language')
+  saveTranslation(
+    @CurrentProjectId() projectId: string,
+    @GuideId() id: string,
+    @Param('language', { schema: languageCodeSchema }) language: string,
+    @Body({ schema: saveTranslationSchema }) save: SaveTranslation,
+  ): Promise<Guide> {
+    return this.guides.saveTranslation(projectId, id, language, save);
+  }
+
   @Post(':guideId/duplicate')
   duplicate(@CurrentProjectId() projectId: string, @CurrentAccount() me: Account, @GuideId() id: string): Promise<Guide> {
     return this.guides.duplicate(projectId, me.id, id);
@@ -83,9 +111,9 @@ export class GuidesController {
     @CurrentProjectId() projectId: string,
     @CurrentAccount() me: Account,
     @GuideId() id: string,
-    @Body({ schema: restoreGuideVersionSchema }) { revision }: RestoreGuideVersion,
+    @Body({ schema: discardChangesSchema }) seen: DiscardChanges,
   ): Promise<Guide> {
-    return this.guides.discard(projectId, me.id, id, revision);
+    return this.guides.discard(projectId, me.id, id, seen);
   }
 
   /** Back to a draft that was never live. Its versions stay in the history. */
