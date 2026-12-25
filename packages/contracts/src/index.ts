@@ -20,3 +20,4 @@ export type * from './articles.js';
 export type * from './updates.js';
 export type * from './results.js';
 export type * from './preview.js';
+export type * from './studio.js';

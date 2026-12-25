@@ -76,6 +76,18 @@ export class GuidesController {
     return this.guides.changeStage(projectId, me.id, id, 'resume');
   }
 
+  /** Puts the live version back into the draft, so nothing of it waits to be published. */
+  @Post(':guideId/discard')
+  @HttpCode(200)
+  discard(
+    @CurrentProjectId() projectId: string,
+    @CurrentAccount() me: Account,
+    @GuideId() id: string,
+    @Body({ schema: restoreGuideVersionSchema }) { revision }: RestoreGuideVersion,
+  ): Promise<Guide> {
+    return this.guides.discard(projectId, me.id, id, revision);
+  }
+
   /** Back to a draft that was never live. Its versions stay in the history. */
   @Post(':guideId/unpublish')
   @HttpCode(200)

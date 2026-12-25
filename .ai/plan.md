@@ -193,6 +193,8 @@ Each app also gets its own `.env.example` or env notes.
   the database is away, and empties itself before a stop. A process that is killed loses what it had not written, at most a moment's worth when the
   database is healthy. When 50,000 events wait, the answer is 503 and the SDK sends again later. The event id makes that safe: only an event that was not
   stored before changes progress and answers. An event about an unknown guide is stored without the guide.
+- **Studio** (`apps/api/src/studio`, docs/studio.md). A one-time link is exchanged for a session of 60 minutes that may only read one guide,
+  set one element of its draft, and end. Both tokens are stored as hashes, and every call checks member, guide and website again.
 - **Results** (`apps/api/src/results`). Every ten minutes `Summarizer` adds the events up to the last full hour to the summaries, a limited number for each lock.
   Answers add what happened since, read from `events`. What changes the past changes the summaries in the same transaction: an event that arrives late, and `identify`.
   Both lock the project's row in `summaries` with `for share`; code that moves or adds events must do the same. `ResultsService` reads everything in one snapshot.

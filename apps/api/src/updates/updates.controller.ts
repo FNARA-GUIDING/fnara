@@ -68,6 +68,18 @@ export class UpdatesController {
     return this.updates.restore(projectId, me.id, id, number, revision);
   }
 
+  /** Puts the live version back into the draft, so nothing of it waits to be published. */
+  @Post(':updateId/discard')
+  @HttpCode(200)
+  discard(
+    @CurrentProjectId() projectId: string,
+    @CurrentAccount() me: Account,
+    @UpdateId() id: string,
+    @Body({ schema: restoreGuideVersionSchema }) { revision }: RestoreGuideVersion,
+  ): Promise<Update> {
+    return this.updates.discard(projectId, me.id, id, revision);
+  }
+
   /** `pause`, `resume`, `unpublish`, `archive` or `unarchive`, with the same meaning as for a guide. */
   @Post(':updateId/:action')
   @HttpCode(200)

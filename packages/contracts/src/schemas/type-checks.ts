@@ -136,4 +136,10 @@ export type _SchemaTypeChecks = [
   Assert<Equal<z.infer<typeof schemas.pageReactionSchema>, types.PageReaction>>,
   Assert<Equal<z.infer<typeof schemas.resultsQuerySchema>, types.ResultsQuery>>,
   Assert<Equal<z.infer<typeof schemas.surveyRepliesQuerySchema>, types.SurveyRepliesQuery>>,
+  Assert<Equal<z.infer<typeof schemas.studioSlotSchema>, types.StudioSlot>>,
+  Assert<Equal<z.infer<typeof schemas.newStudioLinkSchema>, types.NewStudioLink>>,
+  Assert<Equal<z.infer<typeof schemas.startStudioSchema>, types.StartStudio>>,
+  Assert<Equal<z.infer<typeof schemas.studioSessionRequestSchema>, types.StudioSessionRequest>>,
+  Assert<Equal<z.infer<typeof schemas.studioElementSchema>, types.StudioElement>>,
+  Assert<Equal<z.infer<typeof schemas.setStudioElementSchema>, types.SetStudioElement>>,
 ];

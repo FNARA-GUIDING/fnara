@@ -83,8 +83,8 @@ begin
   insert into content_translations (project_id, item_id, language) values (p, guide, tag);
   insert into flows (id, project_id, type, folder_id) values (guide, p, 'survey', folder);
   insert into flow_elements (project_id, flow_id, step_id, selectors, grade) values (p, guide, 'one', '[]', 'stable');
-  insert into builder_sessions (project_id, flow_id, account_id, origin, token_hash, expires_at)
-    values (p, guide, someone, 'https://example.com', tag, now());
+  insert into builder_sessions (project_id, flow_id, account_id, origin, slot, token_hash, expires_at)
+    values (p, guide, someone, 'https://example.com', '{"kind": "trigger"}', tag, now());
   insert into assets (project_id, storage_key, mime_type, size, uploaded_by) values (p, p || '/a.png', 'image/png', 1, someone) returning id into asset;
   insert into collections (project_id, title) values (p, 'Parent') returning id into collection;
   insert into collections (project_id, title, parent_id) values (p, 'Child', collection);
