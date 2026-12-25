@@ -5,6 +5,7 @@ import { StatusBadge } from '../ui/badge/status-badge';
 import { BlockEditor } from '../ui/block-editor/block-editor';
 import { Callout } from '../ui/callout/callout';
 import { Confirm } from '../ui/confirm/confirm';
+import { EditorFrame } from '../ui/editor-frame/editor-frame';
 import { ElementField } from '../ui/element-field/element-field';
 import { EmptyState } from '../ui/empty-state/empty-state';
 import { Icon } from '../ui/icon/icon';
@@ -27,7 +28,7 @@ interface SampleGuide {
 @Component({
   selector: 'app-samples',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BlockEditor, ButtonModule, Callout, ElementField, EmptyState, Icon, ListRow, PageHeader, Panel, Stats, StatusBadge],
+  imports: [BlockEditor, ButtonModule, Callout, EditorFrame, ElementField, EmptyState, Icon, ListRow, PageHeader, Panel, Stats, StatusBadge],
   templateUrl: './samples.html',
 })
 export class Samples {
@@ -48,6 +49,9 @@ export class Samples {
     { heading: 'Quarterly NPS', text: 'Survey, Feedback', icon: 'survey', status: 'paused' },
     { heading: 'Get started', text: 'Checklist, First week', icon: 'checklist', status: 'archived' },
   ];
+
+  protected readonly parts = ['Welcome', 'Create a trip', 'All set'];
+  protected readonly part = signal<number | null>(null);
 
   protected readonly blocks = signal<Block[]>([
     { type: 'heading', id: 'title', text: 'Create a trip' },
