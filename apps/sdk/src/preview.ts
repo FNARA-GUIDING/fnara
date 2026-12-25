@@ -15,6 +15,7 @@ import { drawCard, drawSpot, heightOf, measureAgain, placeCard } from './tour-ca
 /** `.view` is as large as the window, so a change of that size is noticed. */
 const CSS = `
 .view{position:fixed;inset:0;visibility:hidden;pointer-events:none}
+.body{overscroll-behavior:auto}
 .stand-in{position:fixed;border-radius:8px;background:#d9d7e1;box-shadow:inset 0 0 0 1px #a9a6b8}
 .placeholder{display:grid;place-items:center;aspect-ratio:16/9;padding:8px;text-align:center;overflow-wrap:anywhere;background:rgba(127,127,127,.2);border-radius:calc(var(--fnara-radius)*.6)}
 `;
@@ -29,6 +30,8 @@ const BESIDE = 32;
 const CARD_MARGIN = 12;
 /** Around the box, for the bright part around it. */
 const CLEAR = 8;
+/** The box is no further above a card in the center than this, so that the two stay one picture on a high page. */
+const APART = 40;
 
 const nothing = () => {};
 
@@ -140,7 +143,7 @@ function clearOfCard(view: Rect, card: HTMLElement, body: HTMLElement): Rect {
   const height = isAbove ? fit(above, STAND_IN.height) : STAND_IN.height;
   return {
     left: view.left + ((isAbove ? view.width : beside) - width) / 2,
-    top: view.top + ((isAbove ? above : view.height) - height) / 2,
+    top: view.top + (isAbove ? above - height - Math.min(APART, (above - height) / 2) : (view.height - height) / 2),
     width,
     height,
   };

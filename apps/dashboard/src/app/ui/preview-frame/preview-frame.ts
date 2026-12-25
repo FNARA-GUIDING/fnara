@@ -1,11 +1,14 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, effect, inject, input, signal, viewChild } from '@angular/core';
 import type { PreviewInput } from '@fnara/contracts';
+import built from '@fnara/sdk/dist/fnara-preview.version.json';
 import { ButtonModule } from 'primeng/button';
 import { Callout } from '../callout/callout';
 import { CROP_LEAST, cropAround, type Crop } from './crop';
 
 /** Without the frame and its file after this long, the preview has failed. */
 export const PREVIEW_TIMEOUT_MS = 15_000;
+/** Smaller than this, the text of a card is hardly readable. A higher part is scrolled instead. */
+const LEAST_SCALE = 0.6;
 
 /** What `fnara-preview.js` puts on the window of the frame. */
 interface PreviewWindow extends Window {
@@ -16,7 +19,7 @@ interface PreviewWindow extends Window {
 /**
  * The live preview: a frame that draws with the SDK's own code, so it shows what visitors see. The frame is a page of
  * its own (`preview.html`), as wide and high as asked for, and made smaller when there is less room than that. Of its
- * height, only the part around what is drawn is shown.
+ * height, only the part around what is drawn is shown. Where that does not fit, it scrolls.
  * Every new `input` changes what is there.
  */
 @Component({
@@ -33,7 +36,7 @@ export class PreviewFrame {
   /** Of the page that is drawn into, in CSS pixels. */
   readonly width = input.required<number>();
   readonly height = input.required<number>();
-  /** The most that the frame may take on the screen. It is made smaller to keep to it. */
+  /** The most that the frame may take on the screen. It is made smaller to keep to it, and then scrolls. */
   readonly maxHeight = input<number>();
 
   private readonly region = viewChild.required<ElementRef<HTMLElement>>('region');
@@ -41,10 +44,16 @@ export class PreviewFrame {
   private readonly room = signal(0);
   private readonly drawn = signal<Crop | undefined>(undefined);
   protected readonly crop = computed((): Crop => this.drawn() ?? { top: 0, height: Math.min(CROP_LEAST, this.height()) });
-  /** Never larger than it is. */
-  protected readonly scale = computed(() => Math.min(1, (this.room() || this.width()) / this.width(), (this.maxHeight() ?? Infinity) / this.crop().height));
+  /** Never larger than it is, and never wider than the room there is. */
+  protected readonly scale = computed(() => {
+    const toWidth = Math.min(1, (this.room() || this.width()) / this.width());
+    return Math.min(toWidth, Math.max(LEAST_SCALE, (this.maxHeight() ?? Infinity) / this.crop().height));
+  });
+  protected readonly shownHeight = computed(() => Math.round(Math.min(this.crop().height * this.scale(), this.maxHeight() ?? Infinity)));
+  /** There is more than fits. By half a pixel and more: less is only the rounding of the scale. */
+  protected readonly pans = computed(() => this.crop().height * this.scale() - this.shownHeight() > 0.5);
 
-  protected readonly stage = signal<'loading' | 'ready' | 'failed'>('loading');
+  protected readonly stage = signal<'loading' | 'ready' | 'failed' | 'outdated'>('loading');
   /** The file is there, and this input could not be drawn. */
   protected readonly undrawn = signal(false);
   /** A card higher than the frame scrolls inside it, and the keyboard has to get there. */
@@ -116,6 +125,8 @@ export class PreviewFrame {
       const answer = await fetch('fnara-preview.version.json', { cache: 'no-store', signal: AbortSignal.timeout(PREVIEW_TIMEOUT_MS) });
       const { version } = (await answer.json()) as { version: string };
       if (isOld()) return;
+      // A newer file may take what this dashboard does not give it, and would draw it wrongly.
+      if (version !== built.version) return this.fail('outdated');
       const script = page.createElement('script');
       script.onload = () => {
         if (isOld()) return;
@@ -143,9 +154,13 @@ export class PreviewFrame {
     this.timer = setTimeout(() => this.fail(), PREVIEW_TIMEOUT_MS);
   }
 
-  private fail(): void {
+  private fail(why: 'failed' | 'outdated' = 'failed'): void {
     clearTimeout(this.timer);
-    this.stage.set('failed');
+    this.stage.set(why);
+  }
+
+  protected reload(): void {
+    location.reload();
   }
 
   private draw(input: PreviewInput): void {
