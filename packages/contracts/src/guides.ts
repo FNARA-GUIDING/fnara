@@ -22,7 +22,7 @@ export interface GuideSummary {
   type: FlowType;
   stage: GuideStage;
   folderId: string | null;
-  /** The draft was saved after the live version was made. Always false without a live version. */
+  /** The draft was saved after the live version was made, and not discarded since. Always false without a live version. */
   hasUnpublishedChanges: boolean;
   createdAt: string;
   savedAt: string;
@@ -102,6 +102,7 @@ export interface SaveGuideDraft {
   draft: Record<string, unknown>;
 }
 
+/** Also the body of `POST .../:id/discard`, which puts the live version back into the draft of a guide, article or update. */
 export interface RestoreGuideVersion {
   /** Of the draft that is replaced. */
   revision: number;

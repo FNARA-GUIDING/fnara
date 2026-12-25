@@ -16,6 +16,8 @@ const budgets = {
   'fnara-resource-center.js': 6 * KB,
   // Loaded when someone presses the button of the resource center.
   'fnara-resource-panel.js': 12 * KB,
+  // The live preview of the dashboard. No visitor loads it.
+  'fnara-preview.js': 9 * KB,
 };
 
 let failed = false;
