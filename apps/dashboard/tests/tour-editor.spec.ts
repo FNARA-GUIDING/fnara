@@ -68,6 +68,15 @@ const choose = async (item: Locator) => {
   await item.click();
   await expect(item.and(item.page().locator('[aria-current], [aria-expanded=true]'))).toBeVisible();
 };
+/**
+ * From now on, presses happen at the time that the test says, so a slow machine changes nothing. Gives the function
+ * that says it.
+ */
+const pressTime = async (page: Page) => {
+  const set = (at: number) => page.evaluate((at) => Object.defineProperty(Event.prototype, 'timeStamp', { configurable: true, get: () => at }), at);
+  await set(10_000);
+  return set;
+};
 /** Waits until what the last press changed is on the page: Angular renders in the next frame or timer. */
 const drawn = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done))));
 const savable = (backend: TourBackend) => expect(checkGuideDraft('tour', backend.guides[0]!.draft)).toEqual([]);
@@ -157,7 +166,7 @@ test('blocks are edited without losing the other fields of the step, and a pictu
   const backend = await open(page);
   await choose(rows(page).nth(1));
   await button(page, 'Add block').click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Title', 'Text', 'Video', 'Button', 'Line']);
+  await expect(page.getByRole('menuitem')).toHaveText(['Title', 'Text', 'Picture', 'Video', 'Button', 'Line']);
   await page.getByRole('menuitem', { name: 'Text' }).click();
   // By role: the menu item of the same name may still be on its way out.
   await page.getByRole('textbox', { name: 'Text', exact: true }).fill('Every boat has a place.');
@@ -402,6 +411,7 @@ for (const [width, height] of [[1280, 800], [390, 600]] as const) {
     // Its editor is on the page, and with it anything that scrolls there.
     await expect(stepHeading(page, 'Step 3 of 30')).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 0));
+    await pressTime(page);
     const box = (await button(page, 'Move step up').boundingBox())!;
     // Near its far corner: that is where a row's own button comes to lie, past the grip and the gap.
     const press = () => page.mouse.click(box.x + box.width - 4, box.y + box.height - 4);
@@ -420,6 +430,24 @@ for (const [width, height] of [[1280, 800], [390, 600]] as const) {
     await expect(page.locator('app-tour-editor [data-step][aria-current]')).toHaveText(there);
   });
 }
+
+test('a press that comes a while after an arrow moved away is taken as it is', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page, { ...three(), steps: ['One', 'Two', 'Three', 'Four'].map((title, i) => plain(`s${i}`, title)) });
+  await choose(rows(page).nth(1));
+  await expect(stepHeading(page, 'Step 2 of 4')).toBeVisible();
+  const setTime = await pressTime(page);
+  const box = (await button(page, 'Move step up').boundingBox())!;
+  const at = { x: box.x + box.width - 4, y: box.y + box.height - 4 };
+  await page.mouse.click(at.x, at.y);
+  await expect(rows(page).first()).toContainText('Two');
+  await page.getByRole('button', { name: 'Title: Two' }).click();
+  await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Second');
+  const there = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)!.closest('[data-step]')!.textContent!.trim(), at);
+  await setTime(13_000);
+  await page.mouse.click(at.x, at.y);
+  await expect(page.locator('app-tour-editor [data-step][aria-current]')).toHaveText(there);
+});
 
 test('a page that cannot bring the arrow back stays where it is', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });

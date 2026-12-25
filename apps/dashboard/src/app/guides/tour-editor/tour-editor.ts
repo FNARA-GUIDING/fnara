@@ -9,6 +9,7 @@ import { BlockEditor } from '../../ui/block-editor/block-editor';
 import { EditorFrame } from '../../ui/editor-frame/editor-frame';
 import { Icon } from '../../ui/icon/icon';
 import { Panel } from '../../ui/panel/panel';
+import { PictureDialog } from '../../ui/picture-dialog/picture-dialog';
 import { type Toast, Toasts } from '../../ui/toasts/toasts';
 import { type Draft, GuideEditor } from '../guide-editor';
 import { MAX_STEPS, copyStep, insertStep, moveStep, newStep, stepName } from './steps';
@@ -20,7 +21,7 @@ const DOUBLE_PRESS_MS = 500;
 @Component({
   selector: 'app-tour-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BlockEditor, ButtonModule, DragDropModule, EditorFrame, Icon, Panel],
+  imports: [BlockEditor, ButtonModule, DragDropModule, EditorFrame, Icon, Panel, PictureDialog],
   templateUrl: './tour-editor.html',
   host: { class: 'block min-w-0' },
 })
@@ -141,7 +142,7 @@ export class TourEditor {
     // At the end of the list the other arrow is the one that still works.
     const isAtEnd = by < 0 ? to === 0 : to === this.steps().length - 1;
     this.afterRender(() => {
-      this.frame().holdInPlace(arrow(by), was);
+      this.frame().holdInPlace(arrow(by), was, event.timeStamp);
       const next = arrow(isAtEnd ? (-by as -1 | 1) : by);
       // Moving the element can take the focus away.
       next.focus({ preventScroll: true });

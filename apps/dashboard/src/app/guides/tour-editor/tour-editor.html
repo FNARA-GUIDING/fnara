@@ -56,7 +56,8 @@
 
   @if (selected(); as step) {
     <app-panel [heading]="'Step ' + (index() + 1) + ' of ' + steps().length">
-      <app-block-editor tour [message]="step.id + ' ' + editor.draftReplaced()" [blocks]="blocks()" [guides]="otherGuides()" [guidesState]="guidesState()" (retryGuides)="retryGuides()" (blocksChange)="setBlocks(step.id, $event)" />
+      <app-block-editor tour [message]="step.id + ' ' + editor.draftReplaced()" [blocks]="blocks()" [guides]="otherGuides()" [guidesState]="guidesState()" (retryGuides)="retryGuides()" (blocksChange)="setBlocks(step.id, $event)" [choosePicture]="pictures.ask" />
     </app-panel>
   }
 </app-editor-frame>
+<app-picture-dialog #pictures />

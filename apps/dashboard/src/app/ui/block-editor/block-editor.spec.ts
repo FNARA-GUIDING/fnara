@@ -1,6 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import type { Block } from '@fnara/contracts';
+import type { ChosenPicture } from '../picture-dialog/picture-dialog';
 import { Toasts } from '../toasts/toasts';
 import { BlockEditor } from './block-editor';
 
@@ -12,7 +13,7 @@ const next: Block = { type: 'button', id: 'next', label: 'Next', style: 'primary
 class Host {
   readonly steps = { a: signal<Block[]>([title, next]), b: signal<Block[]>([{ type: 'divider', id: 'line' }]) };
   readonly step = signal<'a' | 'b' | null>('a');
-  readonly choosePicture = signal<(() => Promise<string | null>) | undefined>(undefined);
+  readonly choosePicture = signal<((now: ChosenPicture) => Promise<ChosenPicture | null>) | undefined>(undefined);
 }
 
 describe('BlockEditor', () => {
@@ -123,9 +124,19 @@ describe('BlockEditor', () => {
     expect(added.id).toMatch(/^[\w-]{1,64}$/);
 
     fixture.destroy();
-    await show([title], { choosePicture: async () => 'https://files.example/a.png' });
+    await show([title], { choosePicture: async () => ({ url: 'https://files.example/a.png', alt: 'A boat' }) });
     await menu('Picture');
-    expect(editor().blocks()[1]).toMatchObject({ type: 'image', url: 'https://files.example/a.png' });
+    expect(editor().blocks()[1]).toMatchObject({ type: 'image', url: 'https://files.example/a.png', alt: 'A boat' });
+  });
+
+  it('asks with what is there now, and takes the address and the description', async () => {
+    const choosePicture = vi.fn().mockResolvedValue({ url: 'https://files.example/b.png', alt: '' });
+    await show([{ type: 'image', id: 'pic', url: 'https://files.example/a.png', alt: 'A boat' }], { choosePicture });
+    await open('pic');
+    [...el().querySelectorAll('button')].find((b) => b.textContent!.includes('Replace picture'))!.click();
+    await fixture.whenStable();
+    expect(choosePicture).toHaveBeenCalledWith({ url: 'https://files.example/a.png', alt: 'A boat' });
+    expect(editor().blocks()).toEqual([{ type: 'image', id: 'pic', url: 'https://files.example/b.png', alt: '' }]);
   });
 
   it('puts a removed block back in its place without losing later changes', async () => {
@@ -192,8 +203,8 @@ describe('BlockEditor', () => {
   it.each(['b', null] as const)('drops a picture that is chosen after the step changed to %s', async (step) => {
     const host = await showHost();
     const picture: Block = { type: 'image', id: 'pic', url: '', alt: '' };
-    let choose!: (url: string) => void;
-    const chosen = new Promise<string>((resolve) => (choose = resolve));
+    let choose!: (picture: ChosenPicture) => void;
+    const chosen = new Promise<ChosenPicture>((resolve) => (choose = resolve));
     host.choosePicture.set(() => chosen);
     // A copied step can hold the same ids.
     host.steps.a.set([picture]);
@@ -204,15 +215,29 @@ describe('BlockEditor', () => {
 
     host.step.set(step);
     await fixture.whenStable();
-    choose('https://files.example/a.png');
+    choose({ url: 'https://files.example/a.png', alt: 'A boat' });
     await chosen;
     await fixture.whenStable();
     expect(host.steps.a()).toEqual([picture]);
     expect(host.steps.b()).toEqual([picture]);
   });
 
+  it('writes nowhere when the block is removed while its picture is being chosen', async () => {
+    let choose!: (picture: ChosenPicture) => void;
+    const chosen = new Promise<ChosenPicture>((resolve) => (choose = resolve));
+    await show([title, { type: 'image', id: 'pic', url: '', alt: '' }], { choosePicture: () => chosen });
+    await open('pic');
+    [...el().querySelectorAll('button')].find((b) => b.textContent!.includes('Choose picture'))!.click();
+    [...el().querySelectorAll('button')].find((b) => b.textContent!.includes('Remove'))!.click();
+    await fixture.whenStable();
+    choose({ url: 'https://files.example/a.png', alt: 'A boat' });
+    await chosen;
+    await fixture.whenStable();
+    expect(editor().blocks()).toEqual([title]);
+  });
+
   it('says when a picture could not be added, until the next try', async () => {
-    const choosePicture = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce('https://files.example/a.png');
+    const choosePicture = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ url: 'https://files.example/a.png', alt: '' });
     await show([], { choosePicture });
     await menu('Picture');
     expect(el().querySelector('[role=alert]')?.textContent).toBe('The picture could not be added. Try again.');

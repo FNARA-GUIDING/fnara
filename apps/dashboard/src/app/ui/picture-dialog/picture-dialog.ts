@@ -1,0 +1,202 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, inject, signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationStart, Router } from '@angular/router';
+import type { PictureType } from '@fnara/contracts';
+import { MAX_PICTURE_BYTES, newPictureSchema, pictureTypeSchema } from '@fnara/contracts/schemas';
+import { ButtonModule } from 'primeng/button';
+import { InputTextModule } from 'primeng/inputtext';
+import { filter } from 'rxjs';
+import { ApiFailure, failureMessage } from '../../core/api/api-failure';
+import { PictureUploads } from '../../core/pictures/picture-uploads';
+import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
+import { Dialog } from '../dialog/dialog';
+import { Icon } from '../icon/icon';
+
+/** A picture as a guide, article or theme keeps it. An empty `alt` marks one that is only decoration. */
+export interface ChosenPicture {
+  url: string;
+  alt: string;
+}
+
+/** Where the person is in the dialog. */
+type Stage =
+  | { at: 'choose'; problem?: string }
+  | { at: 'sending'; name: string; percent: number }
+  | { at: 'checking'; name: string }
+  | { at: 'failed'; file: File; problem: string; sent?: string }
+  | { at: 'describe'; url: string };
+
+const NAMES: Record<PictureType, string> = {
+  'image/png': 'PNG',
+  'image/jpeg': 'JPEG',
+  'image/gif': 'GIF',
+  'image/webp': 'WebP',
+  'image/avif': 'AVIF',
+  'image/svg+xml': 'SVG',
+};
+
+const TYPES = pictureTypeSchema.options;
+const LIMITS = `${TYPES.slice(0, -1).map((type) => NAMES[type]).join(', ')} or ${NAMES[TYPES.at(-1)!]}, up to ${MAX_PICTURE_BYTES / 1024 / 1024}\u00a0MB.`;
+
+/**
+ * Asks for a picture: the person uploads a file of theirs to the workspace and says what it shows. Put one
+ * `<app-picture-dialog #pictures />` on a page of a workspace, and call `pictures.ask(current)`. Whoever may see the
+ * page may upload, as in the API: every member of the workspace.
+ */
+@Component({
+  selector: 'app-picture-dialog',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ButtonModule, Dialog, Icon, InputTextModule],
+  templateUrl: './picture-dialog.html',
+  // A file that is dropped beside the target would open in place of the page.
+  host: { '(window:dragover)': 'keepPage($event)', '(window:drop)': 'keepPage($event)' },
+})
+export class PictureDialog {
+  private readonly uploads = inject(PictureUploads);
+  private readonly current = inject(CurrentWorkspace);
+  private readonly injector = inject(Injector);
+  private readonly host: HTMLElement = inject(ElementRef).nativeElement;
+  private readonly dialog = viewChild(Dialog);
+
+  protected readonly limits = LIMITS;
+  protected readonly accept = TYPES.join(',');
+  protected readonly open = signal(false);
+  protected readonly stage = signal<Stage>({ at: 'choose' });
+  protected readonly dragging = signal(false);
+  protected readonly alt = signal('');
+  protected readonly decorative = signal(false);
+  protected readonly undescribed = signal(false);
+
+  private answer?: (picture: ChosenPicture | null) => void;
+  private result: ChosenPicture | null = null;
+  private attempt?: AbortController;
+
+  constructor() {
+    // The dialog is about the page it was opened on.
+    inject(Router)
+      .events.pipe(
+        filter((event) => event instanceof NavigationStart),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => this.finish(null));
+    inject(DestroyRef).onDestroy(() => this.finish(null));
+  }
+
+  /**
+   * The picture the person chose, or null when they changed their mind or left the page. `now` is what is there to be
+   * replaced, with an empty `url` when there is nothing yet.
+   */
+  readonly ask = (now: ChosenPicture): Promise<ChosenPicture | null> => {
+    this.finish(null);
+    this.result = null;
+    this.alt.set(now.alt);
+    this.decorative.set(!!now.url && !now.alt);
+    this.undescribed.set(false);
+    this.dragging.set(false);
+    this.stage.set({ at: 'choose' });
+    this.open.set(true);
+    return new Promise((resolve) => (this.answer = resolve));
+  };
+
+  /** Closing the dialog first gives the focus back to where it was. */
+  protected close(result: ChosenPicture | null = null): void {
+    this.result = result;
+    this.dialog()?.close();
+  }
+
+  protected finish(picture: ChosenPicture | null): void {
+    this.attempt?.abort();
+    this.open.set(false);
+    this.answer?.(picture);
+    this.answer = undefined;
+  }
+
+  protected closed(): void {
+    this.finish(this.result);
+  }
+
+  protected picked(input: HTMLInputElement): void {
+    const files = [...(input.files ?? [])];
+    // So that the same file can be picked again.
+    input.value = '';
+    this.take(files);
+  }
+
+  protected dropped(event: DragEvent): void {
+    event.preventDefault();
+    this.dragging.set(false);
+    this.take([...(event.dataTransfer?.files ?? [])]);
+  }
+
+  protected keepPage(event: DragEvent): void {
+    if (this.open() && event.dataTransfer?.types.includes('Files')) event.preventDefault();
+  }
+
+  protected retry(stage: Extract<Stage, { at: 'failed' }>): void {
+    void this.upload(stage.file, stage.sent);
+  }
+
+  protected chooseAnother(): void {
+    this.go({ at: 'choose' });
+  }
+
+  protected submit(event: Event, url: string): void {
+    event.preventDefault();
+    const alt = this.decorative() ? '' : this.alt().trim();
+    if (!alt && !this.decorative()) {
+      this.undescribed.set(true);
+      this.host.querySelector<HTMLElement>('#picture-alt')?.focus();
+      return;
+    }
+    this.close({ url, alt });
+  }
+
+  private take(files: File[]): void {
+    if (files.length === 0) return;
+    if (files.length > 1) return this.go({ at: 'choose', problem: 'Choose one picture at a time.' });
+    const file = files[0]!;
+    const refused = newPictureSchema.safeParse({ type: file.type, size: file.size }).error?.issues[0];
+    if (refused) return this.go({ at: 'choose', problem: `“${file.name}” was not uploaded. ${refused.message}.` });
+    void this.upload(file);
+  }
+
+  /** `sent`: the file is in storage already, and only has to be checked. */
+  private async upload(file: File, sent?: string): Promise<void> {
+    this.attempt?.abort();
+    const { signal } = (this.attempt = new AbortController());
+    const assets = this.current.apiPath('/assets');
+    const { name } = file;
+    try {
+      if (!sent) {
+        this.go({ at: 'sending', name, percent: 0 });
+        sent = await this.uploads.send(assets, file, {
+          signal,
+          onProgress: (percent) => {
+            if (!signal.aborted) this.stage.set({ at: 'sending', name, percent });
+          },
+        });
+      }
+      if (signal.aborted) return;
+      this.go({ at: 'checking', name });
+      const { url } = await this.uploads.check(assets, sent);
+      if (!signal.aborted) this.go({ at: 'describe', url });
+    } catch (error) {
+      if (signal.aborted) return;
+      // The file itself was refused: sending it again would not help.
+      if (error instanceof ApiFailure && (error.code === 'invalid_input' || error.code === 'too_large')) {
+        this.go({ at: 'choose', problem: `“${name}” was not added. ${error.fields[0]?.message ?? error.message}` });
+        return;
+      }
+      // A conflict means that the file did not arrive after all.
+      const arrived = error instanceof ApiFailure && error.code === 'conflict' ? undefined : sent;
+      this.go({ at: 'failed', file, sent: arrived, problem: failureMessage(error) });
+    }
+  }
+
+  /** What had the focus goes with the old stage, so it moves to what `data-focus` marks in the new one. */
+  private go(stage: Stage): void {
+    const moved = stage.at !== this.stage().at;
+    this.stage.set(stage);
+    if (moved) afterNextRender(() => this.host.querySelector<HTMLElement>('[data-focus]')?.focus(), { injector: this.injector });
+  }
+}
