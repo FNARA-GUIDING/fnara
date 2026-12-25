@@ -1,0 +1,25 @@
+@let shown = section();
+<div class="field">
+  <label for="section-title">Title of the section</label>
+  <input #title pInputText id="section-title" autocomplete="off" maxlength="120" dir="auto" [value]="shown.title" (input)="set({ title: title.value })" />
+</div>
+@switch (shown.type) {
+  @case ('flows') {
+    <app-section-items of="guide" [items]="shown.items" (itemsChange)="set({ items: $event })" />
+  }
+  @case ('links') {
+    <app-section-items of="link" [items]="shown.items" (itemsChange)="set({ items: $event })" />
+  }
+  @case ('checklist') {
+    <app-guide-link name="section-checklist" label="Checklist" only="checklist" [flowId]="shown.flowId" (chosen)="set({ flowId: $event })" />
+  }
+  @case ('contact') {
+    <app-contact-fields [section]="shown" [events]="events()" (changed)="set($event)" />
+  }
+  @case ('articles') {
+    <p class="hint">Shows the articles you published in the knowledge base.</p>
+  }
+  @case ('updates') {
+    <p class="hint">Shows the product updates you published, newest first.</p>
+  }
+}

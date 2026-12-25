@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 import type { ChecklistItem, ElementTarget, EventDefinition } from '@fnara/contracts';
-import { linkUrlSchema } from '@fnara/contracts/schemas';
 import { InputTextModule } from 'primeng/inputtext';
 import { TextareaModule } from 'primeng/textarea';
 import { ElementInput, noElement } from '../../../ui/element-input/element-input';
 import { EventField } from '../../event-field/event-field';
 import { GuideLink } from '../../guide-link/guide-link';
 import { OtherGuides } from '../../other-guides';
+import { PageField } from '../../page-field/page-field';
 
 type Action = ChecklistItem['action'];
 type DoneWhen = ChecklistItem['doneWhen'];
@@ -23,7 +23,7 @@ const DONE_WHEN: Record<DoneWhen['type'], string> = {
 @Component({
   selector: 'app-item-fields',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ElementInput, EventField, GuideLink, InputTextModule, TextareaModule],
+  imports: [ElementInput, EventField, GuideLink, InputTextModule, PageField, TextareaModule],
   templateUrl: './item-fields.html',
   host: { class: 'grid gap-4' },
 })
@@ -35,10 +35,6 @@ export class ItemFields {
   private readonly others = inject(OtherGuides);
   protected readonly actions = Object.entries(ACTIONS);
   protected readonly ways = Object.entries(DONE_WHEN);
-  protected readonly wrongPage = computed(() => {
-    const { action } = this.item();
-    return action.type === 'open_page' && action.url !== '' && !linkUrlSchema.safeParse(action.url).success;
-  });
   /** Closing an announcement does not complete it. */
   protected readonly waitsForAnnouncement = computed(() => {
     const { doneWhen } = this.item();

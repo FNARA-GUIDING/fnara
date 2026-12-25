@@ -1,0 +1,24 @@
+<div class="field">
+  <label [for]="name() + '-page'">{{ label() }}</label>
+  <input
+    #page
+    pInputText
+    [id]="name() + '-page'"
+    dir="ltr"
+    autocomplete="off"
+    spellcheck="false"
+    maxlength="2000"
+    placeholder="/bookings"
+    [attr.aria-describedby]="name() + '-page-hint'"
+    [attr.aria-invalid]="isWrong() || null"
+    [value]="url()"
+    (input)="changed.emit({ url: page.value.trim() })"
+  />
+  <p [class]="isWrong() ? 'field-error' : 'hint'" [id]="name() + '-page-hint'">Use a path like /bookings or an address that starts with https://</p>
+</div>
+@if (newTab() !== null) {
+  <label class="flex min-h-8 items-center gap-2.5">
+    <input #tab type="checkbox" class="size-5 shrink-0 accent-primary" [checked]="newTab()" (change)="changed.emit({ newTab: tab.checked })" />
+    Open in a new tab
+  </label>
+}

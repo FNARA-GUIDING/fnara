@@ -289,14 +289,6 @@ test('leaving asks first when the browser cannot keep the steps', async ({ page 
   await expect(rows(page)).toHaveCount(4);
 });
 
-test('the resource center has no editor yet', async ({ page }) => {
-  const backend = await new Backend().signIn(page);
-  backend.guides = guides();
-  await page.goto(at(tidemark, 'guides/00000000-0000-0000-0000-0000000000a4'));
-  await expect(page.getByText('You will edit this guide here.')).toBeVisible();
-  await expect(page.locator('app-tour-editor')).toHaveCount(0);
-});
-
 const forty = () => ({ ...three(), steps: Array.from({ length: 40 }, (_, i) => plain(`s${i + 1}`, `Number ${i + 1}`)) });
 const stepHeading = (page: Page, text: string) => page.getByRole('heading', { name: text, exact: true });
 

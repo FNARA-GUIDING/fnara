@@ -19,27 +19,7 @@
   <app-guide-link name="item-guide" label="Guide to start" [flowId]="entry.action.flowId" (chosen)="start($event)" />
 }
 @if (entry.action.type === 'open_page') {
-  <div class="field">
-    <label for="item-page">Page</label>
-    <input
-      #page
-      pInputText
-      id="item-page"
-      dir="ltr"
-      autocomplete="off"
-      maxlength="2000"
-      placeholder="/bookings"
-      aria-describedby="item-page-hint"
-      [attr.aria-invalid]="wrongPage() || null"
-      [value]="entry.action.url"
-      (input)="openPage({ url: page.value.trim() })"
-    />
-    <p [class]="wrongPage() ? 'field-error' : 'hint'" id="item-page-hint">Use a path like /bookings or an address that starts with https://</p>
-  </div>
-  <label class="flex min-h-8 items-center gap-2.5">
-    <input #tab type="checkbox" class="size-5 shrink-0 accent-primary" [checked]="entry.action.newTab" (change)="openPage({ newTab: tab.checked })" />
-    Open in a new tab
-  </label>
+  <app-page-field name="item" [url]="entry.action.url" [newTab]="entry.action.newTab" (changed)="openPage($event)" />
 }
 <div class="field">
   <label for="item-done">It is done when</label>

@@ -1,0 +1,45 @@
+@let contact = section();
+<div class="field">
+  <label for="contact-text">Text (optional)</label>
+  <textarea #text pTextarea id="contact-text" rows="2" maxlength="500" dir="auto" [value]="contact.text ?? ''" (input)="explain(text.value)"></textarea>
+</div>
+<div class="field">
+  <label for="contact-label">Text on the button</label>
+  <input #label pInputText id="contact-label" autocomplete="off" maxlength="60" dir="auto" [value]="contact.buttonLabel" (input)="changed.emit({ buttonLabel: label.value })" />
+</div>
+<div class="field">
+  <label for="contact-action">The button</label>
+  <select #action class="select" id="contact-action" (change)="choose($any(action.value))">
+    @for (option of actions; track option[0]) {
+      <option [value]="option[0]" [selected]="option[0] === contact.action.type">{{ option[1] }}</option>
+    }
+  </select>
+</div>
+@switch (contact.action.type) {
+  @case ('email') {
+    <div class="field">
+      <label for="contact-email">Email address</label>
+      <input
+        #email
+        pInputText
+        id="contact-email"
+        dir="ltr"
+        inputmode="email"
+        autocomplete="off"
+        spellcheck="false"
+        aria-describedby="contact-email-hint"
+        [attr.aria-invalid]="wrongEmail() || null"
+        [value]="contact.action.address"
+        (input)="act({ type: 'email', address: email.value.trim() })"
+      />
+      <p [class]="wrongEmail() ? 'field-error' : 'hint'" id="contact-email-hint">{{ wrongEmail() ? 'Use an address like help@example.com' : 'Everyone who visits your site can see it.' }}</p>
+    </div>
+  }
+  @case ('link') {
+    <app-page-field name="contact" [url]="contact.action.url" (changed)="act({ type: 'link', url: $event.url ?? '' })" />
+  }
+  @case ('event') {
+    <app-event-field name="contact" [event]="contact.action.name" [events]="events()" (written)="act({ type: 'event', name: $event })" />
+    <p class="hint">Your site gets this event when the button is pressed. Your code opens the chat.</p>
+  }
+}

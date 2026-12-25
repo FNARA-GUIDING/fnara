@@ -1,0 +1,35 @@
+@for (entry of entries(); track entry.item.id; let index = $index) {
+  @let item = entry.item;
+  @let id = 'entry-' + item.id;
+  <div class="grid gap-3 rounded-md border border-line-strong p-3" role="group" [attr.aria-label]="noun() + ' ' + (index + 1)" [attr.data-item]="item.id">
+    <div class="flex items-center">
+      <span class="flex-1 font-semibold" aria-hidden="true">{{ noun() }} {{ index + 1 }}</span>
+      <p-button data-up size="small" severity="secondary" [text]="true" [ariaLabel]="'Move ' + of() + ' ' + (index + 1) + ' up'" [disabled]="index === 0" (onClick)="moveUp(index)">
+        <app-icon name="arrowUp" [size]="16" />
+      </p-button>
+      <p-button size="small" severity="danger" [text]="true" [ariaLabel]="'Remove ' + of() + ' ' + (index + 1)" (onClick)="remove(index)">
+        <app-icon name="trash" [size]="16" />
+      </p-button>
+    </div>
+    @if (entry.flowId !== undefined) {
+      <app-guide-link label="Guide to start" [name]="id + '-guide'" [without]="['resource_center']" [flowId]="entry.flowId" (chosen)="link(item, $event)" />
+    }
+    @if (entry.link; as link) {
+      <app-page-field label="Address" [name]="id" [url]="link.url" [newTab]="link.newTab" (changed)="edit(item.id, $event)" />
+    }
+    <div class="field">
+      <label [for]="id + '-title'">Title</label>
+      <input #title pInputText [id]="id + '-title'" autocomplete="off" maxlength="120" dir="auto" [value]="item.title" (input)="edit(item.id, { title: title.value })" />
+    </div>
+    <div class="field">
+      <label [for]="id + '-text'">Explanation (optional)</label>
+      <input #text pInputText [id]="id + '-text'" autocomplete="off" maxlength="300" dir="auto" [value]="item.text ?? ''" (input)="explain(item.id, text.value)" />
+    </div>
+  </div>
+}
+<div class="grid justify-items-start gap-2" data-add>
+  <p-button size="small" severity="secondary" [disabled]="items().length >= max" (onClick)="add()"><app-icon name="plus" [size]="16" />Add {{ of() }}</p-button>
+  @if (items().length >= max) {
+    <p class="hint">A section can have {{ max }} {{ of() }}s at most.</p>
+  }
+</div>
