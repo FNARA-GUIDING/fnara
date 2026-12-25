@@ -1,0 +1,12 @@
+<nav class="flex gap-6 overflow-x-auto px-3 min-[861px]:px-6" [attr.aria-label]="label()">
+  @for (tab of tabs(); track tab.path) {
+    <a
+      class="border-b-[3px] border-transparent py-2 font-medium whitespace-nowrap text-ink-muted no-underline -outline-offset-2 hover:text-ink aria-[current=page]:border-primary aria-[current=page]:text-ink"
+      [routerLink]="at() + (tab.path ? '/' + tab.path : '')"
+      routerLinkActive
+      [routerLinkActiveOptions]="{ exact: true }"
+      ariaCurrentWhenActive="page"
+      >{{ tab.label }}</a
+    >
+  }
+</nav>

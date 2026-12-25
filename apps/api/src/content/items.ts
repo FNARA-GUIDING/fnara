@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { GuideStage, GuideVersion } from '@fnara/contracts';
+import type { GuideStage, GuideVersion, TranslatedLine } from '@fnara/contracts';
 import type { Queryable } from '../database.js';
 import { ApiError } from '../http/api-error.js';
-import { discardTranslations, TRANSLATIONS_WAIT } from './translations.js';
+import { discardTranslations, saveLines, TRANSLATIONS_WAIT } from './translations.js';
 
 /** What guides, articles and updates share: stages, saving a draft, and the history. The kind is also what people call it. */
 export type ContentKind = 'guide' | 'article' | 'update';
@@ -51,6 +51,13 @@ export async function replaceDraft(
   if (saved.length > 0) return;
   const [last] = await tx.query<{ name: string | null }>(`select ${NAME('a')} as name from content_items i left join accounts a on a.id = i.draft_saved_by where i.id = $1`, [id]);
   throw new ApiError('conflict', `${last?.name ?? 'Someone'} saved this ${kind} after you opened it. Reload to get the latest version.`);
+}
+
+/** Moves `savedAt`, but not the revision: a teammate can go on with the draft, which still has the name of who saved that. */
+export async function translateItem(tx: Queryable, projectId: string, kind: ContentKind, id: string, language: string, lines: Record<string, TranslatedLine>): Promise<void> {
+  await lockItem(tx, projectId, kind, id);
+  await saveLines(tx, projectId, kind, id, language, lines);
+  await tx.query('update content_items set draft_saved_at = now() where project_id = $1 and id = $2', [projectId, id]);
 }
 
 /** After `lockProject`. Gives the stages before and after. */

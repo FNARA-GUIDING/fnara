@@ -1,4 +1,4 @@
-import type { ApiErrorBody, GuideVersion, ProductUpdate, PublicUpdatesPage, PublishResult, Update, UpdateDraft, UpdateLabel, UpdateSummary, UpdatesPageSettings } from '@fnara/contracts';
+import type { ApiErrorBody, GuideChanges, GuideTranslations, GuideVersion, ProductUpdate, PublicUpdatesPage, PublishResult, TranslatedLine, Update, UpdateDraft, UpdateLabel, UpdateSummary, UpdatesPageSettings } from '@fnara/contracts';
 import { productUpdateSchema } from '@fnara/contracts/schemas';
 import { Database } from '../database.js';
 import { loadEnv } from '../env.js';
@@ -271,6 +271,49 @@ describe('the public page', () => {
     expect(feed.headers.get('cache-control')).toBe('public, max-age=30');
     expect(feed.body).toContain(`<link>http://localhost:4200/updates/${slug}/${update.id}</link>`);
     expect(JSON.stringify([page.body, feed.body])).not.toMatch(/Secret|Kim|@example/);
+  });
+});
+
+describe('the translations of an update', () => {
+  it('are saved line by line, go live with it, and come back when its changes are discarded', async () => {
+    const slug = await openPage();
+    const update = await create('News');
+    const path = `/updates/${update.id}/translations`;
+    const key = `updates.${update.id}.title`;
+    const lines = { [key]: { text: 'Nouvelles', source: 'News' } };
+    const french = async () => (await w.ok<GuideTranslations>('GET', path)).languages.find(({ code }) => code === 'fr')!.lines;
+    const translate = (lines: Record<string, TranslatedLine>) => w.ok<Update>('PATCH', `${path}/fr`, { lines });
+
+    const before = await get(update.id);
+    const after = await translate({ ...lines, [`updates.${update.id}.blocks.gone.text`]: { text: 'Perdu', source: 'Lost' } });
+    expect(after).toMatchObject({ id: update.id, revision: before.revision, hasUnpublishedChanges: false });
+    expect(await french()).toEqual(lines);
+    await w.publish(update.id);
+    expect((await visit<PublicUpdatesPage>(`${slug}?language=fr`)).body.updates).toMatchObject([{ title: 'Nouvelles' }]);
+
+    const changed = await translate({ [key]: { text: 'Du neuf', source: 'News' } });
+    expect(changed.hasUnpublishedChanges).toBe(true);
+    expect((await w.ok<GuideChanges>('GET', `/updates/${update.id}/changes`)).changes).toEqual(['Changed the translation: French']);
+    await w.ok('POST', `/updates/${update.id}/discard`, { revision: changed.revision, savedAt: changed.savedAt });
+    expect(await french()).toEqual(lines);
+    expect((await get(update.id)).hasUnpublishedChanges).toBe(false);
+  });
+
+  it('include the description of the cover, which is not in the draft of the database', async () => {
+    const update = await create('News');
+    const assetId = await picture();
+    await save(update, { cover: { assetId, alt: 'A boat' } });
+    const lines = { [`updates.${update.id}.cover.alt`]: { text: 'Un bateau', source: 'A boat' } };
+    await w.ok('PATCH', `/updates/${update.id}/translations/fr`, { lines });
+    expect((await w.ok<GuideTranslations>('GET', `/updates/${update.id}/translations`)).languages[0]!.lines).toEqual(lines);
+  });
+
+  it('are not found for another kind, an unknown language or a missing update', async () => {
+    const { id } = await create();
+    for (const path of [`/guides/${id}/translations/fr`, `/updates/${id}/translations/de`, `/updates/${crypto.randomUUID()}/translations/fr`]) {
+      expect((await w.send('PATCH', path, { lines: {} })).status).toBe(404);
+    }
+    expect((await w.send('GET', `/updates/${crypto.randomUUID()}/translations`)).status).toBe(404);
   });
 });
 

@@ -15,8 +15,8 @@ import type {
   UpdateGuide,
 } from '@fnara/contracts';
 import { checkGuideDraft } from '@fnara/contracts/schemas';
-import { changeStage, listVersions, liveNumber, lockItem, markDiscarded, missing, replaceDraft, SAVED, type StageAction, versionBody } from '../content/items.js';
-import { changedLanguages, copyTranslations, IN_USE, loadTranslations, saveLines, type Texts, TRANSLATED } from '../content/translations.js';
+import { changeStage, listVersions, liveNumber, lockItem, markDiscarded, missing, replaceDraft, SAVED, type StageAction, translateItem, versionBody } from '../content/items.js';
+import { changedLanguages, copyTranslations, IN_USE, loadTranslations, type Texts, TRANSLATED } from '../content/translations.js';
 import { Database, type Queryable } from '../database.js';
 import { ApiError } from '../http/api-error.js';
 import { invalidInput } from '../http/input.pipe.js';
@@ -134,12 +134,9 @@ export class GuidesService {
     return loadTranslations(this.db, projectId, id);
   }
 
-  /** Moves `savedAt`, but not the revision: a teammate can go on with the draft, which still has the name of who saved that. */
   saveTranslation(projectId: string, id: string, language: string, { lines }: SaveTranslation): Promise<Guide> {
     return this.db.transaction(async (tx) => {
-      await lock(tx, projectId, id);
-      await saveLines(tx, projectId, 'guide', id, language, lines);
-      await tx.query('update content_items set draft_saved_at = now() where project_id = $1 and id = $2', [projectId, id]);
+      await translateItem(tx, projectId, 'guide', id, language, lines);
       return this.one(projectId, id, tx);
     });
   }

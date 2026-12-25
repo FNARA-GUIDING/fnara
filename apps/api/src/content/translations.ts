@@ -58,7 +58,9 @@ export async function saveLines(tx: Queryable, projectId: string, kind: ContentK
   const [known] = await tx.query('select from project_languages where project_id = $1 and code = $2 and not is_main for key share', [projectId, language]);
   if (!known) throw new ApiError('not_found', 'This is not a language to translate to. A teammate may have changed the languages of the workspace.');
   const [item] = await tx.query<{ draft: object; lines: Lines | null }>(
-    `select i.draft, t.texts as lines from content_items i left join content_translations t on t.item_id = i.id and t.language = $3
+    // The cover of an update is part of its draft, but in columns.
+    `select i.draft || case when p.cover_asset_id is null then '{}' else jsonb_build_object('cover', jsonb_build_object('alt', p.cover_alt)) end as draft, t.texts as lines
+     from content_items i left join product_updates p on p.id = i.id left join content_translations t on t.item_id = i.id and t.language = $3
      where i.project_id = $1 and i.id = $2`,
     [projectId, id, language],
   );

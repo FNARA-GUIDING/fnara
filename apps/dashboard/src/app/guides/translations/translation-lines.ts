@@ -1,7 +1,7 @@
 import type { FlowType, TranslatedLine } from '@fnara/contracts';
 import { textsOf } from '@fnara/contracts/schemas';
 
-/** A text of the guide that can be translated. */
+/** A text of the guide or update that can be translated. */
 export interface SourceLine {
   /** As in `Translation` of the contracts. */
   key: string;
@@ -30,6 +30,8 @@ const BLOCKS: Record<string, string> = { heading: 'Title', text: 'Text', image: 
 const FIELDS: Record<string, string> = {
   title: 'Title',
   subtitle: 'Subtitle',
+  summary: 'Summary',
+  alt: 'Description',
   text: 'Text',
   label: 'Button',
   buttonLabel: 'Button',
@@ -50,12 +52,23 @@ export function linesOf(type: FlowType, id: string, draft: { content?: object })
   return groups.filter(({ lines }) => lines.length > 0);
 }
 
-function linesIn(value: object, at: string, type: FlowType): SourceLine[] {
+/** The same for a product update. */
+export function linesOfUpdate(id: string, draft: object): LineGroup[] {
+  const at = `updates.${id}`;
+  const { blocks, cover, ...head } = draft as Fields;
+  return [
+    { name: 'Title and summary', lines: linesIn(head, at) },
+    { name: 'Content', lines: linesIn({ blocks }, at) },
+    { name: 'Cover picture', lines: linesIn({ cover }, at) },
+  ].filter(({ lines }) => lines.length > 0);
+}
+
+function linesIn(value: object, at: string, type?: FlowType): SourceLine[] {
   return textsOf(value, at).map(([key, text]) => ({ key, text, label: labelOf(value as Fields, key.slice(at.length + 1).split('.'), type) }));
 }
 
 /** `path` leads to the text, with ids in place of list positions. */
-function labelOf(part: Fields, path: string[], type: FlowType): string {
+function labelOf(part: Fields, path: string[], type?: FlowType): string {
   const field = path.at(-1)!;
   const list = path.at(-3);
   if (list === 'blocks') return BLOCKS[(part['blocks'] as Fields[]).find(({ id }) => id === path.at(-2))!.type!]!;

@@ -1,10 +1,10 @@
 import { Injectable, computed, effect, inject, resource, signal, untracked } from '@angular/core';
-import type { Guide, GuideTranslations, SaveTranslation, TranslatedLine } from '@fnara/contracts';
+import type { Guide, GuideTranslations, SaveTranslation, TranslatedLine, Update } from '@fnara/contracts';
 import { Api } from '../../core/api/api';
 import { ApiFailure, failureMessage } from '../../core/api/api-failure';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
 import { Toasts } from '../../ui/toasts/toasts';
-import { GuideEditor, RETRY_AFTER_MS, SAVE_AFTER_MS, SAVE_TIMEOUT_MS } from '../guide-editor';
+import { DraftEditor, RETRY_AFTER_MS, SAVE_AFTER_MS, SAVE_TIMEOUT_MS } from '../guide-editor';
 
 type Lines = Record<string, TranslatedLine>;
 
@@ -28,7 +28,7 @@ export function inParts(lines: Lines): Lines[] {
 }
 
 /**
- * The translations of the guide on a guide page. They have no revision: each save holds only the lines that changed,
+ * The translations of the guide or update of a page, which provides its `DraftEditor`. They have no revision: each save holds only the lines that changed,
  * so teammates can translate at the same time. For the same line, the last save wins.
  */
 @Injectable()
@@ -36,10 +36,10 @@ export class Translations {
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
   private readonly current = inject(CurrentWorkspace);
-  private readonly editor = inject(GuideEditor);
+  private readonly editor = inject<DraftEditor<Guide | Update>>(DraftEditor);
 
   private readonly opened = signal(false);
-  private readonly path = computed(() => this.current.apiPath(`/guides/${this.editor.guide()!.id}/translations`));
+  private readonly path = computed(() => this.current.apiPath(`/${this.editor.kind}s/${this.editor.item()!.id}/translations`));
   readonly loaded = resource({
     params: () => (this.opened() ? this.path() : undefined),
     loader: ({ params, abortSignal }) => this.api.get<GuideTranslations>(params, { signal: abortSignal }),
@@ -124,7 +124,7 @@ export class Translations {
     try {
       // The server takes only lines whose text it has. The editor says why it does not get the draft, and tries again itself.
       this.waiting = !(await this.editor.flush());
-      if (this.waiting) return this.problem.set('The guide has to be saved first.');
+      if (this.waiting) return this.problem.set(`The ${this.editor.kind} has to be saved first.`);
       for (const [language, lines] of Object.entries(this.unsaved())) for (const some of inParts(lines)) await this.send(language, some);
       this.problem.set('');
       // Typed on while it was saving.
@@ -140,9 +140,9 @@ export class Translations {
 
   private async send(language: string, lines: Lines): Promise<void> {
     const body: SaveTranslation = { lines };
-    let guide: Guide;
+    let guide: Guide | Update;
     try {
-      guide = await this.api.patch<Guide>(`${this.path()}/${language}`, body, { timeout: SAVE_TIMEOUT_MS });
+      guide = await this.api.patch<Guide | Update>(`${this.path()}/${language}`, body, { timeout: SAVE_TIMEOUT_MS });
     } catch (error) {
       if (!(error instanceof ApiFailure && error.code === 'not_found')) throw error;
       // The language or the guide is gone, and these lines with it.

@@ -1,24 +1,24 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, resource } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink, RouterOutlet } from '@angular/router';
 import type { Guide } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { Api } from '../../core/api/api';
 import { ApiFailure, failureMessage } from '../../core/api/api-failure';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
 import { StatusBadge } from '../../ui/badge/status-badge';
-import { Callout } from '../../ui/callout/callout';
 import { Confirm } from '../../ui/confirm/confirm';
 import { EmptyState } from '../../ui/empty-state/empty-state';
 import { Icon } from '../../ui/icon/icon';
 import { IconTile } from '../../ui/icon/icon-tile';
 import { LoadState } from '../../ui/load-state/load-state';
 import { Menu } from '../../ui/menu/menu';
+import { PageTabs } from '../../ui/page-tabs/page-tabs';
 import { Toasts } from '../../ui/toasts/toasts';
 import { ago } from '../ago';
 import { GuideActions, LateChanges } from '../guide-actions';
 import { GuideDialogs } from '../guide-dialogs/guide-dialogs';
-import { GuideEditor } from '../guide-editor';
+import { DraftEditor, GuideEditor } from '../guide-editor';
 import { statusOf } from '../guide-status';
 import { GUIDE_TYPES } from '../guide-types';
 import { canLeaveDraft, losesChanges } from '../leave-draft';
@@ -38,8 +38,8 @@ const TABS = [
 @Component({
   selector: 'app-guide-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonModule, Callout, EmptyState, GuideDialogs, Icon, IconTile, LoadState, Menu, RouterLink, RouterLinkActive, RouterOutlet, SaveProblems, StatusBadge],
-  providers: [GuideEditor, GuideActions, Translations],
+  imports: [ButtonModule, EmptyState, GuideDialogs, Icon, IconTile, LoadState, Menu, PageTabs, RouterLink, RouterOutlet, SaveProblems, StatusBadge],
+  providers: [GuideEditor, { provide: DraftEditor, useExisting: GuideEditor }, GuideActions, Translations],
   templateUrl: './guide-page.html',
   host: {
     class: 'block',

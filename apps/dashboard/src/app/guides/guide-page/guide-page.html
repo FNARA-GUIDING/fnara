@@ -50,28 +50,11 @@
         }
       </div>
     </div>
-    <nav class="flex gap-6 overflow-x-auto px-3 min-[861px]:px-6" aria-label="Guide sections">
-      @for (tab of tabs; track tab.path) {
-        <a
-          class="border-b-[3px] border-transparent py-2 font-medium whitespace-nowrap text-ink-muted no-underline -outline-offset-2 hover:text-ink aria-[current=page]:border-primary aria-[current=page]:text-ink"
-          [routerLink]="current.url('guides/' + guide.id + (tab.path ? '/' + tab.path : ''))"
-          routerLinkActive
-          [routerLinkActiveOptions]="{ exact: true }"
-          ariaCurrentWhenActive="page"
-          >{{ tab.label }}</a
-        >
-      }
-    </nav>
+    <app-page-tabs label="Guide sections" [tabs]="tabs" [at]="current.url('guides/' + guide.id)" />
   </div>
 
   <div class="mx-auto grid max-w-[1244px] gap-5 px-4 py-5 min-[861px]:p-8">
-    <app-save-problems class="empty:hidden" [editor]="editor" />
-    @if (translations.problem(); as problem) {
-      <app-callout tone="danger">
-        <p>{{ problem }} Your translations are not saved, so keep this page open.</p>
-        <p-button class="mt-3 block" size="small" severity="secondary" label="Save again" (onClick)="translations.flush()" />
-      </app-callout>
-    }
+    <app-save-problems class="grid gap-5 empty:hidden" [editor]="editor" [translations]="translations" />
     <router-outlet class="hidden" />
   </div>
   <app-guide-dialogs />

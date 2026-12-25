@@ -1,4 +1,4 @@
-import { linesOf, stateOf } from './translation-lines';
+import { linesOf, linesOfUpdate, stateOf } from './translation-lines';
 
 const draft = (content: object) => ({ content });
 const lines = (...args: Parameters<typeof linesOf>) => linesOf(...args).map(({ name, lines }) => [name, ...lines.map(({ key, label, text }) => `${key.replace('flows.g.content.', '')} | ${label} | ${text}`)]);
@@ -33,6 +33,17 @@ describe('the lines to translate', () => {
     ]);
     expect(lines('announcement', 'g', draft({ blocks: [{ type: 'text', id: 't', text: 'New' }] }))).toEqual([['Content', 'blocks.t.text | Text | New']]);
     expect(linesOf('tour', 'g', draft({}))).toEqual([]);
+  });
+
+  it('are found in a product update, with the description of its cover', () => {
+    const blocks = [{ type: 'heading', id: 'h', text: 'Hello' }];
+    const update = { title: 'News', summary: 'In short', blocks, cover: { assetId: 'a', alt: 'A boat' }, labelIds: ['l'], publishAt: null };
+    expect(linesOfUpdate('u', update).map(({ name, lines }) => [name, ...lines.map(({ key, label, text }) => `${key} | ${label} | ${text}`)])).toEqual([
+      ['Title and summary', 'updates.u.title | Title | News', 'updates.u.summary | Summary | In short'],
+      ['Content', 'updates.u.blocks.h.text | Title | Hello'],
+      ['Cover picture', 'updates.u.cover.alt | Description | A boat'],
+    ]);
+    expect(linesOfUpdate('u', { title: 'News', summary: '', blocks: [], cover: null }).map(({ name }) => name)).toEqual(['Title and summary']);
   });
 
   it('are outdated when the text changed after it was translated', () => {

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, resource, signal, untracked, viewChild } from '@angular/core';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink, RouterOutlet, isActive } from '@angular/router';
 import type { Block, GuideListItem, Picture, Update, UpdateDraft, UpdateLabel } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
@@ -11,9 +11,11 @@ import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
 import { ago } from '../../guides/ago';
 import { fromLocal, toLocal, zoneText } from '../../guides/audience/local-time';
 import { statusOf } from '../../guides/guide-status';
+import { DraftEditor } from '../../guides/guide-editor';
 import { canLeaveDraft, losesChanges } from '../../guides/leave-draft';
 import { PublishGuide } from '../../guides/publish-guide/publish-guide';
 import { SaveProblems } from '../../guides/save-problems/save-problems';
+import { Translations } from '../../guides/translations/translations';
 import { StatusBadge } from '../../ui/badge/status-badge';
 import { BlockEditor } from '../../ui/block-editor/block-editor';
 import { Confirm } from '../../ui/confirm/confirm';
@@ -21,6 +23,7 @@ import { EmptyState } from '../../ui/empty-state/empty-state';
 import { Icon } from '../../ui/icon/icon';
 import { LoadState } from '../../ui/load-state/load-state';
 import { Menu } from '../../ui/menu/menu';
+import { PageTabs } from '../../ui/page-tabs/page-tabs';
 import { Panel } from '../../ui/panel/panel';
 import { PictureDialog } from '../../ui/picture-dialog/picture-dialog';
 import { Toasts } from '../../ui/toasts/toasts';
@@ -38,16 +41,21 @@ const PICTURE_WIDTH = 720 * 2;
 /** The most that `finishedUpdateSchema` takes. */
 const MAX_LABELS = 10;
 
+const TABS = [
+  { path: '', label: 'Content' },
+  { path: 'languages', label: 'Languages' },
+];
+
 /** One product update: what it says, and when people see it. */
 @Component({
   selector: 'app-update-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BlockEditor, ButtonModule, EmptyState, Icon, InputTextModule, LabelChip, LoadState, Menu, Panel, PictureDialog, PublishGuide, RouterLink, SaveProblems, StatusBadge, TextareaModule, UpdateLabels],
-  providers: [UpdateEditor, UpdateActions],
+  imports: [BlockEditor, ButtonModule, EmptyState, Icon, InputTextModule, LabelChip, LoadState, Menu, PageTabs, Panel, PictureDialog, PublishGuide, RouterLink, RouterOutlet, SaveProblems, StatusBadge, TextareaModule, UpdateLabels],
+  providers: [UpdateEditor, { provide: DraftEditor, useExisting: UpdateEditor }, UpdateActions, Translations],
   templateUrl: './update-page.html',
   host: {
     class: 'block',
-    '(window:online)': 'editor.flush()',
+    '(window:online)': 'translations.flush(); editor.flush()',
     '(window:beforeunload)': 'warn($event)',
   },
 })
@@ -59,10 +67,15 @@ export class UpdatePage {
   private readonly uploads = inject(PictureUploads);
   protected readonly current = inject(CurrentWorkspace);
   protected readonly editor = inject(UpdateEditor);
+  protected readonly translations = inject(Translations);
   protected readonly actions = inject(UpdateActions);
 
   private readonly id = inject(ActivatedRoute).snapshot.paramMap.get('updateId')!;
   private readonly path = this.current.apiPath(`/updates/${this.id}`);
+  protected readonly tabs = TABS;
+  protected readonly url = this.current.url(`updates/${this.id}`);
+  /** The content is part of this page. The other tab is a route. */
+  protected readonly onContent = isActive(this.url, this.router, { paths: 'exact', queryParams: 'ignored', matrixParams: 'ignored', fragment: 'ignored' });
   protected readonly maxLabels = MAX_LABELS;
   protected readonly asToPublish = asToPublish;
 
@@ -81,9 +94,13 @@ export class UpdatePage {
   protected readonly draft = this.editor.draft;
   protected readonly title = computed(() => titleOf(this.draft().title));
   protected readonly status = computed(() => statusOf({ stage: this.update()!.stage, startsAt: this.update()!.publishAt }));
-  protected readonly changed = computed(() => this.update()!.hasUnpublishedChanges || this.editor.draftChanged());
+  protected readonly changed = computed(() => this.update()!.hasUnpublishedChanges || this.editor.draftChanged() || this.translations.state() !== 'saved');
+  protected readonly saveState = computed(() => {
+    const states = [this.editor.state(), this.translations.state()];
+    return states.includes('unsaved') ? 'unsaved' : states.includes('saving') ? 'saving' : 'saved';
+  });
   protected readonly savedText = computed(() => {
-    const state = this.editor.state();
+    const state = this.saveState();
     return state === 'saving' ? 'Saving' : state === 'unsaved' ? 'Not saved' : `Saved ${ago(this.update()!.savedAt)}`;
   });
   protected readonly menu = computed(() => {
@@ -120,13 +137,17 @@ export class UpdatePage {
   constructor() {
     this.actions.host = {
       saveFirst: async () => {
-        const saved = await this.editor.flush();
+        const saved = (await this.editor.flush()) && (await this.translations.flush());
         if (!saved) this.toasts.show('Your changes are not saved yet. Try again in a moment.');
         return saved;
       },
-      changed: (update) => this.editor.apply(update),
+      changed: (update) => {
+        this.editor.apply(update);
+        this.translations.reload();
+      },
       deleted: () => {
         this.editor.discard();
+        this.translations.forget();
         void this.router.navigateByUrl(this.current.url('updates'));
       },
     };
@@ -138,18 +159,20 @@ export class UpdatePage {
       if (labelIds.some((id) => !known.has(id))) untracked(() => this.change({ labelIds: labelIds.filter((id) => known.has(id)) }));
     });
     inject(DestroyRef).onDestroy(() => {
-      if (this.update()) void this.editor.close();
+      if (!this.update()) return;
+      void this.editor.close();
+      void this.translations.close();
     });
   }
 
   /** The route asks this. */
-  canLeave(): Promise<boolean> {
-    return canLeaveDraft(this.editor, this.confirm);
+  async canLeave(): Promise<boolean> {
+    return (await canLeaveDraft(this.editor, this.confirm)) && canLeaveDraft(this.translations, this.confirm);
   }
 
   /** Like `canLeave`, for closing and reloading. */
   protected warn(event: Event): void {
-    if (losesChanges(this.editor)) event.preventDefault();
+    if (losesChanges(this.editor) || losesChanges(this.translations)) event.preventDefault();
   }
 
   protected change(change: Partial<UpdateDraft>): void {

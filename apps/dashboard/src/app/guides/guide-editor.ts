@@ -94,7 +94,7 @@ const nameOf = ({ name = '' }: Drafted) => name;
  */
 export abstract class DraftEditor<T extends Drafted> {
   /** Also the name of the collection in the API, with an s. */
-  protected abstract readonly kind: 'guide' | 'update';
+  abstract readonly kind: 'guide' | 'update';
 
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
@@ -526,6 +526,6 @@ export abstract class DraftEditor<T extends Drafted> {
 
 @Injectable()
 export class GuideEditor extends DraftEditor<Guide> {
-  protected readonly kind = 'guide';
+  readonly kind = 'guide';
   readonly guide = this.item;
 }
