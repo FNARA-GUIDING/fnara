@@ -55,10 +55,17 @@ export function copySection(section: ResourceSection): ResourceSection {
   return 'items' in copy ? ({ ...copy, items: copy.items.map((item) => ({ ...item, id: newId() })) } as ResourceSection) : copy;
 }
 
+/** An old draft can have a section that lacks a part. Its lists start empty. */
+export function complete<T extends ResourceSection>(section: T): T {
+  const whole = { ...newSection(section.type), title: '' };
+  return { ...whole, ...('items' in whole && { items: [] }), ...section };
+}
+
 export const sectionName = ({ title, type }: ResourceSection): string => title?.trim() || SECTION_TYPES[type].label;
 
 /** In a few words, what stops it from being published, or from being shown. Without `guides`, links to guides are not checked. */
-export function sectionProblem(section: ResourceSection, guides?: Pick<GuideSummary, 'id' | 'name' | 'stage'>[]): string | undefined {
+export function sectionProblem(asSaved: ResourceSection, guides?: Pick<GuideSummary, 'id' | 'name' | 'stage'>[]): string | undefined {
+  const section = complete(asSaved);
   const issues = resourceSectionSchema.safeParse(section).error?.issues ?? [];
   const isAbout = (field: string) => issues.some(({ path }) => path[0] === field);
   if (isAbout('title')) return 'Title is empty';

@@ -60,6 +60,8 @@ export class ChecklistEditor {
   }
 
   private change(change: (content: ChecklistContent) => ChecklistContent): void {
-    this.editor.change((draft) => ({ ...draft, content: change((draft as GuideDraft<'checklist'>).content) }) as Draft);
+    // An old draft can lack a part, and is not saved without it.
+    const empty: ChecklistContent = { title: '', corner: 'bottom-right', items: [], finishedMessage: '' };
+    this.editor.change((draft) => ({ ...draft, content: change({ ...empty, ...(draft as GuideDraft<'checklist'>).content }) }) as Draft);
   }
 }

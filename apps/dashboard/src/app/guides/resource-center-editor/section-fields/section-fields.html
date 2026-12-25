@@ -14,7 +14,7 @@
     <app-guide-link name="section-checklist" label="Checklist" only="checklist" [flowId]="shown.flowId" (chosen)="set({ flowId: $event })" />
   }
   @case ('contact') {
-    <app-contact-fields [section]="shown" [events]="events()" (changed)="set($event)" />
+    <app-contact-fields [section]="shown" (changed)="set($event)" />
   }
   @case ('articles') {
     <p class="hint">Shows the articles you published in the knowledge base.</p>

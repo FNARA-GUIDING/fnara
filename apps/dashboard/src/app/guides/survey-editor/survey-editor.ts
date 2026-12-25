@@ -42,6 +42,8 @@ export class SurveyEditor {
   }
 
   private change(change: (content: SurveyContent) => SurveyContent): void {
-    this.editor.change((draft) => ({ ...draft, content: change((draft as GuideDraft<'survey'>).content) }) as Draft);
+    // An old draft can lack a part, and is not saved without it.
+    const empty: SurveyContent = { questions: [], thankYou: '' };
+    this.editor.change((draft) => ({ ...draft, content: change({ ...empty, ...(draft as GuideDraft<'survey'>).content }) }) as Draft);
   }
 }

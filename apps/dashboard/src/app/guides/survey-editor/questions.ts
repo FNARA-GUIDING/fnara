@@ -37,7 +37,7 @@ export const QUESTION_KINDS: PartKind<SurveyQuestion>[] = (Object.keys(QUESTION_
 
 export function copyQuestion(question: SurveyQuestion): SurveyQuestion {
   const copy = { ...structuredClone(question), id: newId() };
-  return 'options' in copy ? { ...copy, options: copy.options.map((option) => ({ ...option, id: newId() })) } : copy;
+  return 'options' in copy ? { ...copy, options: (copy.options ?? []).map((option) => ({ ...option, id: newId() })) } : copy;
 }
 
 export const questionName = ({ title }: SurveyQuestion): string => title?.trim() || 'No question yet';

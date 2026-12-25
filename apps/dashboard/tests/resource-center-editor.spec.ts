@@ -45,6 +45,9 @@ test('sections of every type are written, and the draft can be published', async
   await add(page, 'Guides', 'Guides');
   await expect(rows(page).nth(0)).toContainText('No guide chosen');
   const first = group(page, 'Guide 1');
+  // The title follows until it is written by hand.
+  await first.getByLabel('Guide to start').selectOption('Quarterly NPS');
+  await expect(first.getByLabel('Title')).toHaveValue('Quarterly NPS');
   await first.getByLabel('Guide to start').selectOption('Welcome to Tidemark');
   // It has no title of its own yet.
   await expect(first.getByLabel('Title')).toHaveValue('Welcome to Tidemark');
@@ -106,6 +109,8 @@ test('people can also be sent to a page or to a chat, and the last link can be r
   await expect.poll(() => content().sections[2]).toMatchObject({ action: { type: 'link', url: '/contact' } });
   await page.getByLabel('The button', { exact: true }).selectOption('Opens your own chat');
   await page.getByLabel('Name of the event').fill('open_chat');
+  await expect(page.getByLabel('Name of the event')).toHaveAccessibleDescription(/^Your page gets this event/);
+  await expect(page.getByText('has not sent this event')).toHaveCount(0);
   await expect.poll(() => content().sections[2]).toMatchObject({ action: { type: 'event', name: 'open_chat' } });
   expect(finishedGuideSchemas.resource_center.safeParse(draft()).success).toBe(true);
 
@@ -115,6 +120,31 @@ test('people can also be sent to a page or to a chat, and the last link can be r
   await expect(rows(page).nth(3)).toContainText('Needs a link');
   await expect.poll(() => content().sections[3]).toMatchObject({ items: [] });
   expect(checkGuideDraft('resource_center', draft())).toEqual([]);
+});
+
+test('a double click removes one link, not the next one too', async ({ page }) => {
+  const links = ['A', 'B', 'C'].map((title) => ({ id: title, title, url: '/x', newTab: false }));
+  const { content } = await open(page, { ...center(), sections: [{ type: 'links', id: 'links', title: 'Links', items: links }] });
+  await button(page, 'Remove link 1').dblclick();
+  await expect(group(page, 'Link 1').getByLabel('Title')).toHaveValue('B');
+  await expect.poll(() => content().sections[0]).toMatchObject({ items: [{ id: 'B' }, { id: 'C' }] });
+});
+
+test('old drafts that lack a part open, and can be saved', async ({ page }) => {
+  const errors: Error[] = [];
+  page.on('pageerror', (error) => errors.push(error));
+  const sections = ['flows', 'links', 'checklist', 'contact'].map((type) => ({ id: type, type }));
+  await open(page, { sections } as unknown as ResourceCenterContent);
+  await expect(rows(page)).toHaveCount(4);
+  for (const row of await rows(page).all()) {
+    await row.click();
+    await expect(page.getByLabel('Title of the section')).toHaveValue('');
+  }
+  const { draft, content } = await open(page, undefined as unknown as ResourceCenterContent);
+  await page.getByLabel('Text on the button').fill('Help');
+  await expect.poll(() => content()?.button.label).toBe('Help');
+  expect(checkGuideDraft('resource_center', draft())).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test('the whole resource center has a name, a button, search and tabs', async ({ page }) => {
