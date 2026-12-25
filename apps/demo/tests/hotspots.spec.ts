@@ -90,6 +90,18 @@ test('a click opens the tip and closes it, and an opened hotspot goes away', asy
   await expect(overlay(page)).toHaveCount(0);
 });
 
+test('an opened hotspot stays away when another tab writes what it read before', async ({ page }) => {
+  await open(page, [spot('a'), spot('b')], '<button id="a">A</button><br><br><button id="b">B</button>');
+  await expect(beacon(page, 'a')).toBeVisible();
+  const before = await page.evaluate(() => localStorage.getItem('fnara:pk_demo_local:opened') ?? '{}');
+  await beacon(page, 'a').click();
+  await tip(page).getByRole('button', { name: 'Close' }).click();
+  await page.evaluate((before) => localStorage.setItem('fnara:pk_demo_local:opened', before), before);
+  await page.reload();
+  await expect(beacon(page, 'b')).toBeVisible();
+  await expect(beacon(page, 'a')).toHaveCount(0);
+});
+
 test('hovering opens a tip that can be used, and leaving closes it', async ({ page }) => {
   await open(page, [spot('a', { openOn: 'hover', keepAfterOpen: true })]);
   await beacon(page, 'a').hover();

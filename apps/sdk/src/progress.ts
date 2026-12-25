@@ -61,8 +61,11 @@ function withPrint(stored: string | undefined, traits: Traits): string | undefin
   return [...(prints.some((other) => other.startsWith(names)) ? [] : prints), print].slice(-MAX_PRINTS).join(' ');
 }
 
-/** What one of the keys of `keptName` says. */
-type Kept = { flowId: string } & ({ itemId: string; told: boolean } | { itemId?: never; state: FlowHistory['state']; shownAt: number; endedAt?: number });
+/** What one of the keys of `keptName` says, and `fingerprint` of the person it belongs to, if that was known. */
+type Kept = { flowId: string; owner?: string } & (
+  | { itemId: string; told: boolean }
+  | { itemId?: never; state: FlowHistory['state']; shownAt: number; endedAt?: number }
+);
 
 /** Puts back what another tab wrote over. */
 function restore(progress: Progress, kept: Kept): void {
@@ -78,6 +81,9 @@ function restore(progress: Progress, kept: Kept): void {
   if (!entry || isFurther(state, entry.state)) {
     // An ending put back may be one the server has not heard of.
     entry = { ...entry, state, shownAt, ...(endedAt !== undefined && { endedAt, unconfirmed: true, asked: 0 }) };
+  } else if (state === entry.state && endedAt !== undefined && endedAt > (entry.endedAt ?? 0)) {
+    // Ended again, such as dismissed: `repeat` asks when that was last.
+    entry = { ...entry, endedAt };
   }
   progress.flows[flowId] = { ...entry, shownAt: Math.max(entry.shownAt, shownAt) };
 }
@@ -102,10 +108,10 @@ export function createProgressStore(projectKey: string) {
   function readKept(): (Kept & { name: string })[] {
     return storage.keys(keptPrefix).flatMap<Kept & { name: string }>((name) => {
       const [flowId, what, itemId] = name.slice(keptPrefix.length).split(':') as [string, string, string?];
-      const value = storage.get(name);
-      if (itemId !== undefined) return [{ name, flowId, itemId, told: value === '1' }];
       try {
-        return [{ name, flowId, state: what as FlowHistory['state'], ...(JSON.parse(value!) as { shownAt: number; endedAt?: number }) }];
+        const value = JSON.parse(storage.get(name)!) as object;
+        const of = itemId === undefined ? { state: what } : { itemId };
+        return [{ ...value, ...of, flowId, name } as Kept & { name: string }];
       } catch {
         return []; // Not ours.
       }
@@ -126,7 +132,8 @@ export function createProgressStore(projectKey: string) {
     } catch {
       // Not ours. The next write replaces it.
     }
-    for (const kept of readKept()) restore(memory, kept);
+    // What has another person's name stays out, also while an old copy without a name is stored.
+    for (const kept of readKept()) if (kept.owner === undefined || kept.owner === memory.owner) restore(memory, kept);
     return memory;
   }
 
@@ -167,14 +174,14 @@ export function createProgressStore(projectKey: string) {
       };
       progress.flows[flowId] = entry;
       write(progress);
-      storage.set(keptName(flowId, next), JSON.stringify({ shownAt: entry.shownAt, endedAt: entry.endedAt }));
+      storage.set(keptName(flowId, next), JSON.stringify({ shownAt: entry.shownAt, endedAt: entry.endedAt, owner: progress.owner }));
     },
     /** Finished items of a checklist, and whether each was reported. */
     items: (flowId: string): Record<string, boolean> => read().items?.[flowId] ?? {},
     tick(flowId: string, itemId: string, told: boolean): void {
       const progress = read();
       write({ ...progress, items: { ...progress.items, [flowId]: { ...progress.items?.[flowId], [itemId]: told } } });
-      storage.set(keptName(flowId, `item:${itemId}`), told ? '1' : '0');
+      storage.set(keptName(flowId, `item:${itemId}`), JSON.stringify({ told, owner: progress.owner }));
     },
     /** Keeps what the person did before they signed in, unless it was someone else. Returns true when it was. */
     identify(personId: string): boolean {
@@ -182,7 +189,7 @@ export function createProgressStore(projectKey: string) {
       const progress = read();
       if (progress.owner === owner) return false;
       const isOther = progress.owner !== undefined;
-      if (isOther) forget();
+      forget((kept) => isOther || (kept.owner !== undefined && kept.owner !== owner));
       write({ ...(isOther ? empty() : progress), owner });
       return isOther;
     },

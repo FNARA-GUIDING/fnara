@@ -34,6 +34,40 @@ describe('tabs that write at the same time', () => {
     expect(tab().read().flows['tour']).toMatchObject({ state, shownAt: NOW, endedAt: NOW + 1, unconfirmed: true });
   });
 
+  it('keep when a guide was last dismissed, which decides when it comes back', () => {
+    const here = tab();
+    here.record('tour', 'guide_dismissed', NOW);
+    otherTabWrites(() => here.record('tour', 'guide_dismissed', NOW + 5));
+    expect(tab().read().flows['tour']).toMatchObject({ state: 'dismissed', endedAt: NOW + 5 });
+  });
+
+  it('never give a person what another one did, also after an old copy without a name', () => {
+    const here = tab();
+    here.visit(NOW);
+    otherTabWrites(() => {
+      here.identify('lina');
+      here.record('tour', 'guide_completed', NOW);
+      here.tick('list', 'invite', true);
+    });
+    // Nobody is named in what is stored now.
+    expect(tab().read().flows).toEqual({});
+    tab().identify('sam');
+    expect(tab().read().flows).toEqual({});
+    expect(tab().items('list')).toEqual({});
+    expect(storage.keys(`${KEY}:`)).toEqual([]);
+  });
+
+  it('give a person their own back after such a copy', () => {
+    const here = tab();
+    here.visit(NOW);
+    otherTabWrites(() => {
+      here.identify('lina');
+      here.record('tour', 'guide_completed', NOW);
+    });
+    tab().identify('lina');
+    expect(tab().read().flows['tour']).toMatchObject({ state: 'completed' });
+  });
+
   it('keep a guide that showed for the first time', () => {
     const here = tab();
     here.visit(NOW);
