@@ -1,0 +1,21 @@
+{
+  "id": "first-project",
+  "title": "Create your first project",
+  "blocks": [
+    {
+      "type": "html",
+      "id": "intro",
+      "html": "<h2>Before you start</h2><p>A project holds the work of <strong>one team</strong>. You need the role <code>editor</code>.</p><ol><li>Press <em>New project</em>.</li><li>Give it a name.</li></ol><aside data-tone=\"tip\"><p>Short names are easier to find &amp; to read.</p></aside><p>More on <a href=\"https://docs.example.com/projects\">our website</a>, or go to <a href=\"/calendar\">your calendar</a>.</p>"
+    },
+    {
+      "type": "button",
+      "id": "tour",
+      "label": "Take the tour",
+      "style": "primary",
+      "action": {
+        "type": "start_flow",
+        "flowId": "welcome-tour"
+      }
+    }
+  ]
+}

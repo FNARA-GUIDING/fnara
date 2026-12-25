@@ -170,6 +170,9 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
     /** A guide that was removed when the person left says nothing any more: it would count for whoever is here now. */
     const ifMine = <A extends unknown[]>(run: (...args: A) => void | Promise<void>) =>
       guard((...args: A) => (mine === session ? run(...args) : undefined));
+    /** Sends what they think, straight to the API. */
+    const tell = (path: string) =>
+      api && (async (answer: object) => mine === session && (await api.post(path, { person: person.current(), ...answer })).result === 'ok');
     const place = cause && placeInTour.read();
     /** It ended since the place was saved, as when another tab with a copy of the place finished it. */
     const isOver = () => !!resumes && !!place && (progress.read().flows[id]?.endedAt ?? 0) >= place.at;
@@ -198,6 +201,9 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       doneItems: (flowId = id) => Object.keys(progress.items(flowId)),
       itemClicked: ifMine((itemId) => checklists?.clicked(id, itemId)),
       loadPanel: () => loadPanel(options.filesUrl),
+      articleViewed: ifMine((articleId) => events.add({ type: 'article_viewed', articleId }, person.current())),
+      rateArticle: tell('article-feedback'),
+      reactToUpdate: tell('update-reaction'),
       ended: forget,
     };
     try {

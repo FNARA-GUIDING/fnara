@@ -12,6 +12,8 @@ import { Icon } from '../icon/icon';
 
 /** A picture as a guide, article or theme keeps it. An empty `alt` marks one that is only decoration. */
 export interface ChosenPicture {
+  /** Where the picture itself is kept and not its address, as for the cover of an update. */
+  assetId: string;
   url: string;
   alt: string;
 }
@@ -25,7 +27,7 @@ type Stage =
   | { at: 'sending'; name: string; percent: number }
   | { at: 'checking'; name: string }
   | { at: 'failed'; file: File; problem: string; sent?: string }
-  | { at: 'describe'; url: string };
+  | { at: 'describe'; assetId: string; url: string };
 
 const NAMES: Record<PictureType, string> = {
   'image/png': 'PNG',
@@ -157,7 +159,7 @@ export class PictureDialog {
     this.go({ at: 'choose' });
   }
 
-  protected submit(event: Event, url: string): void {
+  protected submit(event: Event, { assetId, url }: Pick<ChosenPicture, 'assetId' | 'url'>): void {
     event.preventDefault();
     const alt = this.decorative() ? '' : this.alt().trim();
     if (!alt && !this.decorative()) {
@@ -165,7 +167,7 @@ export class PictureDialog {
       this.host.querySelector<HTMLElement>('#picture-alt')?.focus();
       return;
     }
-    this.close({ url, alt });
+    this.close({ assetId, url, alt });
   }
 
   private take(files: File[]): void {
@@ -201,7 +203,7 @@ export class PictureDialog {
       if (signal.aborted) return;
       this.go({ at: 'checking', name });
       const picture = await this.uploads.check(assets, sent);
-      if (!signal.aborted) this.go({ at: 'describe', url: sharpEnough(picture, this.width) });
+      if (!signal.aborted) this.go({ at: 'describe', assetId: picture.id, url: sharpEnough(picture, this.width) });
     } catch (error) {
       if (signal.aborted) return;
       // The file itself was refused: sending it again would not help.
