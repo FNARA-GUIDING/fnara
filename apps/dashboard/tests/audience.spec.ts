@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { checkGuideDraft, targetingSchema } from '@fnara/contracts/schemas';
 import type { PersonRules, Targeting } from '@fnara/contracts';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Backend, at, guides, tidemark } from './backend';
 
 test.use({ timezoneId: 'Africa/Tunis' });
@@ -216,6 +216,37 @@ test('a resource center has no trigger, delay or repeat, and works without sugge
   await userRule(page, 1).getByLabel('Value').fill('pro');
   await expect(says(page)).toContainText('Users whose plan is “pro”');
   await expect(userRule(page, 1)).not.toContainText('has not sent');
+});
+
+/**
+ * A busy page can get the next key press before it has drawn the last change. Here two events come in one task, so
+ * that there is certainly no drawing between them.
+ */
+const inOneGo = (first: Locator, event: 'change' | 'input', value: string, then: Locator, text: string) =>
+  then.elementHandle().then((second) =>
+    first.evaluate((one, { event, value, second, text }) => {
+      (one as HTMLInputElement).value = value;
+      one.dispatchEvent(new Event(event));
+      (second as HTMLInputElement).value = text;
+      second.dispatchEvent(new Event('input'));
+    }, { event, value, second: second!, text }),
+  );
+
+test('what is typed next does not undo a change that is not drawn yet', async ({ page }) => {
+  const backend = await open(page, {}, { names: false });
+  await button(page, 'Add user rule').click();
+  const user = userRule(page, 1);
+  await inOneGo(user.getByLabel('Attribute'), 'change', 'company', user.getByLabel('Value'), 'Tidemark');
+  await expect(says(page)).toContainText('Users whose company is “Tidemark”');
+
+  await button(page, 'Add page rule').click();
+  const rule = pageRule(page, 1);
+  await inOneGo(rule.getByLabel('What to compare'), 'change', 'url_contains', rule.getByLabel('Value'), 'trips');
+  await expect.poll(() => backend.targeting().pages).toEqual([{ op: 'url_contains', value: 'trips', join: 'or' }]);
+
+  await page.getByLabel('What starts it').selectOption('click');
+  await inOneGo(page.getByLabel('Find the element by'), 'change', 'text', page.getByLabel('Element', { exact: true }), 'New trip');
+  await expect.poll(() => backend.targeting().trigger).toEqual({ type: 'click', element: { selectors: [{ kind: 'text', value: 'New trip' }], grade: 'fragile' } });
 });
 
 const full: Partial<Targeting> = {

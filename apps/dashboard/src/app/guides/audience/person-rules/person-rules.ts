@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, model } from '@angular/core';
 import type { AttributeDefinition, PersonRule, PersonRules } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
@@ -15,10 +15,10 @@ import { MAX_RULES } from '../page-rules/page-rules';
   host: { class: 'grid gap-4' },
 })
 export class PersonRulesField {
-  readonly people = input.required<PersonRules>();
+  /** A model, so that the next event builds on this one also when the page was not drawn in between. */
+  readonly people = model.required<PersonRules>();
   /** What the site has sent, to choose from. */
   readonly attributes = input.required<AttributeDefinition[]>();
-  readonly changed = output<PersonRules>();
 
   protected readonly labels = COMPARISONS;
   protected readonly maxRules = MAX_RULES;
@@ -78,7 +78,7 @@ export class PersonRulesField {
   }
 
   protected setMatch(match: PersonRules['match']): void {
-    this.changed.emit({ ...this.people(), match });
+    this.people.set({ ...this.people(), match });
   }
 
   private replace(index: number, rule: PersonRule): void {
@@ -86,6 +86,6 @@ export class PersonRulesField {
   }
 
   private save(rules: PersonRule[]): void {
-    this.changed.emit({ ...this.people(), rules });
+    this.people.set({ ...this.people(), rules });
   }
 }

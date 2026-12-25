@@ -21,7 +21,7 @@
         placeholder="trip_saved"
         aria-describedby="trigger-event-hint"
         [value]="trigger.name"
-        (input)="changed.emit({ type: 'event', name: event.value })"
+        (input)="name(event.value)"
       />
       <datalist id="known-events">
         @for (known of events(); track known.name) {
@@ -71,7 +71,7 @@
         [placeholder]="selector.example"
         [value]="selector.value"
         [attr.aria-invalid]="selector.wrong ? true : null"
-        (input)="find(selector.kind, value.value)"
+        (input)="write(value.value)"
       />
       <p [class]="selector.wrong ? 'field-error' : 'hint'" id="trigger-element-hint">
         @if (selector.wrong) {
