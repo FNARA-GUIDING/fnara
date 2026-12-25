@@ -8,14 +8,14 @@ import { onlyLocal, signUp } from './local-stack.js';
 import { startApp } from './test-app.js';
 
 /** The application on the local stack, with Kim, who edits a new project before each test. `stop` deletes everything made here. */
-export async function startWorkspace(env: Env) {
+export async function startWorkspace(env: Env, options?: Parameters<typeof startApp>[1]) {
   onlyLocal(env);
   const admin = new Client({ connectionString: process.env.DATABASE_URL });
   await admin.connect();
   const run = crypto.randomUUID();
   const kim = await signUp(env, `kim-${run}@example.com`);
   await admin.query(`update accounts set name = 'Kim' where id = $1`, [kim.id]);
-  const { app, call } = await startApp(env);
+  const { app, call } = await startApp(env, options);
 
   let project = '';
 
