@@ -16,6 +16,12 @@ const tab = (page: Page, name: string) => panel(page).getByRole('tab', { name })
 const start = (page: Page, id: string) => page.evaluate((flow) => (window as unknown as { Fnara: { start(id: string): void } }).Fnara.start(flow), id);
 const panelFileRan = (page: Page) => page.evaluate(() => 'resource_panel' in ((window as { FnaraParts?: object }).FnaraParts ?? {}));
 
+const input = (page: Page) => panel(page).getByRole('searchbox', { name: 'Search' });
+const heading = (page: Page, name: string) => panel(page).getByRole('heading', { name, exact: true });
+/** What the stand-in API got. */
+const received = async (page: Page, baseURL: string, path: string) =>
+  ((await (await page.request.get(`${baseURL.replace('localhost', '127.0.0.1')}/received`)).json()) as { path: string; body: Record<string, unknown> & { person: { id: string }; events?: { type: string; articleId?: string }[] } }[]).filter((one) => one.path === path);
+
 /** The example resource center. The tour and the checklist only start when something asks for them. */
 async function open(page: Page, { path = '/projects', content = {}, checklist = 'manual' }: { path?: string; content?: Partial<ResourceCenterFlow['content']>; checklist?: 'manual' | 'page_load' } = {}) {
   const flows = [
@@ -23,7 +29,11 @@ async function open(page: Page, { path = '/projects', content = {}, checklist = 
     { ...list, targeting: { ...list.targeting, trigger: { type: checklist } } },
     { ...center, content: { ...center.content, ...content } },
   ];
-  await page.route('**/release.json*', (route) => route.fulfill({ json: { ...release, flows }, headers: { 'access-control-allow-origin': '*' } }));
+  await page.route('**/release.json*', (route) => {
+    // The example names a server that is not there. `server.mjs` has these files.
+    const body = JSON.stringify({ ...release, flows }).replaceAll('https://cdn.example.com/articles/', `${new URL(route.request().url()).origin}/articles/`);
+    return route.fulfill({ body, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' } });
+  });
   await page.goto(path);
 }
 
@@ -53,7 +63,7 @@ test('a guide starts from it, and a paused one is not in it', async ({ page }) =
 });
 
 test('sections without anything to show are left out, and one alone has no tabs', async ({ page }) => {
-  const sections = center.content.sections.filter(({ type }) => type !== 'checklist' && type !== 'flows' && type !== 'contact');
+  const sections = center.content.sections.filter(({ type }) => type !== 'checklist' && type !== 'flows' && type !== 'contact' && type !== 'articles');
   await open(page, { content: { sections } });
   await help(page).click();
   await expect(panel(page).getByRole('tab')).toHaveCount(0);
@@ -149,6 +159,8 @@ test('works with the keyboard alone', async ({ page }) => {
   await page.keyboard.press('Tab');
   await expect(panel(page).getByRole('button', { name: 'Close' })).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(input(page)).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(tab(page, 'Guides')).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await expect(tab(page, 'Still need help?')).toBeFocused();
@@ -167,7 +179,7 @@ test('stays open on its tab while a single-page app changes its page', async ({ 
   await open(page);
   await help(page).click();
   await tab(page, 'Links').click();
-  await page.getByRole('link', { name: 'Calendar' }).click();
+  await page.getByRole('link', { name: 'Calendar', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Calendar');
   await page.waitForTimeout(400);
   await expect(tab(page, 'Links')).toHaveAttribute('aria-selected', 'true');
@@ -219,6 +231,160 @@ test('the close button covers no text, also when a title runs the other way', as
   }
 });
 
+test('an article opens in the panel, and Back goes to where the person was', async ({ page }) => {
+  await open(page);
+  await help(page).click();
+  await tab(page, 'Articles').click();
+  await expect(panel(page).locator('summary')).toHaveText(['Basics', 'Projects']);
+  await panel(page).getByRole('button', { name: 'Create your first project' }).click();
+  await expect(heading(page, 'Create your first project')).toBeFocused();
+  await expect(heading(page, 'Before you start')).toBeVisible();
+  await expect(panel(page).getByRole('note')).toHaveText('Short names are easier to find & to read.');
+  await expect(panel(page).getByRole('link', { name: /our website/ })).toHaveAttribute('target', '_blank');
+  await expect(panel(page).getByRole('tab')).toHaveCount(0);
+  await panel(page).getByRole('button', { name: 'Back' }).click();
+  await expect(panel(page).getByRole('button', { name: 'Create your first project' })).toBeFocused();
+  await panel(page).getByRole('button', { name: 'Create your first project' }).click();
+  await panel(page).getByRole('button', { name: 'Take the tour' }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(overlay(page).getByRole('dialog', { name: 'Welcome to User Guider' })).toBeVisible();
+});
+
+test('opening an article asks the API nothing, and counts as one view', async ({ page, baseURL }) => {
+  await open(page);
+  const me = `reader-${Math.random()}`;
+  await page.evaluate((id) => (window as unknown as { Fnara: { identify(id: string): void } }).Fnara.identify(id), me);
+  await help(page).click();
+  await tab(page, 'Articles').click();
+  const files: string[] = [];
+  page.on('request', (request) => /article/.test(request.url()) && files.push(new URL(request.url()).pathname));
+  await panel(page).getByRole('button', { name: 'Invite people' }).click();
+  await expect(panel(page)).toContainText('They get an email with a link.');
+  expect(files).toEqual(['/articles/invite-people.en.12.json']);
+  // The panel is made again for the new address. That is not one more view.
+  await page.getByRole('link', { name: 'Calendar', exact: true }).click();
+  await page.waitForTimeout(400);
+  await expect(panel(page)).toContainText('They get an email with a link.');
+  // The view goes with the other events of the page.
+  await page.goto('about:blank');
+  const mine = async () => (await received(page, baseURL!, '/sdk/events')).filter(({ body }) => body.person.id === me).flatMap(({ body }) => body.events!.map(({ type, articleId }) => articleId ?? type));
+  await expect.poll(mine).toEqual(['guide_shown', 'invite-people']);
+});
+
+test('keeps the article, how far it was read, and the search while a single-page app changes its page', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 460 });
+  await open(page);
+  await help(page).click();
+  await input(page).fill('project');
+  await panel(page).getByRole('button', { name: 'Create your first project' }).click();
+  await expect(heading(page, 'Before you start')).toBeVisible();
+  const body = panel(page).locator('.article .body');
+  await body.evaluate((element) => (element.scrollTop = 60));
+  await page.getByRole('link', { name: 'Calendar', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Calendar');
+  await page.waitForTimeout(400);
+  await expect(heading(page, 'Before you start')).toBeAttached();
+  expect(await body.evaluate((element) => element.scrollTop)).toBe(60);
+  await panel(page).getByRole('button', { name: 'Back' }).click();
+  await expect(input(page)).toHaveValue('project');
+  await expect(panel(page).getByRole('button', { name: 'Create your first project' })).toBeVisible();
+});
+
+test('an article that does not load can be tried again', async ({ page }) => {
+  await open(page);
+  await page.route('**/articles/first-project*', (route) => route.abort(), { times: 1 });
+  await help(page).click();
+  await tab(page, 'Articles').click();
+  await panel(page).getByRole('button', { name: 'Create your first project' }).click();
+  await expect(panel(page)).toContainText('That did not work.');
+  await panel(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(heading(page, 'Before you start')).toBeVisible();
+});
+
+test('tells whether an article helped, and says so when that did not arrive', async ({ page, baseURL }) => {
+  await open(page);
+  const me = `reader-${Math.random()}`;
+  await page.evaluate((id) => (window as unknown as { Fnara: { identify(id: string): void } }).Fnara.identify(id), me);
+  await help(page).click();
+  await tab(page, 'Articles').click();
+  await panel(page).getByRole('button', { name: 'Invite people' }).click();
+  const answer = (name: string) => panel(page).getByRole('group', { name: 'Was this helpful?' }).getByRole('button', { name });
+  await answer('Yes').click();
+  await expect(answer('Yes')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel(page)).toContainText('Thank you for telling us.');
+  const sent = async () => (await received(page, baseURL!, '/sdk/article-feedback')).filter(({ body }) => body.person.id === me).map(({ body }) => [body['articleId'], body['helpful']]);
+  await expect.poll(sent).toEqual([['invite-people', true]]);
+  await page.route('**/sdk/article-feedback', (route) => route.abort());
+  await answer('No').click();
+  await expect(panel(page)).toContainText('That did not work. Try again.');
+  await expect(answer('Yes')).toHaveAttribute('aria-pressed', 'true');
+  await expect(answer('No')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('searches articles and guides, also with a typing mistake, and loads the words only then', async ({ page }) => {
+  await open(page);
+  const files: string[] = [];
+  page.on('request', (request) => /articles/.test(request.url()) && files.push(new URL(request.url()).pathname));
+  await help(page).click();
+  await expect(input(page)).toBeVisible();
+  expect(files).toEqual([]);
+  const lines = panel(page).getByRole('listitem');
+  // Only in the text of the article.
+  await input(page).fill('teamate');
+  await expect(lines).toHaveText(['Invite people']);
+  expect(files).toEqual(['/articles/search.en.12.json']);
+  await expect(panel(page).getByRole('status')).toHaveText('Results: 1');
+  await expect(panel(page).getByRole('tab')).toHaveCount(0);
+  await input(page).fill('take tour');
+  await expect(lines).toHaveText([/^Take the tour/, 'Create your first project']);
+  // The first Escape is for the search, the second for the panel.
+  await page.keyboard.press('Escape');
+  await expect(input(page)).toHaveValue('');
+  await expect(tab(page, 'Guides')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toHaveCount(0);
+});
+
+test('a search that finds nothing says what to do next', async ({ page }) => {
+  await open(page);
+  await help(page).click();
+  await input(page).fill('zebra $&');
+  await expect(panel(page).getByText('Nothing found for “zebra $&”.').last()).toBeVisible();
+  await expect(panel(page)).toContainText('Check the spelling');
+  await expect(panel(page).getByRole('link', { name: 'Write to us' })).toBeVisible();
+  await panel(page).getByRole('button', { name: 'Show everything' }).click();
+  await expect(input(page)).toBeFocused();
+  await expect(tab(page, 'Guides')).toBeVisible();
+});
+
+test('without the search file it still finds titles', async ({ page }) => {
+  await open(page);
+  await page.route('**/articles/search*', (route) => route.abort());
+  await help(page).click();
+  await input(page).fill('invite');
+  await expect(panel(page).getByRole('listitem')).toHaveText(['Invite people']);
+});
+
+test('reads a translated article in its language, and another one in the main language', async ({ page }) => {
+  await open(page, { path: '/ar' });
+  await help(page).click();
+  await tab(page, 'Articles').click();
+  await panel(page).getByRole('button', { name: 'أنشئ أول مشروع لك' }).click();
+  await expect(heading(page, 'قبل أن تبدأ')).toHaveCSS('direction', 'rtl');
+  await panel(page).getByRole('button', { name: 'رجوع' }).click();
+  await panel(page).getByRole('button', { name: 'Invite people' }).click();
+  await expect(panel(page).getByText('They get an email')).toHaveCSS('direction', 'ltr');
+});
+
+test('the site hears nothing of what is typed', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => addEventListener('keydown', (event) => (document.title = `Heard ${event.key}`)));
+  await help(page).click();
+  await input(page).pressSequentially('abc');
+  await expect(input(page)).toHaveValue('abc');
+  await expect(page).not.toHaveTitle(/Heard/);
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 320, height: 568 } });
 
@@ -240,6 +406,12 @@ test.describe('on a phone', () => {
     await expect(help(page)).toHaveAttribute('aria-expanded', 'false');
     await help(page).click();
     await expect(panel(page)).toBeVisible();
+    // In an article, Back goes to the list first. The browser asks with `cancel`.
+    await tab(page, 'Articles').click();
+    await panel(page).getByRole('button', { name: 'Invite people' }).click();
+    const goesOn = await panel(page).evaluate((dialog) => dialog.dispatchEvent(new Event('cancel', { cancelable: true })));
+    expect(goesOn).toBe(false);
+    await expect(panel(page).getByRole('button', { name: 'Invite people' })).toBeFocused();
   });
 });
 
@@ -259,6 +431,17 @@ for (const path of ['/projects', '/ar', '/strict']) {
         for (const each of await panel(page).getByRole('tab').all()) {
           await each.click();
           await expect(each).toHaveAttribute('aria-selected', 'true');
+          expect(await axe()).toEqual([]);
+        }
+        await tab(page, 'Articles').click();
+        await panel(page).locator('.everything').getByRole('listitem').getByRole('button').last().click();
+        await expect(panel(page).getByRole('group')).toBeVisible();
+        expect(await axe()).toEqual([]);
+        await panel(page).locator('.back').click();
+        for (const text of ['project', 'zebra']) {
+          await panel(page).getByRole('searchbox').fill(text);
+          await expect(panel(page).locator('.everything:not([hidden])').getByText(text === 'zebra' ? /zebra/ : /.*/).first()).toBeVisible();
+          await page.waitForTimeout(300);
           expect(await axe()).toEqual([]);
         }
       }

@@ -198,6 +198,8 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
       doneItems: (flowId = id) => Object.keys(progress.items(flowId)),
       itemClicked: ifMine((itemId) => checklists?.clicked(id, itemId)),
       loadPanel: () => loadPanel(options.filesUrl),
+      articleViewed: ifMine((articleId) => events.add({ type: 'article_viewed', articleId }, person.current())),
+      rateArticle: api && (async (answer) => mine === session && (await api.post('article-feedback', { person: person.current(), ...answer })).result === 'ok'),
       ended: forget,
     };
     try {
