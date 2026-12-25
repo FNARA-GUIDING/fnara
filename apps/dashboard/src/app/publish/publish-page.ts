@@ -159,6 +159,8 @@ export class PublishPage {
 
   protected retry(): void {
     this.list.reload();
+    // "Check again" goes with the problem.
+    this.focusTop();
   }
 
   protected async publish(): Promise<void> {
@@ -280,9 +282,11 @@ export class PublishPage {
     if (error instanceof ApiFailure && (error.code === 'conflict' || error.code === 'not_found')) this.list.reload();
   }
 
-  /** The button that was pressed may be gone. */
+  /** The button that was pressed may be gone. Not when the person has moved on to something outside the list. */
   private focusTop(): void {
-    if (!this.left) this.top()?.nativeElement.focus();
+    const top = this.top()?.nativeElement;
+    const at = document.activeElement;
+    if (!this.left && (at === document.body || top?.closest('section')?.contains(at))) top?.focus();
   }
 
   private async changesOf(item: PublishItem, signal: AbortSignal): Promise<string[] | null> {

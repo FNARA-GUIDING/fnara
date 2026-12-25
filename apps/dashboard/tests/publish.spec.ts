@@ -55,6 +55,8 @@ class PublishBackend extends Backend {
   unlisted = false;
   /** Asking for a release again is refused. */
   refuses = false;
+  /** The check before publishing does not work. */
+  unchecked = false;
   readonly published: string[][] = [];
   readonly discarded: [string, unknown][] = [];
 
@@ -103,6 +105,7 @@ class PublishBackend extends Backend {
       const ids: string[] = request.postDataJSON().itemIds;
       const found = this.items().filter((item) => ids.includes(item.id) && this.problems[item.id]);
       const items = found.map((item) => ({ itemId: item.id, name: 'name' in item ? item.name : item.title, problems: [this.problems[item.id]] }));
+      if (first === 'check' && this.unchecked) return route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Not now.', fields: [] } });
       if (first === 'check' || items.length) return route.fulfill({ json: { items, release: null } });
       this.published.push(ids);
       await this.held;
@@ -462,6 +465,44 @@ test('releases that could not be loaded are loaded with "Try again"', async ({ p
   await again.press('Enter');
   await expect(main(page).getByRole('list', { name: 'Latest releases' })).toBeVisible();
   await expect(main(page).getByRole('heading', { name: 'Releases' })).toBeFocused();
+});
+
+test('an answer that comes later leaves the focus on the sidebar', async ({ page }) => {
+  let go!: () => void;
+  const backend = await open(page, (it) => void (it.held = new Promise((resolve) => (go = resolve))));
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  await publish(page).press('Enter');
+  await expect.poll(() => backend.published.length).toBe(1);
+  const link = page.getByRole('link', { name: 'Overview' });
+  await link.focus();
+  go();
+  await expect(toast(page)).toContainText('published');
+  await expect(box(page, 'Welcome to Tidemark')).toHaveCount(0);
+  await expect(link).toBeFocused();
+});
+
+test('a discard that is refused later leaves the focus on the sidebar', async ({ page }) => {
+  let go!: () => void;
+  const backend = await open(page);
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  backend.slow = new Promise((resolve) => (go = resolve));
+  Object.assign(backend.articles[0]!, { savedAt: before(0) });
+  await main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' }).press('Enter');
+  const link = page.getByRole('link', { name: 'Overview' });
+  await link.focus();
+  go();
+  await expect(main(page).getByRole('alert')).toContainText('Nothing was discarded.');
+  await expect(link).toBeFocused();
+});
+
+test('"Check again" keeps the focus in the list', async ({ page }) => {
+  const backend = await open(page, (it) => void (it.unchecked = true));
+  const again = main(page).getByRole('button', { name: 'Check again' });
+  await expect(again).toBeVisible();
+  backend.unchecked = false;
+  await again.press('Enter');
+  await expect(again).toHaveCount(0);
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
 });
 
 test('leaving the page answers the question with no, also before it was asked', async ({ page }) => {
