@@ -54,6 +54,13 @@
     </div>
   </app-panel>
 
+  <!-- Under the list: it is not of the step that is chosen. -->
+  <app-tour-settings frameList class="mt-5" [showProgress]="!!content()?.showProgress" [showBack]="!!content()?.showBack" (changed)="editTour($event)" />
+
+  @if (selected(); as step) {
+    <app-step-settings frameSide [step]="step" [version]="editor.draftReplaced()" (changed)="editStep(step.id, $event)" />
+  }
+
   @if (selected(); as step) {
     <app-panel [heading]="'Step ' + (index() + 1) + ' of ' + steps().length">
       <app-block-editor tour [message]="step.id + ' ' + editor.draftReplaced()" [blocks]="blocks()" [guides]="otherGuides()" [guidesState]="guidesState()" (retryGuides)="retryGuides()" (blocksChange)="setBlocks(step.id, $event)" [choosePicture]="choosePicture" />

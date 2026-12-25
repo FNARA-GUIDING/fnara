@@ -1,7 +1,7 @@
 import type { FlowType, PageRule, Targeting, Trigger } from '@fnara/contracts';
 import { pageRuleText, personRuleText } from '../../people/rule-text';
 import { dateTime } from '../../people/time';
-import { targetName } from './target-name';
+import { targetName } from '../../ui/element-input/target-name';
 import { zoneText } from './local-time';
 import { pageGroups } from './contradictions';
 

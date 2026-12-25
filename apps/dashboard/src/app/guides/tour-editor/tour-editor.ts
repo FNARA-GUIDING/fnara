@@ -1,7 +1,7 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { type CdkDragDrop, DragDropModule } from '@angular/cdk/drag-drop';
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, linkedSignal, resource, viewChild } from '@angular/core';
-import type { Block, GuideDraft, GuideListItem, TourStep } from '@fnara/contracts';
+import type { Block, GuideDraft, GuideListItem, TourContent, TourStep } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { Api } from '../../core/api/api';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
@@ -13,7 +13,9 @@ import { Panel } from '../../ui/panel/panel';
 import { PictureDialog } from '../../ui/picture-dialog/picture-dialog';
 import { type Toast, Toasts } from '../../ui/toasts/toasts';
 import { type Draft, GuideEditor } from '../guide-editor';
-import { MAX_STEPS, copyStep, insertStep, moveStep, newStep, stepName } from './steps';
+import { StepSettings } from './step-settings/step-settings';
+import { TourSettings } from './step-settings/tour-settings';
+import { type StepChange, MAX_STEPS, changeStep, copyStep, insertStep, moveStep, newStep, stepName } from './steps';
 
 /**
  * The widest a tour card shows a picture, for screens with two pixels in each direction: the widest card of the SDK
@@ -25,7 +27,7 @@ const PICTURE_WIDTH = (640 - 2 * 18) * 2;
 @Component({
   selector: 'app-tour-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BlockEditor, ButtonModule, DragDropModule, EditorFrame, Icon, Panel, PictureDialog],
+  imports: [BlockEditor, ButtonModule, DragDropModule, EditorFrame, Icon, Panel, PictureDialog, StepSettings, TourSettings],
   templateUrl: './tour-editor.html',
   host: { class: 'block min-w-0' },
 })
@@ -40,8 +42,9 @@ export class TourEditor {
 
   protected readonly maxSteps = MAX_STEPS;
   protected readonly stepName = stepName;
+  protected readonly content = computed((): TourContent | undefined => (this.editor.draft() as GuideDraft<'tour'>).content);
   /** An old draft can be without steps. */
-  protected readonly steps = computed(() => (this.editor.draft() as GuideDraft<'tour'>).content?.steps ?? []);
+  protected readonly steps = computed(() => this.content()?.steps ?? []);
 
   /** When the selected step is gone, the one that is now in its place is selected, or the last one. */
   private readonly selectedId = linkedSignal<TourStep[], string | undefined>({
@@ -163,6 +166,14 @@ export class TourEditor {
 
   protected setBlocks(stepId: string, blocks: Block[]): void {
     this.changeStep(stepId, { blocks });
+  }
+
+  protected editStep(stepId: string, change: StepChange): void {
+    this.setSteps((steps) => changeStep(steps, stepId, change));
+  }
+
+  protected editTour(change: Partial<TourContent>): void {
+    this.editor.change((draft) => ({ ...draft, content: { ...(draft as GuideDraft<'tour'>).content, ...change } }) as Draft);
   }
 
   /** Every other field of the step stays as it is. */
