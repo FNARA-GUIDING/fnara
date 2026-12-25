@@ -35,12 +35,21 @@ Which website asks is checked first, as for everything under `/sdk`, before the 
 
 - **A website that was never allowed, or was removed:** 403 without CORS headers, so the studio cannot read it and only
   sees a failed request. For up to 30 seconds after a removal, another instance of the API may still let the website
-  through: the studio code then answers its usual 401.
+  through: the studio routes then answer
+  their usual 401.
 - **Another allowed website of the workspace:** the usual 401, which the studio can read. The link or session still
   works on its own website.
 
-For part 2: a 401, a 403 and a call that fails in the browser all end the session. The studio says so, and how to open a
-new one.
+For part 2:
+
+- A 401 ends the session. The studio says so, and how to open a new one.
+- A 409 or 400 is an answer about the pick, and the session goes on.
+- Anything else can pass: a failed request, a 429 or a 5xx. A removed website also looks like a failed request. The
+  studio keeps the session and the pick, and asks `/sdk/studio/guide` again a few times, waiting longer each time. If
+  that answers, it goes on, and the draft shows whether the pick was saved. If it still gets no answer, it says that it
+  cannot reach Fnara, and offers to try again or to open a new link from the dashboard.
+- A failed `/sdk/studio/start` may be tried again. A 401 then means that the link no longer works: it is used up, maybe
+  by the try whose answer got lost, or has expired.
 
 Saving changes only that element in the latest draft, so it keeps what a teammate saved. Their open editor then gets the
 usual 409 and reloads. A step or item that is gone: 409.
