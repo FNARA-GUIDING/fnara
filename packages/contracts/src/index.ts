@@ -19,3 +19,4 @@ export type * from './search.js';
 export type * from './articles.js';
 export type * from './updates.js';
 export type * from './results.js';
+export type * from './studio.js';
