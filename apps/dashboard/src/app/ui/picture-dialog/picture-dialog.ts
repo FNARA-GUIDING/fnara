@@ -169,6 +169,7 @@ export class PictureDialog {
     const { signal } = (this.attempt = new AbortController());
     const assets = this.current.apiPath('/assets');
     const { name } = file;
+    const earlier = !!sent;
     try {
       if (!sent) {
         this.go({ at: 'sending', name, percent: 0 });
@@ -190,8 +191,10 @@ export class PictureDialog {
         this.go({ at: 'choose', problem: `“${name}” was not added. ${error.fields[0]?.message ?? error.message}` });
         return;
       }
-      // A conflict means that the file did not arrive after all. Not found: the API refused it and removed it, and that
-      // answer was lost. Sent again, it is refused in words.
+      // Not found, for a file that was sent earlier: the API refused it and removed it, and that answer was lost. Sent
+      // again at once, it is refused in words. Only once: the new attempt has no earlier file.
+      if (earlier && error instanceof ApiFailure && error.code === 'not_found') return this.upload(file);
+      // A conflict means that the file did not arrive after all.
       const arrived = error instanceof ApiFailure && (error.code === 'conflict' || error.code === 'not_found') ? undefined : sent;
       this.go({ at: 'failed', file, sent: arrived, problem: failureMessage(error) });
     }

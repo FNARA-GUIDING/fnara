@@ -43,6 +43,8 @@ class Pictures {
   missing = 0;
   /** The next refusals whose answer does not arrive. The API has removed the file by then. */
   unheard = 0;
+  /** No check finds a file, also after it was sent again. */
+  gone = false;
   private removed = false;
   /** The widths of the smaller copies that the check answers with. */
   variants: number[] = [];
@@ -66,7 +68,7 @@ class Pictures {
     await this.checking;
     if (this.unreachable-- > 0) return route.abort();
     if (this.missing-- > 0) return route.fulfill({ status: 409, json: { code: 'conflict', message: 'The file has not arrived yet. Upload it first.', fields: [], requestId: 'r' } });
-    if (this.removed) return route.fulfill({ status: 404, json: { code: 'not_found', message: 'Not found.', fields: [], requestId: 'r' } });
+    if (this.removed || this.gone) return route.fulfill({ status: 404, json: { code: 'not_found', message: 'This does not exist, or you have no access to it.', fields: [], requestId: 'r' } });
     if (this.refusal && this.unheard-- > 0) {
       this.removed = true;
       return route.abort();
@@ -203,14 +205,52 @@ test('a refusal that was not heard is heard at the next try', async ({ page }) =
   pictures.refusal = 'Use a picture of at most 50 megapixels.';
   pictures.unheard = 1;
   await give(page);
-  await button(page, 'Try again').click();
-  // Its row is gone, so there is nothing to check: the file has to go again.
-  await expect(dialog(page).getByRole('alert')).toHaveText('Not found.');
+  await expect(button(page, 'Try again')).toBeVisible();
   pictures.calls.length = 0;
   await button(page, 'Try again').click();
+  // Its row is gone, so there is nothing to check: the file goes again within the same try.
   await expect(dialog(page).getByRole('alert')).toHaveText('“boat.png” was not added. Use a picture of at most 50 megapixels.');
-  expect(pictures.calls.map((call) => call.split(' ')[0])).toEqual(['start', 'put', 'check']);
+  expect(pictures.calls.map((call) => call.split(' ')[0])).toEqual(['check', 'start', 'put', 'check']);
 });
+
+test('a file that is not found even when it is sent again is not sent a third time', async ({ page }) => {
+  const { pictures } = await open(page);
+  await addBlock(page);
+  pictures.unreachable = 1;
+  await give(page);
+  await expect(button(page, 'Try again')).toBeVisible();
+  pictures.gone = true;
+  pictures.calls.length = 0;
+  await button(page, 'Try again').click();
+  await expect(dialog(page).getByRole('alert')).toHaveText('This does not exist, or you have no access to it.');
+  expect(pictures.calls.map((call) => call.split(' ')[0])).toEqual(['check', 'start', 'put', 'check']);
+});
+
+for (const [way, leave] of [
+  ['Cancel', (page: Page) => button(page, 'Cancel').click()],
+  ['Escape', (page: Page) => page.keyboard.press('Escape')],
+] as const) {
+  test(`${way} while a file that was not found is sent again stops it`, async ({ page }) => {
+    const { pictures, images } = await open(page);
+    await addBlock(page);
+    pictures.unreachable = 1;
+    await give(page);
+    await expect(button(page, 'Try again')).toBeVisible();
+    pictures.gone = true;
+    pictures.calls.length = 0;
+    const stored = gate();
+    pictures.storage = stored.released;
+    await button(page, 'Try again').click();
+    await expect.poll(() => pictures.calls.length).toBe(3);
+    const given = page.waitForEvent('requestfailed', (request) => request.method() === 'PUT');
+    await leave(page);
+    await given;
+    await expect(dialog(page)).toBeHidden();
+    stored.release();
+    await expect.poll(() => images()[0]).toEqual([{ url: '', alt: '' }]);
+    expect(pictures.calls.map((call) => call.split(' ')[0])).toEqual(['check', 'start', 'put']);
+  });
+}
 
 test('a press beside the dialog closes it only while no file is chosen', async ({ page }) => {
   const { pictures } = await open(page);
@@ -240,6 +280,8 @@ test('a press beside the dialog closes it only while no file is chosen', async (
   await alt(page).fill('A boat');
   await beside();
   await expect(alt(page)).toHaveValue('A boat');
+  // The dialog stayed, and so did the focus.
+  await expect(alt(page)).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toBeHidden();
 });

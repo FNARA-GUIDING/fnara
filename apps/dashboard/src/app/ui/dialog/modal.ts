@@ -8,7 +8,7 @@ import { Directive, ElementRef, afterNextRender, inject, input, output } from '@
 @Directive({
   selector: 'dialog[appModal]',
   exportAs: 'modal',
-  host: { '(close)': 'closed.emit()', '(mousedown)': 'closeOnBackdrop($event)' },
+  host: { '(close)': 'closed.emit()', '(mousedown)': 'pressedBeside($event)' },
 })
 export class Modal {
   /** Whether a press beside the dialog closes it. Escape always does. */
@@ -25,7 +25,10 @@ export class Modal {
   }
 
   /** The dialog has no padding of its own, so only a press beside it lands on the element itself. */
-  protected closeOnBackdrop(event: MouseEvent): void {
-    if (event.target === this.dialog && this.backdropCloses()) this.close();
+  protected pressedBeside(event: MouseEvent): void {
+    if (event.target !== this.dialog) return;
+    if (this.backdropCloses()) this.close();
+    // The dialog stays, so the focus stays where it was.
+    else event.preventDefault();
   }
 }
