@@ -1,5 +1,6 @@
 import type { Route, Routes } from '@angular/router';
 import type { GuidePage } from '../guides/guide-page/guide-page';
+import type { UpdatePage } from '../updates/update-page/update-page';
 
 /** A page that a later ticket builds. Replace its `soon(...)` line with a route that loads the component. */
 const soon = (path: string, heading: string, text: string): Route => ({
@@ -24,7 +25,14 @@ export const workspaceRoutes: Routes = [
   },
   soon('knowledge', 'Knowledge base', 'You will write help articles here.'),
   soon('knowledge/:articleId', 'Article', 'You will edit this article here.'),
-  soon('updates', 'Product updates', 'You will tell people here what is new.'),
+  { path: 'updates', title: 'Product updates · Fnara', loadComponent: () => import('../updates/update-list/update-list').then((m) => m.UpdateList) },
+  {
+    path: 'updates/:updateId',
+    title: 'Product update · Fnara',
+    data: { flush: true },
+    canDeactivate: [(page: UpdatePage | null) => page?.canLeave() ?? true],
+    loadComponent: () => import('../updates/update-page/update-page').then((m) => m.UpdatePage),
+  },
   { path: 'users', loadChildren: () => import('../people/people.routes').then((m) => m.peopleRoutes) },
   soon('install', 'Install', 'You will find the snippet for your app here.'),
   {

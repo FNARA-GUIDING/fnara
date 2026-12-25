@@ -1,0 +1,34 @@
+<app-dialog heading="Labels" (closed)="dialogClosed()">
+  <div #list class="grid max-h-[60dvh] gap-3 overflow-y-auto px-5 pt-4 pb-5">
+    <p class="text-ink-muted">Labels say what an update is about, such as “New” or “Fixed”. Updates that people see now change too, without publishing.</p>
+    @if (labels.hasValue()) {
+      <ul class="grid gap-2 empty:hidden">
+        @for (label of labels.value(); track label.id) {
+          <li class="flex items-center gap-2">
+            <input
+              #color
+              type="color"
+              class="h-(--control-height) w-11 shrink-0 rounded-md border border-line-strong bg-surface p-1"
+              [attr.aria-label]="'Color: ' + label.text"
+              [value]="label.color"
+              (change)="save(label.id, { color: color.value })"
+            />
+            <input #text pInputText [attr.autofocus]="$first ? '' : null" [id]="'label-' + label.id" [attr.aria-label]="'Label name: ' + label.text" maxlength="40" [value]="label.text" (change)="rename(label, text)" />
+            <p-button severity="secondary" [text]="true" [ariaLabel]="'Delete label ' + label.text" (onClick)="delete(label)">
+              <app-icon name="trash" [size]="16" />
+            </p-button>
+          </li>
+        }
+      </ul>
+      <p-button severity="secondary" (onClick)="add()"><app-icon name="plus" [size]="16" />Add label</p-button>
+    } @else {
+      <app-load-state [of]="labels" />
+    }
+    @if (failure()) {
+      <p class="field-error" role="alert">{{ failure() }}</p>
+    }
+  </div>
+  <footer class="flex justify-end border-t border-line px-5 py-4">
+    <p-button label="Done" (onClick)="close()" />
+  </footer>
+</app-dialog>

@@ -1,0 +1,108 @@
+<app-page-header heading="Product updates" text="Tell people what is new, in the help center of your site.">
+  <p-button (onClick)="creating.set(true)"><app-icon name="plus" [size]="16" />New update</p-button>
+</app-page-header>
+
+<div class="mb-4 flex">
+  <div class="flex max-w-full gap-0.5 overflow-x-auto rounded-md bg-surface-sunken p-[3px]" role="group" aria-label="Status">
+    @for (entry of tabs(); track entry.tab) {
+      <button
+        type="button"
+        class="inline-flex min-h-8 items-center gap-1.5 rounded-[6px] px-3 text-small font-medium whitespace-nowrap text-ink-muted -outline-offset-2 aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:ring-1 aria-pressed:ring-line-strong"
+        [attr.aria-pressed]="tab().tab === entry.tab"
+        (click)="filter({ show: entry.tab === 'all' ? null : entry.tab })"
+      >
+        {{ entry.label }} <span class="tabular-nums">{{ entry.count }}</span>
+      </button>
+    }
+  </div>
+</div>
+
+<div class="mb-4 flex flex-wrap items-center gap-3">
+  <div class="relative max-w-[340px] min-w-0 flex-[1_1_220px]">
+    <app-icon name="search" [size]="16" class="pointer-events-none absolute start-3 top-3 text-ink-muted" />
+    <input pInputText type="search" class="!ps-9" aria-label="Search updates" placeholder="Search updates" maxlength="200" [value]="text()" (input)="search($any($event.target).value)" />
+  </div>
+  <select class="select !w-auto max-w-full" aria-label="Label" (change)="filter({ label: $any($event.target).value || null })">
+    <option value="" [selected]="!label()">All labels</option>
+    @for (entry of labels(); track entry.id) {
+      <option [value]="entry.id" [selected]="label() === entry.id">{{ entry.text }}</option>
+    }
+  </select>
+  <p-button severity="secondary" [text]="true" (onClick)="editingLabels.set(true)">Edit labels</p-button>
+</div>
+
+<app-panel flush>
+  @if (!updates.hasValue()) {
+    <div class="px-5"><app-load-state [of]="updates" /></div>
+  } @else if (rows().length) {
+    <div class="relative overflow-x-auto">
+      <table class="w-full border-collapse text-start">
+        <thead>
+          <tr class="text-small text-ink-muted [&>th]:border-b [&>th]:border-line [&>th]:px-3 [&>th]:py-2.5 [&>th]:text-start [&>th]:font-normal [&>th]:whitespace-nowrap [&>th:first-child]:ps-5 [&>th:last-child]:pe-5">
+            <th scope="col">Update</th>
+            <th scope="col">Status</th>
+            <th scope="col">Date</th>
+            <th scope="col">Reactions</th>
+            <th scope="col"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (update of rows(); track update.id) {
+            <tr class="hover:bg-primary-tint/45 [&>td]:border-b [&>td]:border-line [&>td]:p-3 last:[&>td]:border-b-0 [&>td:first-child]:ps-5 [&>td:last-child]:pe-5">
+              <td class="min-w-[250px]">
+                <a class="font-medium break-words text-ink no-underline hover:text-primary hover:underline" [routerLink]="current.url('updates/' + update.id)">{{ titleOf(update.title) }}</a>
+                @if (update.summary) {
+                  <p class="line-clamp-1 max-w-[60ch] text-small text-ink-muted">{{ update.summary }}</p>
+                }
+                @if (labelsOf(update); as chosen) {
+                  <div class="mt-1 flex flex-wrap gap-1 empty:hidden">
+                    @for (label of chosen; track label.id) {
+                      <app-label-chip [label]="label" />
+                    }
+                  </div>
+                }
+              </td>
+              <td><app-status-badge class="max-w-[210px]" [status]="status(update)" [changed]="update.stage === 'published' && update.hasUnpublishedChanges" /></td>
+              <td class="min-w-[130px]" [class.text-ink-muted]="!update.publishAt">{{ date(update) }}</td>
+              <td class="whitespace-nowrap tabular-nums">
+                @if (hasReactions(update)) {
+                  <ul class="flex gap-3">
+                    @for (entry of reactions; track entry.reaction) {
+                      <li><span aria-hidden="true">{{ entry.face }}</span> {{ update.reactions[entry.reaction].toLocaleString('en') }}<span class="sr-only"> {{ entry.name }}</span></li>
+                    }
+                  </ul>
+                } @else {
+                  <span class="text-ink-muted">None</span>
+                }
+              </td>
+              <td class="text-end">
+                <button pButton type="button" size="small" severity="secondary" [text]="true" aria-haspopup="menu" [attr.aria-label]="'Actions for ' + titleOf(update.title)" (click)="openMenu(update, $event)">
+                  <app-icon name="more" [size]="16" />
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else if (filtered()) {
+    <app-empty-state icon="search" heading="No update matches" text="Try another word, or clear the filters.">
+      <p-button severity="secondary" label="Clear filters" (onClick)="clear()" />
+    </app-empty-state>
+  } @else {
+    <app-empty-state icon="megaphone" [heading]="tab().empty" [text]="tab().tab === 'all' ? 'Write the first one: what can people do now that they could not do before?' : 'Updates in this state show up here.'">
+      <p-button (onClick)="creating.set(true)"><app-icon name="plus" [size]="16" />New update</p-button>
+    </app-empty-state>
+  }
+</app-panel>
+
+<app-menu [groups]="menu()" />
+@if (actions.publishing(); as update) {
+  <app-publish-guide [guide]="asToPublish(update)" (published)="updates.reload()" (closed)="actions.publishing.set(null)" />
+}
+@if (creating()) {
+  <app-new-update (closed)="creating.set(false)" />
+}
+@if (editingLabels()) {
+  <app-update-labels (closed)="labelsClosed()" />
+}
