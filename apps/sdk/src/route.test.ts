@@ -7,6 +7,8 @@ const onChange = vi.fn();
  * longer delay can overtake a check on a busy machine.
  */
 const settle = () => new Promise((resolve) => setTimeout(resolve));
+/** A second report may come a little late, so wait for one before saying that there was only one. */
+const quiet = () => new Promise((resolve) => setTimeout(resolve, 20));
 /** A hash change and going back tell the page later. `watchRoute` listens first, so its check is queued by then. */
 const heard = (type: 'hashchange' | 'popstate') => new Promise((resolve) => addEventListener(type, resolve, { once: true }));
 
@@ -33,6 +35,7 @@ describe('watchRoute', () => {
   ])('sees %s once', async (_, go) => {
     await go();
     await settle();
+    await quiet();
     expect(onChange).toHaveBeenCalledOnce();
   });
 

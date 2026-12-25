@@ -447,7 +447,11 @@ test('"Try again" on a failed release keeps the focus when it is refused', async
     it.refuses = true;
   });
   const again = main(page).getByRole('button', { name: 'Try again' });
+  const looked = page.waitForResponse((response) => response.url().endsWith('/releases') && response.request().method() === 'GET');
   await again.press('Enter');
+  await looked;
+  // The page takes the answer in: the reason has to outlast that.
+  await page.waitForTimeout(200);
   await expect(main(page).getByText('Not now.')).toBeVisible();
   await expect(again).toBeFocused();
 });
@@ -567,7 +571,8 @@ test('says what went wrong, and loads again', async ({ page }) => {
   await expect(main(page).getByRole('button', { name: 'Try again' })).toHaveCount(2);
   backend.broken = false;
   // The releases ask again by themselves, so only the list needs the button.
-  await main(page).getByRole('button', { name: 'Try again' }).first().click();
+  await main(page).getByRole('button', { name: 'Try again' }).first().press('Enter');
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
   await expect(box(page, 'Welcome to Tidemark')).toBeVisible();
   await expect(main(page).getByRole('list', { name: 'Latest releases' })).toBeVisible();
 });

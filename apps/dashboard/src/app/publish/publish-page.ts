@@ -283,7 +283,7 @@ export class PublishPage {
   }
 
   /** The button that was pressed may be gone. Not when the person has moved on to something outside the list. */
-  private focusTop(): void {
+  protected focusTop(): void {
     const top = this.top()?.nativeElement;
     const at = document.activeElement;
     if (!this.left && (at === document.body || top?.closest('section')?.contains(at))) top?.focus();

@@ -35,7 +35,11 @@ export class WebsiteReleases {
   private readonly all = computed(() => this.watch.releases()?.releases ?? []);
   protected readonly live = computed(() => this.all().find(({ isLive }) => isLive));
   /** About the last press, so a newer release ends it. */
-  protected readonly retryProblem = linkedSignal({ source: () => this.all()[0]?.number, computation: () => '' });
+  protected readonly retryProblem = linkedSignal({
+    // A `computed`, so that the same number in a new answer does not count.
+    source: computed(() => this.all()[0]?.number),
+    computation: () => '',
+  });
   /** The newest one, when it is not there yet. */
   protected readonly pending = computed(() => this.newest((state) => state === 'queued' || state === 'building'));
   protected readonly failed = computed(() => this.newest((state) => state === 'failed'));
