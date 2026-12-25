@@ -6,7 +6,7 @@ The Release workflow folds Unreleased into a dated version entry.
 ## [Unreleased]
 
 ### Added
-- Dashboard: product updates. A list with status, search, labels and how people reacted, and a page to write each one: title, summary, content, cover, labels and a date. With a date to come, an update shows up by itself, and its time zone is always said. The public page comes later.
+- Dashboard: product updates. A list with status, search, labels and how people reacted, and a page to write each one: title, summary, content, cover, labels and a date. With a date to come, an update shows up by itself, and its time zone is always said. A public page shows all updates to anyone, in the look of your guides and in your languages, with links for each update, reactions, and a feed. Turn it on, and choose its address and title, under "Public page".
 - Dashboard: pictures in tours. Choose or drop a file in a picture block, watch it upload, and describe it for screen readers or mark it as only decoration.
 - SDK: ready for the studio. A one-time studio link opens a small bar on your website with the guide, what the element is for, the time left and a button to end. While it runs, the page shows no guides and records nothing, and visitors without a studio link never download it. Nothing makes these links for you yet: the dashboard button and picking the element come later. Paste the snippet again, high in the `head`, so your own scripts do not see the link's token (docs/studio.md).
 - Contracts: shapes and checks for the six guide types, release files and events, with an example release.

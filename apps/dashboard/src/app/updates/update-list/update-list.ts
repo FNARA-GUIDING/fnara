@@ -21,6 +21,7 @@ import { Panel } from '../../ui/panel/panel';
 import { Toasts } from '../../ui/toasts/toasts';
 import { LabelChip } from '../label-chip/label-chip';
 import { NewUpdate } from '../new-update/new-update';
+import { PageSettings } from '../page-settings/page-settings';
 import { UpdateActions } from '../update-actions';
 import { UpdateLabels } from '../update-labels/update-labels';
 import { asToPublish, titleOf } from '../update-status';
@@ -47,7 +48,7 @@ const REACTIONS: { reaction: UpdateReaction; face: string; name: string }[] = [
 @Component({
   selector: 'app-update-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonModule, EmptyState, Icon, InputTextModule, LabelChip, LoadState, Menu, NewUpdate, PageHeader, Panel, PublishGuide, RouterLink, StatusBadge, UpdateLabels],
+  imports: [ButtonModule, EmptyState, Icon, InputTextModule, LabelChip, LoadState, Menu, NewUpdate, PageHeader, PageSettings, Panel, PublishGuide, RouterLink, StatusBadge, UpdateLabels],
   providers: [UpdateActions],
   templateUrl: './update-list.html',
 })
@@ -67,6 +68,7 @@ export class UpdateList {
   protected readonly reactions = REACTIONS;
   protected readonly creating = signal(false);
   protected readonly editingLabels = signal(false);
+  protected readonly editingPage = signal(false);
 
   private readonly params = toSignal(this.route.queryParams, { initialValue: this.route.snapshot.queryParams });
   private readonly value = (name: string) => (this.params()[name] as string | undefined) ?? '';

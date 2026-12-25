@@ -67,6 +67,15 @@ export const routes: Routes = [
     loadComponent: () => import('./shell/shell/shell').then((m) => m.Shell),
     loadChildren: () => import('./shell/workspace.routes').then((m) => m.workspaceRoutes),
   },
+  {
+    // Anyone can read it, without signing in. The feed of the API links to these addresses.
+    path: 'updates/:slug',
+    loadComponent: () => import('./public-updates/public-page/public-page').then((m) => m.PublicPage),
+    children: [
+      { path: '', loadComponent: () => import('./public-updates/update-feed/update-feed').then((m) => m.UpdateFeed) },
+      { path: ':updateId', loadComponent: () => import('./public-updates/update-view/update-view').then((m) => m.UpdateView) },
+    ],
+  },
   // Every shared component on one page, for developers and the browser tests.
   ...(ngDevMode ? [{ path: 'samples', loadComponent: () => import('./samples/samples').then((m) => m.Samples) }] : []),
   { path: '**', redirectTo: '' },

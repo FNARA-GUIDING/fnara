@@ -1,4 +1,5 @@
-<app-page-header heading="Product updates" text="Tell people what is new, in the help center of your site.">
+<app-page-header heading="Product updates" text="Tell people what is new, in the help center of your site and on a public page.">
+  <p-button severity="secondary" (onClick)="editingPage.set(true)"><app-icon name="window" [size]="16" />Public page</p-button>
   <p-button (onClick)="creating.set(true)"><app-icon name="plus" [size]="16" />New update</p-button>
 </app-page-header>
 
@@ -105,4 +106,7 @@
 }
 @if (editingLabels()) {
   <app-update-labels (closed)="labelsClosed()" />
+}
+@if (editingPage()) {
+  <app-page-settings (closed)="editingPage.set(false)" />
 }

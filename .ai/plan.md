@@ -258,6 +258,8 @@ Publishing (`apps/api/src/releases`, for users of the API: `docs/publishing.md`)
   keeps a copy in the browser until the server has it, and asks before it would overwrite a teammate. The routes of the tabs are in `guide-page/guide-page.routes.ts`.
 - **Product updates** (`app/updates`). `UpdateEditor` and `GuideEditor` are both a `DraftEditor`, so an update is saved the same way. Whatever else gets a draft, such as an article,
   extends it too, and shows `<app-save-problems>`. `PublishGuide` publishes updates as well.
+- **The public updates page** (`app/public-updates`, `/updates/:slug`) is outside of the sign-in and calls the API with `PublicApi`. It is drawn in the browser, so the web server
+  answers 200 also for a page that is off: the API says 404, and `PageHead` then asks search engines to leave it out.
 - **Calls to the API** go through `Api`. It adds the sign-in, turns every problem into an `ApiFailure`, and sends people whose sign-in ended to the sign-in page and back.
   Load with `resource()` and pass the `abortSignal`. Until there is a value, `<app-load-state [of]="…">` shows that it loads, or what went wrong with "Try again".
 - **Users.** What somebody searches for there is often a name or an email, so the filters of the list are in `PeopleView` and never in the address.
