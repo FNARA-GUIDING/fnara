@@ -19,7 +19,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 
 /** Pages of the single-page app. Each has a template in `index.html`. */
 const APP_PAGES = ['/home', '/projects', '/calendar', '/settings/team', '/settings/look'];
-const pages = { ...Object.fromEntries(APP_PAGES.map((path) => [path, 'index.html'])), '/ar': 'arabic.html', '/strict': 'strict.html' };
+const pages = { ...Object.fromEntries(APP_PAGES.map((path) => [path, 'index.html'])), '/ar': 'arabic.html', '/strict': 'strict.html', '/hash': 'hash.html' };
 
 const resolve = (specifier) => fileURLToPath(import.meta.resolve(specifier));
 const siteFile = (name) => fileURLToPath(new URL(`site/${name}`, import.meta.url));
@@ -65,6 +65,8 @@ async function cdnFile(path) {
     const version = createHash('sha256').update(text).digest('hex').slice(0, 12);
     return JSON.stringify({ release: JSON.parse(text).number, url: `${CDN}/release.json?v=${version}` });
   }
+  // The studio is served from the same folder as the files of the SDK.
+  if (path === '/fnara-studio.js') return readFile(resolve('@fnara/studio/dist/fnara-studio.js'));
   if (/^\/fnara[\w-]*\.js$/.test(path)) return readFile(resolve(`@fnara/sdk/dist${path}`));
 }
 
