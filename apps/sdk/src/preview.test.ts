@@ -1,6 +1,7 @@
 /** What the preview draws and leaves alone. How it looks next to the player is tested in `apps/demo/tests/preview.spec.ts`. */
 import type { Block, PreviewInput, Release, TourStep } from '@fnara/contracts';
 import fixture from '@fnara/contracts/fixtures/release.json';
+import { httpUrlSchema } from '@fnara/contracts/schemas';
 import { OVERLAY_ROOT_ID } from '@fnara/ui-primitives';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { show } from './preview.js';
@@ -23,6 +24,12 @@ const input = (steps: TourStep[], more: Partial<PreviewInput> = {}): PreviewInpu
   ...more,
 });
 
+/** The preview as a page loads it: it keeps what came before the body until then, so these tests each need their own. */
+async function freshShow(): Promise<typeof show> {
+  vi.resetModules();
+  return (await import('./preview.js')).show;
+}
+
 const root = () => document.getElementById(OVERLAY_ROOT_ID)?.shadowRoot;
 const find = <E extends Element = HTMLElement>(selector: string) => root()!.querySelector<E>(selector)!;
 const body = () => [...find('.body').children].map((part) => `${part.tagName.toLowerCase()}.${part.className}`);
@@ -30,6 +37,8 @@ const body = () => [...find('.body').children].map((part) => `${part.tagName.toL
 afterEach(() => {
   // A step that does not exist clears the preview.
   show(input([]));
+  // What a fresh module drew.
+  document.getElementById(OVERLAY_ROOT_ID)?.remove();
   vi.restoreAllMocks();
 });
 
@@ -91,6 +100,36 @@ describe('the preview', () => {
     show(input([step({ blocks: [video(url), { type: 'image', id: 'i', url, alt: 'A list' }] })]));
     expect(body()).toEqual(['div.placeholder', 'div.placeholder']);
     expect([...find('.body').children].map((part) => part.textContent)).toEqual(['Video', 'A list']);
+  });
+
+  it.each([
+    'https://cdn.example.com/a.png',
+    'HTTPS://CDN.EXAMPLE.COM/A.PNG',
+    'http://127.0.0.1:54321/a.png',
+    'http://[::1]/a.png',
+    'https://cdn.exa',
+    'https://cdn.example.com?size=2',
+    'https://cdn.example.com/a@2x.png',
+    `https://cdn.example.com/${'a'.repeat(1976)}`,
+    `https://cdn.example.com/${'a'.repeat(1977)}`,
+    '',
+    'https://',
+    'https:/cdn.example.com/a.png',
+    'ftp://cdn.example.com/a.png',
+    'data:image/png;base64,AAAA',
+    '/logout',
+    '//cdn.example.com/a.png',
+    'https://someone@cdn.example.com/a.png',
+    'https://cdn.example.com/a b.png',
+    'https://cdn.example.com\\a.png',
+    'https://cdn.example.com/a.png\n',
+    ' https://cdn.example.com/a.png',
+    'https://cdn.example.com:99999/a.png',
+    'https://[cdn/a.png',
+    'https://%/a.png',
+  ])('asks for a picture only when the contract would publish its address: %j', (url) => {
+    show(input([step({ blocks: [{ type: 'image', id: 'i', url, alt: '' }] })]));
+    expect(body()).toEqual([httpUrlSchema.safeParse(url).success ? 'img.' : 'div.placeholder']);
   });
 
   it('loads no video for half a video address', () => {
@@ -184,7 +223,8 @@ describe('the preview', () => {
     document.getElementById(OVERLAY_ROOT_ID)!.remove();
   });
 
-  it('waits for the page to have a body, then draws what it got last', () => {
+  it('waits for the page to have a body, then draws what it got last', async () => {
+    const show = await freshShow();
     const missing = vi.spyOn(document, 'body', 'get').mockReturnValue(null as unknown as HTMLElement);
     show(input([step()]));
     show(input([step({ blocks: [heading('Last')] })]));
@@ -194,7 +234,8 @@ describe('the preview', () => {
     expect(find('h2').textContent).toBe('Last');
   });
 
-  it('does not draw what it got before the body over what it got later', () => {
+  it('does not draw what it got before the body over what it got later', async () => {
+    const show = await freshShow();
     const missing = vi.spyOn(document, 'body', 'get').mockReturnValue(null as unknown as HTMLElement);
     show(input([step()]));
     missing.mockRestore();
