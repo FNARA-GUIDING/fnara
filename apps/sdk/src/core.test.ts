@@ -4,6 +4,7 @@ import fixture from '@fnara/contracts/fixtures/release.json';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { createCore, type Core } from './core.js';
 import { findElement, waitForElement } from './finder.js';
+import { createOpened } from './opened.js';
 import type { Player, PlayerContext } from './players.js';
 import type { ChooseFlows } from './targeting.js';
 import { fakeFetch } from './testing/fake-fetch.js';
@@ -185,6 +186,14 @@ describe('core', () => {
     expect(core.events.entries.map(({ person, event }) => [person.id, event.type])).toEqual([['u1', 'guide_shown']]);
     expect(loadPlayer).toHaveBeenCalledOnce();
     expect(sessionStorage).toHaveLength(0);
+  });
+
+  it('gives a player the hotspots that another tab opened in the meantime', async () => {
+    const core = create();
+    core.start(TOUR);
+    await settle();
+    createOpened('demo').save(TOUR, ['filter']);
+    expect(context().opened).toEqual(['filter']);
   });
 
   it('remembers opened hotspots over a page load, until someone else signs in or the person is forgotten', async () => {

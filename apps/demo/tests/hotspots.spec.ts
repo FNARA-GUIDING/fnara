@@ -90,6 +90,34 @@ test('a click opens the tip and closes it, and an opened hotspot goes away', asy
   await expect(overlay(page)).toHaveCount(0);
 });
 
+test('an opened hotspot stays away when another tab writes what it read before', async ({ page }) => {
+  await open(page, [spot('a'), spot('b')], '<button id="a">A</button><br><br><button id="b">B</button>');
+  await expect(beacon(page, 'a')).toBeVisible();
+  const before = await page.evaluate(() => localStorage.getItem('fnara:pk_demo_local:opened') ?? '{}');
+  await beacon(page, 'a').click();
+  await tip(page).getByRole('button', { name: 'Close' }).click();
+  await page.evaluate((before) => localStorage.setItem('fnara:pk_demo_local:opened', before), before);
+  await page.reload();
+  await expect(beacon(page, 'b')).toBeVisible();
+  await expect(beacon(page, 'a')).toHaveCount(0);
+});
+
+test('two tabs that together open every hotspot complete the guide', async ({ page, context }) => {
+  const spots = [spot('a'), spot('b')];
+  const html = '<button id="a">A</button><br><br><button id="b">B</button>';
+  const other = await context.newPage();
+  await open(page, spots, html);
+  await open(other, spots, html);
+  await expect(beacon(page, 'a')).toBeVisible();
+  await expect(beacon(other, 'b')).toBeVisible();
+  await beacon(page, 'a').click();
+  await beacon(other, 'b').click();
+  await other.reload();
+  await expect.poll(() => other.evaluate(() => JSON.parse(localStorage.getItem('fnara:pk_demo_local:progress')!).flows['calendar-tips'].state)).toBe('completed');
+  await expect(other.locator('#b')).toBeVisible();
+  await expect(overlay(other)).toHaveCount(0);
+});
+
 test('hovering opens a tip that can be used, and leaving closes it', async ({ page }) => {
   await open(page, [spot('a', { openOn: 'hover', keepAfterOpen: true })]);
   await beacon(page, 'a').hover();
