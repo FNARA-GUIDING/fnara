@@ -51,6 +51,10 @@ class PublishBackend extends Backend {
   refused = '';
   /** The lists and the releases cannot be reached. */
   broken = false;
+  /** Only the releases cannot be reached. */
+  unlisted = false;
+  /** Asking for a release again is refused. */
+  refuses = false;
   readonly published: string[][] = [];
   readonly discarded: [string, unknown][] = [];
 
@@ -86,7 +90,9 @@ class PublishBackend extends Backend {
     this.calls.push(`${method} ${path.join('/')}`);
 
     if (part === 'releases') {
+      if (this.unlisted) return route.abort();
       if (method === 'POST') {
+        if (this.refuses) return route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Not now.', fields: [] } });
         this.releases = [release(this.releases[0]!.number + 1, 'queued', { requestedBy: 'Lina Haddad' }), ...this.releases];
         return route.fulfill({ status: 201, json: this.releases[0] });
       }
@@ -409,6 +415,53 @@ test('says why a change that a teammate published cannot be discarded, and loads
   await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
   await expect(main(page).getByRole('alert')).toContainText(message);
   await expect(box(page, 'Set up your calendar')).toHaveCount(0);
+});
+
+test('the focus stays when every picked guide turns out to have an unsaved copy', async ({ page }) => {
+  const backend = await open(page);
+  await box(page, 'Set up your calendar').uncheck();
+  await expect(publish(page)).toHaveText('Publish 1 item');
+  await keepCopy(page, id(1));
+  await publish(page).press('Enter');
+  await expect(main(page).getByRole('alert')).toContainText('“Welcome to Tidemark”: This guide has changes');
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
+  expect(backend.published).toEqual([]);
+});
+
+test('two guides with unsaved copies are named together', async ({ page }) => {
+  await open(page);
+  await box(page, 'Calendar tips').check();
+  await expect(publish(page)).toHaveText('Publish 3 items');
+  await keepCopy(page, id(1));
+  await keepCopy(page, id(5));
+  await publish(page).click();
+  await expect(main(page).getByRole('alert')).toContainText('“Welcome to Tidemark”, “Calendar tips”: These guides have changes that were not saved. Open them and check them.');
+});
+
+test('"Try again" on a failed release keeps the focus when it is refused', async ({ page }) => {
+  await open(page, (it) => {
+    it.releases = [release(3, 'failed'), ...it.releases];
+    it.refuses = true;
+  });
+  const again = main(page).getByRole('button', { name: 'Try again' });
+  await again.press('Enter');
+  await expect(main(page).getByText('Not now.')).toBeVisible();
+  await expect(again).toBeFocused();
+});
+
+test('releases that could not be loaded are loaded with "Try again"', async ({ page }) => {
+  const backend = await open(page, (it) => void (it.unlisted = true));
+  const again = main(page).getByRole('button', { name: 'Try again' });
+  await expect(again).toBeVisible();
+  // A hidden tab does not ask by itself, so only the press can bring them.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  backend.unlisted = false;
+  await again.press('Enter');
+  await expect(main(page).getByRole('list', { name: 'Latest releases' })).toBeVisible();
+  await expect(main(page).getByRole('heading', { name: 'Releases' })).toBeFocused();
 });
 
 test('leaving the page answers the question with no, also before it was asked', async ({ page }) => {

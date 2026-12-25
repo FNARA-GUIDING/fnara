@@ -16,7 +16,12 @@
           @if (release.error) {
             <p class="mt-1 break-words">{{ release.error }}</p>
           }
-          <p-button class="mt-3 block" size="small" severity="secondary" label="Try again" [loading]="retrying()" (onClick)="retry()" />
+          <!-- `aria-disabled`, so that it keeps the focus while it asks. -->
+          <div class="mt-3">
+            <button pButton type="button" size="small" severity="secondary" class="aria-disabled:cursor-default aria-disabled:opacity-60" [attr.aria-disabled]="retrying() ? true : null" (click)="retry()">
+              Try again
+            </button>
+          </div>
           @if (retryProblem()) {
             <p class="mt-2">{{ retryProblem() }}</p>
           }

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
 import type { ReleaseInfo } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { Api } from '../core/api/api';
@@ -61,6 +61,25 @@ export class WebsiteReleases {
     } finally {
       this.retrying.set(false);
     }
+  }
+
+  constructor() {
+    const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    const injector = inject(Injector);
+    // A button goes when what it was for is over, also without a press. The one that had the focus leaves it behind.
+    effect(() => {
+      this.watch.problem();
+      this.watch.stopped();
+      this.failed();
+      // Still as before the change: the page is drawn after this.
+      if (!host.contains(document.activeElement)) return;
+      afterNextRender(
+        () => {
+          if (document.activeElement === document.body) this.top()?.nativeElement.focus();
+        },
+        { injector },
+      );
+    });
   }
 
   private newest(is: (state: ReleaseInfo['state']) => boolean): ReleaseInfo | undefined {

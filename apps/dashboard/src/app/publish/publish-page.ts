@@ -27,6 +27,7 @@ import { WebsiteReleases } from './website-releases';
 
 const LIMIT = { timeout: SAVE_TIMEOUT_MS };
 const UNSAVED = 'This guide has changes that were not saved. Open it and check them.';
+const SEVERAL_UNSAVED = 'These guides have changes that were not saved. Open them and check them.';
 
 /** What waits to be published, and what is on the website. */
 @Component({
@@ -168,8 +169,9 @@ export class PublishPage {
     if (kept.length > 0) {
       this.copies.update((count) => count + 1);
       rows = rows.filter((row) => !kept.includes(row));
-      this.tell(`${kept.map(({ name }) => `“${name}”`).join(', ')}: ${UNSAVED}`);
-      if (rows.length === 0) return;
+      this.tell(`${kept.map(({ name }) => `“${name}”`).join(', ')}: ${kept.length === 1 ? UNSAVED : SEVERAL_UNSAVED}`);
+      // The button is disabled now.
+      if (rows.length === 0) return this.focusTop();
     }
     this.busy.set('publish');
     let sent = false;
