@@ -6,6 +6,8 @@ import { Icon } from '../icon/icon';
 const TOP_BAR = 60;
 /** A finger does not press twice at exactly the same spot. */
 const NEAR = 8;
+/** A later press was aimed at what is there by then. */
+const MEANT_FOR_IT_MS = 1000;
 
 const isNear = (rect: DOMRect, { clientX, clientY }: MouseEvent) =>
   clientX >= rect.left - NEAR && clientX <= rect.right + NEAR && clientY >= rect.top - NEAR && clientY <= rect.bottom + NEAR;
@@ -36,13 +38,14 @@ export class EditorFrame {
   private readonly content = viewChild.required<ElementRef<HTMLElement>>('content');
 
   /** Where something was that moved away from under the pointer. */
-  private movedFrom?: DOMRect;
+  private movedFrom?: { spot: DOMRect; at: number };
 
   /**
    * After a button in the list moved, such as one that reorders: scrolls the list, and then the page, so that it is
-   * where it `was` again. Where there is no room for that, `isLeftBehind` is true for the next press where it was.
+   * where it `was` again. Where there is no room for that, `isLeftBehind` is true for the next press where it was,
+   * if that comes right after the press `at` this time stamp.
    */
-  holdInPlace(element: HTMLElement, was: DOMRect): void {
+  holdInPlace(element: HTMLElement, was: DOMRect, at: number): void {
     const off = () => element.getBoundingClientRect().top - was.top;
     this.list().nativeElement.scrollTop += off();
     const { scrollX, scrollY } = window;
@@ -50,7 +53,7 @@ export class EditorFrame {
     const held = Math.abs(off()) < 4;
     // A page that scrolled without bringing it back, as when the list is stuck, would only wander off.
     if (!held) window.scrollTo(scrollX, scrollY);
-    this.movedFrom = held ? undefined : was;
+    this.movedFrom = held ? undefined : { spot: was, at };
   }
 
   /**
@@ -60,7 +63,7 @@ export class EditorFrame {
   isLeftBehind(event: MouseEvent): boolean {
     // By keyboard, `detail` is 0 and there is no spot.
     if (!this.movedFrom || event.detail === 0) return false;
-    const there = isNear(this.movedFrom, event);
+    const there = event.timeStamp - this.movedFrom.at < MEANT_FOR_IT_MS && isNear(this.movedFrom.spot, event);
     this.movedFrom = undefined;
     return there;
   }

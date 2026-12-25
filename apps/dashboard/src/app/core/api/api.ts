@@ -81,6 +81,6 @@ export class Api {
 const unless = <T>(late: AbortSignal | undefined, value: Promise<T>): Promise<T | null> =>
   late ? Promise.race([value, new Promise<null>((resolve) => late.addEventListener('abort', () => resolve(null), { once: true }))]) : value;
 
-const unreachable = () => new ApiFailure({ code: 'unreachable', message: 'We could not reach the server. Check your connection and try again.', fields: [] });
+export const unreachable = () => new ApiFailure({ code: 'unreachable', message: 'We could not reach the server. Check your connection and try again.', fields: [] });
 
 const isErrorBody = (answer: unknown): answer is ApiErrorBody => typeof answer === 'object' && answer !== null && 'code' in answer && 'message' in answer;
