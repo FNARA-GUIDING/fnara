@@ -1,14 +1,14 @@
 import type { ButtonAction, TourFlow } from '@fnara/contracts';
-import { center, place, type Rect } from '@fnara/ui-primitives';
 import { openPage, opensHere, renderBlocks } from './blocks.js';
-import { button, el } from './dom.js';
+import { el } from './dom.js';
 import { isVisible } from './finder.js';
-import { focused, moveTo, rectOf, viewRect, zoomOf } from './geometry.js';
+import { focused, rectOf, viewRect, zoomOf } from './geometry.js';
 import { createLayer, isTaken, mountLayer, removeLayer } from './layer.js';
 import { createReader } from './language.js';
 import { isOtherPage, watchLeaving } from './leaving.js';
 import { locate, sleep } from './locate.js';
 import type { Player } from './players.js';
+import { drawCard, drawSpot, MODAL, placeCard } from './tour-card.js';
 
 /** How long a step looks for its element. */
 const PATIENCE_MS = { wait: 15_000, center: 3000, skip: 0 };
@@ -28,14 +28,7 @@ const MAX_RETURNS = 5;
 const RETURNS_MS = 10_000;
 /** From pressing a button of the card to the click, a menu that closes on a press outside must not take the card with it. */
 const PRESS_MS = 1000;
-/** Around the bright element. */
-const PADDING = 6;
-const MAX_DOTS = 8;
-/** Next to an element, then in the center. */
-const WIDTHS = { small: [280, 380], medium: [340, 460], large: [420, 640] } as const;
 const FIELD = 'input,textarea,select,[contenteditable]';
-/** `:is`, because a browser that does not know `:modal` would throw. */
-const MODAL = ':is(dialog:modal)';
 /** Boxes of the site that may close when the focus or a press goes elsewhere. */
 const DIALOG = `${MODAL},[role=dialog],[role=alertdialog],[popover]`;
 const POPUP = `${DIALOG},dialog,[role=menu],[role=listbox]`;
@@ -232,22 +225,14 @@ export const playTour: Player<TourFlow> = (flow, context) => {
         if (onMissing !== 'center') return pass(false, acted);
       }
     }
+    // Nothing to show: no card, and nothing is reported.
+    if (!steps[index]!.blocks.length) return fail();
     open(found, focusAtStart, acted || !!reveal);
     if (!shown) context.emit({ type: 'guide_shown' });
     shown = true;
     if (!again) context.emit({ type: 'step_viewed', stepId: id });
     save();
   });
-
-  const stepLabel = () => words.step.replace('{n}', `${index + 1}`).replace('{total}', `${steps.length}`);
-
-  function progress(): HTMLElement {
-    const dots = el('span', 'dots', steps.length > MAX_DOTS ? `${index + 1} / ${steps.length}` : undefined);
-    if (steps.length <= MAX_DOTS) dots.append(...steps.map((_, i) => el('i', i <= index ? 'on' : '')));
-    dots.setAttribute('role', 'img');
-    dots.setAttribute('aria-label', stepLabel());
-    return dots;
-  }
 
   /**
    * Many a menu or popover closes when the focus leaves it. If it has the focus, the card must not take it.
@@ -295,21 +280,19 @@ export const playTour: Player<TourFlow> = (flow, context) => {
   function open(found: Element | undefined, focusAtStart: Element | null, moved: boolean): void {
     const step = steps[index]!;
     const parts = renderBlocks(step.blocks, `flows.${flow.id}.content.steps.${step.id}.blocks`, reader, safe(act));
-    const lines = parts.filter((part) => /^(H2|P)$/.test(part.tagName));
-
-    let foot = parts[parts.length - 1]!;
-    const extra: HTMLElement[] = [];
-    if (showProgress && steps.length > 1) extra.push(progress());
-    if (showBack && trail.length) extra.push(button('back', words.back, safe(back)));
-    if (extra.length && foot.className !== 'row') parts.push((foot = el('div', 'row')));
-    foot.prepend(...extra);
-
-    card = el('dialog', 'card');
-    card.tabIndex = -1;
-    card.style.width = `${WIDTHS[step.size][found ? 0 : 1]}px`;
-    card.setAttribute('aria-label', lines[0]?.textContent ?? stepLabel());
-    lines.slice(1).forEach((line, i) => (line.id = `line-${i}`));
-    card.setAttribute('aria-describedby', lines.slice(1).map((line) => line.id).join(' '));
+    const drawn = drawCard({
+      parts,
+      size: step.size,
+      hasElement: !!found,
+      words,
+      index,
+      total: steps.length,
+      showProgress,
+      back: showBack && trail.length ? safe(back) : undefined,
+      close: dismiss,
+    });
+    const { lines } = drawn;
+    ({ card, body, arrow } = drawn);
     // The browser closes a modal dialog by itself, for example with the back button of a phone.
     card.addEventListener('close', dismiss);
     card.addEventListener('keydown', safe(onTab));
@@ -317,18 +300,12 @@ export const playTour: Player<TourFlow> = (flow, context) => {
     // Not for the site: many a menu or dialog closes on a click outside of it.
     for (const type of ['pointerdown', 'mousedown', 'click']) card.addEventListener(type, (event) => event.stopPropagation());
     card.addEventListener('pointerdown', () => (pressedAt = Date.now()));
-    const close = button('close', '', dismiss);
-    close.setAttribute('aria-label', words.close);
-    body = el('div', 'body');
-    body.append(...parts);
-    arrow = el('span', 'arrow');
-    card.append(arrow, close, body);
 
     // Without an element, a dim page can wait: a modal dialog keeps the keyboard and the clicks in the card.
     const isModal = !found && step.dim && !!card.showModal;
     moveHost(found, isModal);
     if (found) {
-      spot = el('div', `spot ${step.dim ? 'dark' : ''}`);
+      spot = drawSpot(step.dim);
       layer.append(spot);
     }
     layer.append(card);
@@ -437,38 +414,9 @@ export const playTour: Player<TourFlow> = (flow, context) => {
     const { placement, advance } = steps[index]!;
     // The page may be zoomed. In here, a pixel is a pixel of the window.
     layer.style.zoom = `${1 / zoomOf((layer.getRootNode() as ShadowRoot).host.parentElement!)}`;
-    const box = { width: card!.offsetWidth, height: body.scrollHeight };
-    const view = viewRect();
     const rect = target && rectOf(target);
-    const placed = rect && placement !== 'center' ? place(rect, box, view, placement) : undefined;
-    const at = placed ?? center(box, view);
-    // Without the top layer, a page that moves or filters its body has its own origin for what is fixed.
-    const origin = card!.matches(MODAL) ? { left: 0, top: 0 } : layer.getBoundingClientRect();
-    moveTo(card!, { left: at.left - origin.left, top: at.top - origin.top });
-    body.style.maxHeight = `${at.height}px`;
-    // A long text scrolls, and the keyboard has to get there too. -1 and not nothing: it may have the focus.
-    body.tabIndex = box.height > at.height ? 0 : -1;
-    arrow.hidden = true;
-    if (rect && spot) {
-      moveTo(spot, { left: rect.left - PADDING - origin.left, top: rect.top - PADDING - origin.top });
-      spot.style.width = `${rect.width + 2 * PADDING}px`;
-      spot.style.height = `${rect.height + 2 * PADDING}px`;
-    }
-    if (rect && placed) pointAt(rect, placed);
+    placeCard({ layer, card: card!, body, arrow, spot }, rect, placement);
     if (advance.type === 'hover' && Date.now() - shownAt > HOVER_AFTER_MS && target?.matches(cameByFocus ? ':hover,:focus-within' : ':hover')) next(true);
-  }
-
-  /** The arrow, unless the card had to cover the element. */
-  function pointAt(rect: Rect, { side, left, top, width, height }: ReturnType<typeof place>): void {
-    const isBeside = side === 'left' || side === 'right';
-    arrow.hidden =
-      left < rect.left + rect.width && rect.left < left + width && top < rect.top + rect.height && rect.top < top + height;
-    const along = (from: number, size: number, start: number, length: number) =>
-      Math.max(14, Math.min(from + size / 2 - start - 7, length - 28));
-    moveTo(arrow, {
-      left: isBeside ? (side === 'right' ? -7 : width - 7) : along(rect.left, rect.width, left, width),
-      top: isBeside ? along(rect.top, rect.height, top, height) : side === 'bottom' ? -7 : height - 7,
-    });
   }
 
   function comeBack(): void {

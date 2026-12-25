@@ -78,13 +78,17 @@ export class PersonPage {
   }
 
   protected async reset(guide: PersonGuide): Promise<void> {
+    // Right after going to another person, the buttons of the one before are still there.
+    if (!this.profile.hasValue()) return;
     // Before asking: the page can go to another person while the question is open.
     const id = this.id();
+    // Only the browser of a user who is signed in asks the server how far they got, once a visit.
+    const onSite = this.profile.value()?.type === 'known'
+      ? 'On your site, the reset takes effect from their next visit, after 30 minutes without activity.'
+      : 'They are not signed in, so their browser still remembers it and the reset changes nothing there.';
     const agreed = await this.confirm.ask({
       title: `Reset “${guide.name}” for ${this.name()}?`,
-      text:
-        'We forget how far they got, so it counts as never seen. Their events and answers stay in the results. ' +
-        'A browser that already showed it still remembers, so there it may not come up again.',
+      text: `We forget how far they got. They stay counted in the guides list and the results, and their events and answers are kept. ${onSite}`,
       action: 'Reset guide',
     });
     if (agreed) await this.run(id, guide.id, () => this.api.post(`${this.path(id)}/guides/${guide.id}/reset`), () => {
@@ -94,6 +98,7 @@ export class PersonPage {
   }
 
   protected async delete(): Promise<void> {
+    if (!this.profile.hasValue()) return;
     const id = this.id();
     const agreed = await this.confirm.ask({
       title: `Delete ${this.name()}?`,

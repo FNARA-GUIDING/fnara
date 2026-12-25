@@ -122,6 +122,24 @@ it('goes on after a page load, and starts over once all were opened', async () =
   expect(names()).toEqual(['Tip a', 'Tip b']);
 });
 
+it('completes when another tab opened the rest', async () => {
+  const stored: string[] = [];
+  play([spot('a'), spot('b')], { opened: stored });
+  await wait();
+  // Opened in another tab, after this one showed the guide.
+  stored.push('a');
+  press('Tip b');
+  expect(summary()).toContain('guide_completed');
+  expect(saveOpened).toHaveBeenLastCalledWith([]);
+});
+
+it('completes with the next click when all were opened already', async () => {
+  play([spot('a'), spot('b')], { opened: ['a', 'b'] });
+  await wait();
+  press('Tip a');
+  expect(summary()).toContain('guide_completed');
+});
+
 it.each([
   ['done', { type: 'done' }, 'guide_completed'],
   ['close', { type: 'close' }, 'guide_dismissed'],

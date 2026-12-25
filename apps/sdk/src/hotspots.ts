@@ -33,8 +33,8 @@ const CSS = `
 .beacon:focus-visible{outline:3px solid var(--fnara-color-fg);outline-offset:0;box-shadow:0 0 0 6px var(--fnara-color-bg)}
 .tip{z-index:1}
 /* A line without a translation can run against the layer, and the close button is at the end of the layer. */
-[dir=rtl] .tip [dir=ltr]:first-child{padding:0 0 0 28px}
-[dir=ltr] .tip [dir=rtl]:first-child{padding:0 28px 0 0}
+[dir=rtl] .tip :is(h2,p)[dir=ltr]:first-child{padding:0 0 0 28px}
+[dir=ltr] .tip :is(h2,p)[dir=rtl]:first-child{padding:0 28px 0 0}
 @media (prefers-reduced-motion:no-preference){.beacon.dot::after{content:"";grid-area:1/1;width:14px;height:14px;border-radius:50%;background:var(--fnara-color-accent);animation:pulse 1.8s ease-out infinite}@keyframes pulse{from{opacity:.6}70%,to{opacity:0;transform:scale(2.4)}}}
 `;
 
@@ -228,7 +228,8 @@ export const playHotspots: Player<HotspotFlow> = (flow, context) => {
     open = { beacon, card, body, arrow };
     draw();
     if (opened.includes(spot.id)) return;
-    opened = [...opened, spot.id];
+    // With what other tabs opened: together they may have opened all.
+    opened = [...new Set([...opened, ...context.opened, spot.id])];
     context.emit({ type: 'hotspot_opened', hotspotId: spot.id });
     context.saveOpened(opened);
     if (hotspots.every(({ id }) => opened.includes(id))) complete();

@@ -55,6 +55,22 @@
       </app-panel>
     </div>
 
+    <app-editor-frame #frame listName="parts" [contentName]="part() === null ? null : 'Part ' + (part()! + 1) + ' of ' + parts.length">
+      <app-panel frameList heading="Editor frame">
+        <ul class="grid gap-1">
+          @for (name of parts; track name) {
+            <li>
+              <button type="button" class="min-h-10 w-full rounded-md px-3 text-start aria-[current]:bg-primary-tint" [attr.aria-current]="part() === $index ? 'true' : null" (click)="part.set($index); frame.showContent()">
+                {{ name }}
+              </button>
+            </li>
+          }
+        </ul>
+      </app-panel>
+      <app-panel [heading]="part() === null ? 'Choose a part' : parts[part()!]">The list is beside this on a wide screen, and above it on a narrow one.</app-panel>
+      <app-panel frameSide heading="At the end">Settings go here.</app-panel>
+    </app-editor-frame>
+
     <app-panel heading="Buttons">
       <div class="flex flex-wrap gap-2">
         <p-button label="Primary" />

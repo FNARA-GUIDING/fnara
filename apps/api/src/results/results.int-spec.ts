@@ -1,5 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { FlowType, GuideResults, Overview, SdkEvent, SurveyReplies } from '@fnara/contracts';
+import type { FlowType, GuideListItem, GuideResults, Overview, SdkEvent, SurveyReplies } from '@fnara/contracts';
 import { Client } from 'pg';
 import { Database } from '../database.js';
 import { loadEnv } from '../env.js';
@@ -150,8 +150,23 @@ class DirectCount {
   }
 }
 
+/** The numbers of the list of guides, by the id of the guide. */
+const listed = async () => new Map((await get<GuideListItem[]>('/guides')).map(({ id, seen, completed }) => [id, { seen, completed }]));
+
+/** The list against the events alone, for all time. */
+async function expectListSameAsDirectCount(): Promise<void> {
+  const { rows } = await admin.query<{ id: string; seen: number; completed: number }>(
+    `select f.id, count(distinct e.end_user_id) filter (where e.type = 'guide_shown')::int as seen,
+       count(distinct e.end_user_id) filter (where e.type = 'guide_completed')::int as completed
+     from flows f left join events e on e.project_id = f.project_id and e.flow_id = f.id where f.project_id = $1 group by f.id`,
+    [project],
+  );
+  expect(await listed()).toEqual(new Map(rows.map(({ id, ...counts }) => [id, counts])));
+}
+
 /** The answers of the API against the direct count, for every period. */
 async function expectSameAsDirectCount(guides: Record<'tour' | 'checklist' | 'hotspot' | 'center', string>): Promise<void> {
+  await expectListSameAsDirectCount();
   for (const days of [7, 30, 90]) {
     const direct = await DirectCount.of(days);
     expect(await overview(days)).toMatchObject(direct.overview());
@@ -216,6 +231,103 @@ const waitsForLock = (query: string) =>
     const waiting = await app.get(Database).query(`select 1 from pg_stat_activity where wait_event_type = 'Lock' and query like '%' || $1 || '%'`, [query]);
     expect(waiting).toHaveLength(1);
   });
+
+describe('the list of guides', () => {
+  /** A guide_shown, and for those who got to the end a guide_completed. */
+  const saw = (flowId: string, person: string, { completed = false, ago = 2 * DAY } = {}) =>
+    save(event(person, ago, 'guide_shown', { flowId }), ...(completed ? [event(person, ago, 'guide_completed', { flowId })] : []));
+  const personId = async (externalId: string) =>
+    (await admin.query<{ id: string }>('select id from end_users where project_id = $1 and external_id = $2', [project, externalId])).rows[0]!.id;
+  async function send(method: string, path: string): Promise<void> {
+    const response = await call(`/v1/projects/${project}${path}`, { method, ...withToken(editor.token) });
+    expect(response.status).toBe(204);
+  }
+  const reset = async (person: string, guideId: string) => send('POST', `/people/${await personId(person)}/guides/${guideId}/reset`);
+
+  /** The list and the results of the guide both say this. */
+  async function expectPeople(id: string, seen: number, completed: number): Promise<void> {
+    expect((await listed()).get(id)).toEqual({ seen, completed });
+    const found = await results(id);
+    expect([found.seen.now, found.completed.now]).toEqual([seen, completed]);
+  }
+
+  it('keeps counting a person for whom the guide was reset, like the results', async () => {
+    const [tour, unseen] = [await guide('tour'), await guide('tour', { name: 'unseen' })];
+    await saw(tour, 'ann', { completed: true });
+    await saw(tour, 'bob', { completed: true });
+    await saw(tour, 'cat');
+    await expectPeople(tour, 3, 2);
+    await reset('ann', tour);
+    await expectPeople(tour, 3, 2);
+    await summarize();
+    await expectPeople(tour, 3, 2);
+    await expectPeople(unseen, 0, 0);
+  });
+
+  it('counts a person once who sees the guide again after a reset', async () => {
+    const tour = await guide('tour');
+    await saw(tour, 'ann', { completed: true });
+    await summarize();
+    await reset('ann', tour);
+    // Not summed yet.
+    await saw(tour, 'ann', { completed: true, ago: 0 });
+    await expectPeople(tour, 1, 1);
+    // Summed at once, because its time was summed before.
+    await saw(tour, 'ann', { completed: true });
+    await expectPeople(tour, 1, 1);
+  });
+
+  it('adds the people who are not summed yet to those who are', async () => {
+    const tour = await guide('tour');
+    await saw(tour, 'ann');
+    await summarize();
+    await saw(tour, 'ann', { completed: true, ago: 0 });
+    await saw(tour, 'bob', { ago: 0 });
+    await expectPeople(tour, 2, 1);
+  });
+
+  it('counts an anonymous person who signed in once, with the known one', async () => {
+    const tour = await guide('tour');
+    await saw(tour, 'browser-1', { completed: true });
+    await saw(tour, 'ann');
+    await saw(tour, 'browser-2', { ago: 0 });
+    await expectPeople(tour, 3, 1);
+    await app.get(People).identify(project, 'ann', 'browser-1');
+    await expectPeople(tour, 2, 1);
+    await summarize();
+    await app.get(People).identify(project, 'ann', 'browser-2');
+    await expectPeople(tour, 1, 1);
+  });
+
+  it('leaves out a person who was deleted, before and after the job', async () => {
+    const tour = await guide('tour');
+    await saw(tour, 'ann', { completed: true });
+    await saw(tour, 'bob', { completed: true });
+    await saw(tour, 'cat', { completed: true });
+    await send('DELETE', `/people/${await personId('ann')}`);
+    await expectPeople(tour, 2, 2);
+    await summarize();
+    await send('DELETE', `/people/${await personId('bob')}`);
+    await expectPeople(tour, 1, 1);
+  });
+
+  it('counts a completion without a guide_shown as completed only, like the results', async () => {
+    const tour = await guide('tour');
+    await save(event('ann', 2 * DAY, 'guide_completed', { flowId: tour }), event('bob', 2 * DAY, 'step_viewed', { flowId: tour, stepId: 'one' }));
+    await expectPeople(tour, 0, 1);
+    await summarize();
+    await expectPeople(tour, 0, 1);
+  });
+
+  it('is for all time, also when the events are gone, while the results are for a period', async () => {
+    const tour = await guide('tour');
+    await saw(tour, 'ann', { completed: true, ago: 200 * DAY });
+    await summarize();
+    await admin.query(`delete from events where project_id = $1`, [project]);
+    expect((await listed()).get(tour)).toEqual({ seen: 1, completed: 1 });
+    expect((await results(tour, 90)).seen.now).toBe(0);
+  });
+});
 
 describe('results', () => {
   it('equal a direct count of the events, before and after the job, with late events, people who sign in and people who are deleted', async () => {

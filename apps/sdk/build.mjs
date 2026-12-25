@@ -18,3 +18,6 @@ for (const [type, name] of Object.entries(separate)) {
     outfile: `dist/fnara-${name}.js`,
   });
 }
+
+// The live preview of the dashboard. The core never loads it, so no visitor downloads it.
+await build({ ...common, entryPoints: ['src/parts/preview.ts'], format: 'iife', globalName: 'FnaraPreview', outfile: 'dist/fnara-preview.js' });

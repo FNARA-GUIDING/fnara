@@ -29,8 +29,8 @@ jobs:
       - run: pnpm turbo run lint typecheck test build --affected --cache-dir=.turbo
         env:
           TURBO_SCM_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-      # --affected may skip the SDK, so make sure its bundle exists (a cache hit restores it).
-      - run: pnpm turbo run build --filter=@fnara/sdk --cache-dir=.turbo
+      # --affected may skip the SDK and the studio, so make sure their bundles exist (a cache hit restores them).
+      - run: pnpm turbo run build --filter=@fnara/sdk --filter=@fnara/studio --cache-dir=.turbo
       - run: pnpm check:size
 
   # The dashboard, and the built SDK on the demo site, in a real browser. Kept out of `pnpm verify`, which needs no browser.

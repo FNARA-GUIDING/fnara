@@ -1,3 +1,4 @@
+import { MAX_SVG_BYTES } from '@fnara/contracts/schemas';
 import type { PictureType } from '@fnara/contracts';
 import sharp, { type Sharp } from 'sharp';
 import { readSvg } from './svg.js';
@@ -15,7 +16,6 @@ export interface CheckedPicture {
 /** The message is for the person who uploaded the file. */
 export class PictureRefused extends Error {}
 
-const MAX_SVG_BYTES = 2 * 1024 * 1024;
 const MAX_PIXELS = 50_000_000;
 /** WebP can hold no more. */
 const MAX_SIDE = 16_383;
@@ -64,7 +64,7 @@ export async function checkPicture(file: Buffer): Promise<CheckedPicture> {
 }
 
 function checkSvg(file: Buffer): CheckedPicture {
-  if (file.length > MAX_SVG_BYTES) throw new PictureRefused('Use an SVG of at most 2 MB.');
+  if (file.length > MAX_SVG_BYTES) throw new PictureRefused(`Use an SVG of at most ${MAX_SVG_BYTES / 1024 / 1024} MB.`);
   const size = readSvg(file);
   if (!size) throw new PictureRefused('This SVG is damaged, or holds a script or something else that is not a picture. Export it again without them, or use a PNG.');
   return { type: 'image/svg+xml', extension: 'svg', data: file, ...size, variants: [] };

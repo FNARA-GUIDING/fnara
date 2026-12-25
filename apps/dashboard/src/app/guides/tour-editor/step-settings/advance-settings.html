@@ -1,0 +1,36 @@
+<div class="field">
+  <label for="step-advance">The tour moves on</label>
+  <select class="select" id="step-advance" [attr.aria-describedby]="problem() ? 'step-advance-problem step-advance-hint' : 'step-advance-hint'" (change)="choose($any($event.target).value)">
+    @for (way of ways; track way[0]) {
+      <option [value]="way[0]" [selected]="way[0] === step().advance.type">{{ way[1].label }}</option>
+    }
+  </select>
+  <p class="hint" id="step-advance-hint">{{ hint() }}</p>
+  @if (problem()) {
+    <p class="field-error" id="step-advance-problem">{{ problem() }}</p>
+  }
+</div>
+@if (step().advance.type === 'input') {
+  <div class="field">
+    <label for="step-length">Characters they type at least</label>
+    <input
+      #field
+      pInputText
+      id="step-length"
+      inputmode="numeric"
+      autocomplete="off"
+      maxlength="3"
+      aria-describedby="step-length-hint"
+      [value]="length()"
+      [attr.aria-invalid]="wrongLength() || null"
+      (input)="write(field.value)"
+    />
+    <p [class]="wrongLength() ? 'field-error' : 'hint'" id="step-length-hint">
+      @if (wrongLength()) {
+        Write a whole number from 1 to 500.
+      } @else {
+        Spaces at the start and the end do not count.
+      }
+    </p>
+  </div>
+}

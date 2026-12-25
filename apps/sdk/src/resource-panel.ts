@@ -16,9 +16,9 @@ const WORDS = {
 };
 
 const CSS = `
-.panel{display:flex;flex-direction:column;width:380px;max-height:min(600px,100vh - var(--from,16px) - 70px);max-height:min(600px,100dvh - var(--from,16px) - 70px)}
+.card.panel{display:flex;flex-direction:column;width:380px;max-height:min(600px,100vh - var(--from,16px) - 70px);max-height:min(600px,100dvh - var(--from,16px) - 70px)}
 .panel .head{display:grid;gap:4px;padding:18px 18px 0;padding-inline-end:46px}
-.head>h2[class]{padding:0}
+.panel .head>h2[class]:first-child{padding:0}
 .panel .body{flex:1;align-content:start}
 .everything{display:grid;gap:18px}
 .panel h3{margin:0 0 4px;font:inherit;font-weight:700;overflow-wrap:anywhere}

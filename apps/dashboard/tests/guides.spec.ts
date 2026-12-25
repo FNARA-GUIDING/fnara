@@ -31,6 +31,16 @@ test('the list shows every guide with its status and numbers', async ({ page }) 
   await expect(names(page).first()).toHaveText('Help center');
 });
 
+test('a guide that more completed than saw shows 100%, and one that nobody saw has no share', async ({ page }) => {
+  const backend = await start(page);
+  const [first, second] = guides();
+  backend.guides = [{ ...first!, seen: 2, completed: 3 }, { ...second!, seen: 0, completed: 1 }];
+  await page.reload();
+  const row = (name: string) => page.getByRole('row').filter({ hasText: name });
+  await expect(row('Welcome to Tidemark').getByText(/^\d+%$/)).toHaveText('100%');
+  await expect(row('Get started')).toContainText(/None.*No data yet/s);
+});
+
 test('the filters survive a reload, the back button and a visit to a guide', async ({ page }) => {
   await start(page);
   await tab(page, 'Live').click();
@@ -260,13 +270,17 @@ test('going back again while the page asks about leaving stays on the page, and 
   const back = () => page.evaluate(() => history.back());
   await back();
   await expect(question).toBeVisible();
+  // Marks the dialog of the first question. It is made anew for the next one.
+  await question.locator('form').evaluate((form) => (form.dataset['first'] = 'yes'));
   await back();
-  // The first question is answered with no. Depending on which navigation the router ends first, it asks again for the second.
-  await expect(async () => {
-    if (await question.isVisible()) await page.keyboard.press('Escape');
-    await expect(question).toBeHidden({ timeout: 500 });
-    await expect(page).toHaveURL(at(tidemark, `guides/${nps}`), { timeout: 500 });
-  }).toPass();
+  // The first question is answered with no, and the second navigation asks again.
+  await expect(question.locator('form:not([data-first])')).toBeVisible();
+  // It stays: nothing that is left over from the first one answers it.
+  await page.waitForTimeout(300);
+  await expect(question).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(question).toBeHidden();
+  await expect(page).toHaveURL(at(tidemark, `guides/${nps}`));
   await expect(page.getByLabel('Guide name')).toHaveValue('Only on screen');
   await page.getByRole('link', { name: 'All guides' }).press('Enter');
   await expect(question).toBeVisible();

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hash router</title>
+    <link rel="stylesheet" href="/style.css" />
+    <!-- fnara snippet -->
+    <script>
+      // A router that keeps its page in the fragment, and reads it before the SDK has loaded.
+      window.routes = [location.href];
+      addEventListener('hashchange', () => window.routes.push(location.href));
+    </script>
+  </head>
+  <body>
+    <main>
+      <h1>Hash router</h1>
+    </main>
+  </body>
+</html>
