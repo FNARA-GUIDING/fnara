@@ -1,0 +1,18 @@
+<app-dialog heading="New update" (closed)="closed.emit()">
+  <form (submit)="create($event)">
+    <div class="grid gap-4 px-5 pt-4 pb-5">
+      <div class="field">
+        <label for="update-title">Title</label>
+        <input pInputText id="update-title" autofocus autocomplete="off" maxlength="200" placeholder="Dark mode is here" aria-describedby="update-title-hint" [value]="title()" (input)="title.set($any($event.target).value)" />
+        <p class="hint" id="update-title-hint">People see this. You can change it later.</p>
+      </div>
+      @if (failure()) {
+        <p class="field-error" role="alert">{{ failure() }}</p>
+      }
+    </div>
+    <footer class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">
+      <p-button type="button" severity="secondary" label="Cancel" (onClick)="close()" />
+      <p-button type="submit" label="Create update" [loading]="busy()" [disabled]="!title().trim()" />
+    </footer>
+  </form>
+</app-dialog>
