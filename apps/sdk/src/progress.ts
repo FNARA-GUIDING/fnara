@@ -272,7 +272,6 @@ export function createProgressStore(projectKey: string) {
     reset(): void {
       memory = empty();
       unsaved = false;
-      seen = undefined;
       storage.remove(key);
       storage.remove(ownerKey);
       storage.remove(stampKey);

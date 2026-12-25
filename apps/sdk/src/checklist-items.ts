@@ -24,23 +24,20 @@ export function watchChecklists(release: Release, { progress, find, report, chan
   /** Brings items, reports and the state of each list in line with what is known. */
   function refresh(): void {
     for (const { id, content } of lists) {
-      // Each read goes through the keys of the site, so not one for each item.
-      const { flows, items: known = {} } = progress.read();
-      const before = JSON.stringify(known[id] ?? {});
+      const before = JSON.stringify(progress.items(id));
       for (const { id: itemId, doneWhen } of content.items) {
-        const isDone = doneWhen.type === 'flow_completed' && flows[doneWhen.flowId]?.state === 'completed';
-        if (isDone && !(itemId in (known[id] ?? {}))) progress.tick(id, itemId, false);
+        const isDone = doneWhen.type === 'flow_completed' && progress.read().flows[doneWhen.flowId]?.state === 'completed';
+        if (isDone && !(itemId in progress.items(id))) progress.tick(id, itemId, false);
       }
-      if (flows[id]) {
-        const items = progress.items(id);
+      if (progress.read().flows[id]) {
         for (const { id: itemId } of content.items) {
-          if (items[itemId] !== false) continue;
+          if (progress.items(id)[itemId] !== false) continue;
           progress.tick(id, itemId, true);
           report(id, { type: 'checklist_item_completed', itemId });
         }
-        const isFinished = content.items.every((item) => item.id in items);
+        const isFinished = content.items.every((item) => item.id in progress.items(id));
         // Another list may wait for this one: reporting it comes back in here.
-        if (isFinished && flows[id].state !== 'completed') report(id, { type: 'guide_completed' });
+        if (isFinished && progress.read().flows[id]?.state !== 'completed') report(id, { type: 'guide_completed' });
       }
       if (JSON.stringify(progress.items(id)) !== before) changed(id);
     }
@@ -51,8 +48,7 @@ export function watchChecklists(release: Release, { progress, find, report, chan
     for (const { id, content } of lists) {
       if (only !== undefined && only !== id) continue;
       for (const item of content.items) {
-        // Asked first: reading the progress costs more, and most items do not match.
-        if (!isDone(item) || item.id in progress.items(id)) continue;
+        if (item.id in progress.items(id) || !isDone(item)) continue;
         progress.tick(id, item.id, false);
         found = true;
         changed(id);

@@ -78,6 +78,16 @@ describe('tabs that write at the same time', () => {
     expect(tab().read().flows).toEqual({});
   });
 
+  it('forget an old copy of the person before', () => {
+    tab().identify('lina');
+    tab().record('tour', 'guide_completed', NOW);
+    const stale = localStorage.getItem(KEY)!;
+    tab().identify('sam');
+    localStorage.setItem(KEY, stale);
+    expect(tab().identify('sam')).toBe(true);
+    expect(tab().read().flows).toEqual({});
+  });
+
   it('keep what a person did just before signing in', () => {
     const here = tab();
     here.record('tour', 'guide_completed', NOW);
