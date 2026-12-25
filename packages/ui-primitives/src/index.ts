@@ -4,6 +4,8 @@ export { addStyles } from './styles.js';
 export { center, place, type Placed, type Rect } from './place.js';
 export { OVERLAY_ROOT_ID, BANNER_ROOT_ID } from './root-ids.js';
 export { findElement, waitForElement, type FoundElement, type WaitOptions } from './find-element.js';
+/** How an element is called, for the studio. */
+export { nameOf, roleOf } from './find-element.js';
 /** Studio only. Bundlers drop it from the SDK because the SDK never imports it. */
 export { describeElement } from './describe-element.js';
 

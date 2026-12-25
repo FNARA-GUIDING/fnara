@@ -1,17 +1,22 @@
 /** The small bar of the studio, in a shadow root of its own. */
 import { addStyles, ensureShadowRoot } from '@fnara/ui-primitives';
+import { hitTest, OUTLINE_CSS } from './outline.js';
 import type { State } from './session.js';
 import { MESSAGES, minutesLeft, purpose, timeLeft, warning, WARN_MINUTES } from './texts.js';
 
 export const STUDIO_ROOT_ID = 'fnara-studio-root';
 const FIRST_SAY_MS = 100;
+/** Boxes of the site that close on a press outside of them. */
+const LIGHT_BOXES = ':popover-open:is([popover=""],[popover=auto])';
 
 /** `!important` on the host element: the styles of the page win over the ones in here, unless these are important. */
 const CSS = `
 :host{all:initial!important;position:fixed!important;inset:auto 0 0 0!important;z-index:var(--fnara-z)!important;pointer-events:none!important}
+:host([data-top]){inset:0 0 auto 0!important}
+:host::backdrop{display:none!important}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-.bar{pointer-events:auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;max-width:640px;max-height:70vh;overflow:auto;margin:0 auto;margin-bottom:8px;width:calc(100% - 16px);padding:12px 14px;font:14px/20px system-ui,sans-serif;text-align:start;color:var(--fnara-color-fg);background:var(--fnara-color-bg);border:2px solid var(--fnara-color-accent);border-radius:var(--fnara-radius);box-shadow:0 8px 32px rgba(30,20,70,.28)}
+.bar{pointer-events:auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;max-width:640px;max-height:70vh;overflow:auto;margin:8px auto;width:calc(100% - 16px);padding:12px 14px;font:14px/20px system-ui,sans-serif;text-align:start;color:var(--fnara-color-fg);background:var(--fnara-color-bg);border:2px solid var(--fnara-color-accent);border-radius:var(--fnara-radius);box-shadow:0 8px 32px rgba(30,20,70,.28)}
 .info{flex:1 1 220px;min-width:0}
 .bar[dir=ltr] p{text-align:left}
 .bar[dir=rtl] p{text-align:right}
@@ -21,7 +26,10 @@ p{margin:0;overflow-wrap:anywhere}
 .time{font-variant-numeric:tabular-nums}
 .message{flex:1 1 100%;order:1}
 .soon{font-weight:700;color:#8a3b00}
-.tools:empty{display:none}
+.tools{flex:1 1 100%;order:1;display:grid;gap:6px}
+.tools .actions{justify-content:flex-start;margin:0}
+.element,.grade{font-weight:600}
+.compact .label,.compact .name,.compact .time:not(.soon){display:none}
 .actions{display:flex;flex-wrap:wrap;gap:8px;order:2;margin-inline-start:auto}
 button{min-height:36px;padding:4px 14px;font:inherit;font-weight:600;color:var(--fnara-color-accent);background:var(--fnara-color-bg);border:1px solid currentColor;border-radius:8px;cursor:pointer}
 button:hover{text-decoration:underline}
@@ -44,7 +52,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
  * A line of its own words, which have their own direction: our English reads left to right on every page. The line
  * itself keeps the side of the page.
  */
-function line(className: string, direction: 'ltr' | 'auto' = 'ltr') {
+export function line(className: string, direction: 'ltr' | 'auto' = 'ltr') {
   const element = el('p', className);
   const text = el('span', '');
   text.dir = direction;
@@ -52,12 +60,20 @@ function line(className: string, direction: 'ltr' | 'auto' = 'ltr') {
   return { element, text };
 }
 
-function button(label: string, onClick: () => unknown): HTMLButtonElement {
+export function button(label: string, onClick: () => unknown): HTMLButtonElement {
   const element = el('button', '', label);
   element.type = 'button';
   element.dir = 'ltr';
   element.onclick = () => void onClick();
   return element;
+}
+
+/** The modal dialog that is on top: its backdrop lies over the corner of the window. Also one in a shadow root. */
+function topModal(): Element | undefined {
+  for (let at = hitTest(0, 0); at; at = at.assignedSlot ?? at.parentElement ?? (at.getRootNode() as Partial<ShadowRoot>).host) {
+    if (at.matches('dialog:modal')) return at;
+  }
+  return undefined;
 }
 
 export function createBar({ onRetry, onClose }: { onRetry(): unknown; onClose(): unknown }) {
@@ -77,8 +93,9 @@ export function createBar({ onRetry, onClose }: { onRetry(): unknown; onClose():
   const time = line('time');
   info.append(label.element, name.element, what.element, time.element);
   const message = line('message');
-  /** The picker of part 3 goes in here. */
+  /** The buttons and words of picking. */
   const tools = el('div', 'tools');
+  tools.hidden = true;
   const actions = el('div', 'actions');
   const retry = button('Try again', onRetry);
   const close = button('Close studio', onClose);
@@ -91,8 +108,58 @@ export function createBar({ onRetry, onClose }: { onRetry(): unknown; onClose():
 
   const root = ensureShadowRoot(STUDIO_ROOT_ID);
   addStyles(root, CSS);
+  addStyles(root, OUTLINE_CSS);
   root.append(bar);
-  const { host } = root;
+  const host = root.host as HTMLElement;
+  // What happens in the bar is not for the site: a menu or a dialog of it may close on a press outside.
+  for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'keydown', 'keypress', 'keyup', 'touchstart', 'touchend']) {
+    host.addEventListener(type, (event) => event.stopPropagation());
+  }
+  // A press does not take the focus away from the page: a menu that closes without it stays open.
+  host.addEventListener('mousedown', (event) => event.preventDefault());
+
+  /** Puts the bar above everything else: showing it again brings it to the top of the top layer. */
+  function raise(): void {
+    if (!('showPopover' in host) || !host.isConnected) return;
+    const focused = root.activeElement as HTMLElement | null;
+    host.popover = 'manual';
+    if (host.matches(':popover-open')) host.hidePopover();
+    host.showPopover();
+    focused?.focus({ preventScroll: true });
+  }
+
+  /**
+   * Where the bar must be. All outside an open modal dialog of the site is dead, and a press outside of a popover closes
+   * it: so the bar goes inside the one that is on top, and its content can be picked.
+   */
+  function place(): void {
+    let boxes: Element[] = [];
+    try {
+      const modal = topModal();
+      boxes = modal ? [modal] : [...document.querySelectorAll('dialog:modal')];
+      if (!boxes.length) boxes = [...document.querySelectorAll(LIGHT_BOXES)];
+    } catch {
+      // An old browser, without these selectors.
+    }
+    const at = boxes.at(-1) ?? document.body;
+    if (host.parentNode === at) return;
+    const focused = root.activeElement as HTMLElement | null;
+    at.append(host);
+    raise();
+    focused?.focus({ preventScroll: true });
+  }
+  // A popover that opens later would lie over the bar.
+  document.addEventListener(
+    'toggle',
+    (event) => {
+      if (event.target === host || (event as Event & { newState?: string }).newState !== 'open') return;
+      place();
+      raise();
+    },
+    true,
+  );
+  place();
+  raise();
 
   /** What was last said, so that the same is not said again every second or minute. */
   let said = '';
@@ -110,11 +177,32 @@ export function createBar({ onRetry, onClose }: { onRetry(): unknown; onClose():
     if (listening) status.textContent = text;
   };
 
+  const isUp = () => host.hasAttribute('data-top');
+  const move = () => void host.toggleAttribute('data-top');
+
   return {
-    /** A website that renders its `body` anew takes the bar with it. */
-    restore(): void {
-      if (!host.isConnected) document.body.append(host);
+    root,
+    tools,
+    isUp,
+    move,
+    isRtl: () => bar.dir === 'rtl',
+    /** Says something to screen readers, such as which element is outlined. */
+    announce(text: string): void {
+      latest = text;
+      if (listening) status.textContent = text;
     },
+    /** While picking, only what the element is for stays of the lines about the session. */
+    compact(on: boolean): void {
+      bar.classList.toggle('compact', on);
+    },
+    /** Goes to the other edge of the window when it hides this part of the page. */
+    avoid({ top, bottom }: DOMRect): void {
+      const mine = bar.getBoundingClientRect();
+      const free = isUp() ? innerHeight - mine.height : mine.height;
+      if (bottom > mine.top && top < mine.bottom && (isUp() ? bottom <= free : top >= free)) move();
+    },
+    /** Keeps the bar where it must be: also a website that renders its `body` anew takes it along. */
+    restore: place,
     remove(): void {
       host.remove();
     },
@@ -148,3 +236,5 @@ export function createBar({ onRetry, onClose }: { onRetry(): unknown; onClose():
     },
   };
 }
+
+export type Bar = ReturnType<typeof createBar>;

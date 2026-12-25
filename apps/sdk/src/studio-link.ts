@@ -48,6 +48,8 @@ export function startStudio(
   otherwise: () => void,
 ): boolean {
   const storageKey = storageKeyOf(projectKey);
+  // The studio runs in the top page only. A frame of the same website shares its session, and stays without guides.
+  if (self !== top) return hasStudioSession(projectKey);
   const { token } = studioLink;
   if (token === undefined && !hasStudioSession(projectKey)) return false;
   studioLink.token = undefined;

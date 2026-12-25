@@ -1,56 +1,8 @@
-import type { StudioGuide } from '@fnara/contracts';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { fakeApi, SESSION, STUDIO_GUIDE, STORAGE_KEY, studioBar, TOKEN } from './fake-studio.js';
 
 /** The built SDK starts the built studio from a link. The studio routes of the API are faked here. */
-
-const TOKEN = 'one-time-token-of-32-random-bytes_in-base64';
-const SESSION = 'session-secret';
-const STORAGE_KEY = 'fnara:pk_demo_local:studio';
-
-const STUDIO_GUIDE = {
-  guide: { name: 'Welcome tour', type: 'tour', draft: { content: { steps: [{ id: 'first' }, { id: 'second' }] } } },
-  slot: { kind: 'step', stepId: 'second', field: 'element' },
-  expiresInSeconds: 3600,
-} as unknown as StudioGuide;
-
-/** Behaves like `/sdk/studio/*` of the API, for one link. Change its fields to make it behave otherwise. */
-async function fakeApi(page: Page, baseURL: string) {
-  const api = {
-    /** `never`: a website the workspace does not have. The API then answers without CORS headers. */
-    website: baseURL as string | 'never',
-    tokenUsed: false,
-    ended: false,
-    /** `end` waits for this, and fails when it says so. */
-    end: undefined as Promise<'fails' | void> | undefined,
-    expiresInSeconds: 3600,
-    calls: [] as { path: string; body: Record<string, unknown> }[],
-  };
-  await page.route('**/sdk/studio/*', async (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname.replace('/sdk/studio/', '');
-    const body = request.postDataJSON() as Record<string, unknown>;
-    api.calls.push({ path, body });
-    const origin = request.headers()['origin']!;
-    if (api.website === 'never') return route.fulfill({ status: 403, json: {} });
-    const answer = (status: number, json?: unknown) =>
-      route.fulfill({ status, headers: { 'access-control-allow-origin': origin }, ...(json !== undefined && { json }) });
-    if (origin !== api.website) return answer(401, {});
-    const studio = { ...STUDIO_GUIDE, expiresInSeconds: api.expiresInSeconds };
-    if (path === 'start') {
-      if (body.token !== TOKEN || api.tokenUsed) return answer(401, {});
-      api.tokenUsed = true;
-      return answer(200, { session: SESSION, ...studio });
-    }
-    if (path === 'end') {
-      if ((await api.end) === 'fails') return answer(503, {});
-      api.ended = true;
-      return answer(204);
-    }
-    return body.session === SESSION && !api.ended ? answer(200, studio) : answer(401, {});
-  });
-  return api;
-}
 
 /** Every request of the page, to tell what a visitor or a studio loads and sends. */
 function watchRequests(page: Page): string[] {
@@ -59,7 +11,6 @@ function watchRequests(page: Page): string[] {
   return paths;
 }
 
-const studioBar = (page: Page) => page.getByRole('region', { name: 'Fnara studio' });
 const stored = (page: Page) => page.evaluate((key) => sessionStorage.getItem(key), STORAGE_KEY);
 const fnara = (page: Page, call: 'start' | 'track', value: string) =>
   page.evaluate(([name, arg]) => (window as unknown as { Fnara: Record<string, (value: string) => void> }).Fnara[name!]!(arg!), [call, value]);

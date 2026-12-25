@@ -1,6 +1,7 @@
 import type { StudioGuide, StudioStart } from '@fnara/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBar, STUDIO_ROOT_ID } from './bar.js';
+import { savedAt } from './draft.js';
 import { createSession, type State } from './session.js';
 import { purpose } from './texts.js';
 
@@ -286,6 +287,76 @@ describe('session', () => {
     await open({ apiUrl: undefined }).open();
     expect(shown).toEqual(['not_set_up']);
     expect(requests).toEqual([]);
+  });
+});
+
+describe('save', () => {
+  const element = { selectors: [{ kind: 'testid' as const, value: 'go' }], grade: 'stable' as const };
+  const started = async () => {
+    const session = open();
+    await session.open();
+    requests.length = 0;
+    return session;
+  };
+
+  it('sends the element with the session', async () => {
+    const session = await started();
+    await expect(session.save(element)).resolves.toBe('saved');
+    expect(requests).toMatchObject([{ path: 'element', body: { projectKey: 'demo', session: 'secret', element } }]);
+  });
+
+  it.each([
+    [400, 'invalid'],
+    [409, 'conflict'],
+  ])('takes a %s as an answer about the pick, and keeps the session', async (status, result) => {
+    const session = await started();
+    answers = [status];
+    await expect(session.save(element)).resolves.toBe(result);
+    expect(shown.at(-1)).toBe('active');
+    expect(sessionStorage.getItem(KEY)).toBe('secret');
+  });
+
+  it('forgets the session on a 401', async () => {
+    const session = await started();
+    answers = [401];
+    await expect(session.save(element)).resolves.toBe('over');
+    expect(shown.at(-1)).toBe('ended');
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it.each([429, 500, undefined])('asks the draft whether it was saved after %s', async (status) => {
+    const session = await started();
+    answers = [status, 200];
+    await expect(session.save(element)).resolves.toBe('not_saved');
+    expect(names()).toEqual(['element', 'guide']);
+    expect(shown.at(-1)).toBe('active');
+  });
+
+  it('says that Fnara cannot be reached when the draft cannot be asked either', async () => {
+    const session = await started();
+    answers = [500];
+    const saved = session.save(element);
+    await vi.advanceTimersByTimeAsync(7000);
+    await expect(saved).resolves.toBe('unreachable');
+    expect(shown.at(-1)).toBe('unreachable');
+    expect(sessionStorage.getItem(KEY)).toBe('secret');
+  });
+
+  it('sends nothing without an active session', async () => {
+    await expect(open().save(element)).resolves.toBe('over');
+    expect(requests).toEqual([]);
+  });
+
+  it('finds the element in the draft at each slot, whatever the order of its keys', () => {
+    const at = (slot: object, draft: object) => savedAt({ ...studioGuide, slot, guide: { draft } } as unknown as StudioGuide, element);
+    const saved = { grade: 'stable', selectors: [{ value: 'go', kind: 'testid' }] };
+    expect(at({ kind: 'trigger' }, { targeting: { trigger: { element: saved } } })).toBe(true);
+    expect(at({ kind: 'hotspot', hotspotId: 'h' }, { content: { hotspots: [{ id: 'h', element: saved }] } })).toBe(true);
+    expect(at({ kind: 'item', itemId: 'i' }, { content: { items: [{ id: 'i', doneWhen: { element: saved } }] } })).toBe(true);
+    expect(at({ kind: 'step', stepId: 's', field: 'element' }, { content: { steps: [{ id: 's', element: saved }] } })).toBe(true);
+    expect(at({ kind: 'step', stepId: 's', field: 'skipWhen' }, { content: { steps: [{ id: 's', skipWhen: { element: saved } }] } })).toBe(true);
+    expect(at({ kind: 'step', stepId: 's', field: 'element' }, { content: { steps: [{ id: 's' }] } })).toBe(false);
+    expect(at({ kind: 'trigger' }, {})).toBe(false);
   });
 });
 

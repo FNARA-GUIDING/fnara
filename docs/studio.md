@@ -90,7 +90,10 @@ a reload or "Close studio" brings back.
 **The bar** at the bottom of the page names the guide and what the element is for, shows the time left, warns in the last
 5 minutes and ends the session. It asks `/sdk/studio/guide` every minute, when the person comes back to the tab and when
 the time seems to be up, so a lost access shows soon and a clock that jumped ends nothing. A website that renders its
-`body` anew gets the bar back within 5 seconds. It is in English.
+`body` anew gets the bar back at once. It is in English. "Move bar up" puts it at the top, and it goes to the other edge
+by itself when an element reached with the keyboard is under it. It stays above the site's own boxes: inside an open
+modal dialog (all outside of one is dead), or inside an open popover that a press outside would close, and on top of the
+others.
 
 **The end.** "End session" tells the server and then loads the page again, which has its guides. When the server does
 not answer, the bar says so and keeps the session, to try again. "Close studio" then gives it up: it runs out by itself.
@@ -98,9 +101,34 @@ Offline, the page is not loaded again, and the guides come back with the next lo
 the page is loaded again, so it also does when the website asks "Leave site?" and the person stays. While the session of
 an earlier link is still to go on, it says that instead.
 
-**Frames.** Frames of the same website that also have the snippet share the session. They can show a bar of their own,
-guides may show in a frame that loads before the start has answered, and "End session" in a frame reloads only that
-frame. Part 3 decides about frames.
+**Frames.** The studio runs in the top page only. A frame that has the snippet takes no link, and while a session of
+this tab runs it shows no bar and no guides, and records nothing. A frame that loaded before the start had answered still
+shows guides until its next load. So a link does nothing on a website that only ever runs inside a frame.
+
+## Picking an element
+
+**Modes.** At first the page works as usual, to reach another page or open a menu, and the session goes on after a page
+change. "Pick element" or Alt+Shift+P starts picking. The element under the pointer gets an outline with its name in
+words. A click chooses it, and Escape or "Cancel" goes back.
+
+**The page hears nothing while picking**, until the pick is saved or cancelled: no pointer, mouse, touch or click event,
+no focus by a press, no submit and no key except Tab and the shortcuts of the browser. It also does not hear that the
+mouse left, so a menu that opened on hover stays open. Alt+Shift+P starts picking without moving the mouse or the focus.
+A press on the bar is not for the page either, and takes no focus away from it. A listener that the site's own scripts
+put on `window` in the capture phase before the studio loaded still hears the events.
+
+**Keyboard.** Up and Down go to the element before and after, Left to the parent, Right to the child (swapped on a
+right-to-left page), Enter or Space chooses, Escape cancels. The bar has a button for each, reached with Tab, and says
+each step to screen readers. The page scrolls to the outlined element.
+
+**After the choice** the bar says how stable the element is and why, from the finder's grade, and offers "Save", "Pick
+again" and "Up to the parent". A fragile one can be saved. One that cannot be found again cannot. After the save it says
+so and the page works as usual again, with "Pick again" and "End session".
+
+**What cannot be picked.** The elements of the studio and of the SDK (`id` starting with `fnara-`), which the finder also
+does not count. What is inside a frame: the frame can be picked, as a whole. What a closed shadow root hides: only its
+host can be picked, and the bar says so for a custom element that looks like one. Elements in open shadow roots can. A
+modal dialog is found in open shadow roots too, not in closed ones.
 
 **What the messages can tell.** A link that was used, has expired or was made for another allowed website all answer
 401, with one message. A website that is not allowed gets no readable answer, so it shows the same message as an API

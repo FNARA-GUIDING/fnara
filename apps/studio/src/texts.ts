@@ -1,6 +1,8 @@
 /** The words of the studio. English, like the dashboard. */
-import type { StudioGuide } from '@fnara/contracts';
-import type { State } from './session.js';
+import type { ElementTarget, StudioGuide } from '@fnara/contracts';
+import { nameOf, roleOf } from '@fnara/ui-primitives';
+import type { DraftParts } from './draft.js';
+import type { SaveResult, State } from './session.js';
 
 /** A warning shows when this much time is left. */
 export const WARN_MINUTES = 5;
@@ -27,11 +29,6 @@ export const timeLeft = (minutes: number) => (minutes > 1 ? `${minutes} minutes 
 export const warning = (minutes: number) =>
   `This session ends ${minutes > 1 ? `in ${minutes} minutes` : 'in less than a minute'}. After that, open a new link from the dashboard.`;
 
-/** What the draft may lack: it can be unfinished, and changed since the link was made. */
-interface Parts {
-  content?: { steps?: { id: string }[]; hotspots?: { id: string }[]; items?: { id: string; title?: string }[] };
-}
-
 const numbered = (name: string, list: { id: string }[] | undefined, id: string) => {
   const at = list?.findIndex((part) => part.id === id) ?? -1;
   return at < 0 ? `A ${name.toLowerCase()} that was removed` : `${name} ${at + 1}`;
@@ -39,7 +36,7 @@ const numbered = (name: string, list: { id: string }[] | undefined, id: string) 
 
 /** What the element of this session is for. */
 export function purpose({ guide, slot }: StudioGuide): string {
-  const { content } = guide.draft as Parts;
+  const { content } = guide.draft as DraftParts;
   if (slot.kind === 'trigger') return 'The element that starts this guide';
   if (slot.kind === 'hotspot') return `${numbered('Hotspot', content?.hotspots, slot.hotspotId)}: where it sits`;
   if (slot.kind === 'item') {
@@ -48,4 +45,72 @@ export function purpose({ guide, slot }: StudioGuide): string {
   }
   const use = { element: 'the element it points at', reveal: 'the element to open first', skipWhen: 'the element that decides whether to skip it' };
   return `${numbered('Step', content?.steps, slot.stepId)}: ${use[slot.field]}`;
+}
+
+/** Words about picking an element. */
+export const PICK = {
+  browse: 'Use the page as usual. To pick without moving the mouse, for example in an open menu, press Alt+Shift+P.',
+  pick: 'Click the element. Or use the arrow keys and press Enter. Escape cancels.',
+  pickElement: 'Pick element',
+  previous: 'Previous',
+  next: 'Next',
+  parent: 'Parent',
+  child: 'Child',
+  choose: 'Choose',
+  cancel: 'Cancel',
+  save: 'Save',
+  saving: 'Saving…',
+  again: 'Pick again',
+  up: 'Up to the parent',
+  barUp: 'Move bar up',
+  barDown: 'Move bar down',
+  noPrevious: 'There is no element before this one.',
+  noNext: 'There is no element after this one.',
+  noParent: 'This element has no parent that can be picked.',
+  noChild: 'There is no element inside this one.',
+  chosen: (element: string) => `Chosen: ${element}`,
+  keys: 'Press Enter to save. Escape cancels.',
+  frame: 'This is a frame. What is inside it cannot be picked, only the frame as a whole.',
+  closed: 'If this part hides what is inside it, only the whole of it can be picked.',
+  saved: 'Saved to the draft of the guide. People see it after the guide is published in the dashboard.',
+};
+
+export const SAVE_MESSAGES: Record<Exclude<SaveResult, 'saved' | 'over'>, string> = {
+  invalid: 'Not saved: Fnara did not accept this element. Pick another one.',
+  conflict: 'Not saved: what this element was for was removed or changed, maybe by a teammate. Open the studio again from the dashboard.',
+  not_saved: 'Not saved: Fnara did not get it. Press Save to try again.',
+  unreachable: 'Fnara did not answer, so it may not be saved.',
+};
+
+/** Why the finder's first selector has its grade. */
+export function gradeText({ grade, selectors }: ElementTarget): string {
+  const first = selectors[0];
+  if (grade === 'missing' || !first) {
+    return 'Cannot be found again: nothing tells it apart from the rest of the page, so it cannot be saved. Pick another element or its parent, or ask a developer to add a data-testid to it.';
+  }
+  if (grade === 'fragile') {
+    return 'Fragile: it is found only by where it sits in the page, so a change of the layout can lose it. You can save it. A developer can make it stable by adding a data-testid.';
+  }
+  if (grade === 'stable') {
+    const mark = first.kind === 'testid' ? 'test id' : first.value.includes('[name=') ? 'name' : first.value.includes('[aria-label=') ? 'label' : 'id';
+    return `Stable: it has a ${mark} of its own, which is unlikely to change.`;
+  }
+  const by = first.kind === 'role' ? 'what it is and what it is called' : 'its text';
+  return `Good: it is found by ${by}. A change of that text, also a translation, can lose it.`;
+}
+
+const KINDS: Record<string, string> = {
+  button: 'Button', link: 'Link', textbox: 'Text field', searchbox: 'Search field', checkbox: 'Checkbox', radio: 'Radio button',
+  combobox: 'List box', listbox: 'List box', heading: 'Heading', img: 'Picture', navigation: 'Navigation', main: 'Main area',
+  menu: 'Menu', menuitem: 'Menu item', tab: 'Tab', dialog: 'Dialog', switch: 'Switch', option: 'Option', list: 'List', listitem: 'List item',
+  p: 'Paragraph', ul: 'List', ol: 'List', li: 'List item', table: 'Table', form: 'Form', iframe: 'Frame', svg: 'Drawing', span: 'Text',
+  div: 'Area', section: 'Section', header: 'Header', footer: 'Footer', label: 'Label', input: 'Field', aside: 'Side area',
+};
+const MAX_NAME = 40;
+
+/** An element in words, such as `Button “New project”`. Its name never holds what a person typed. */
+export function describeInWords(element: Element): string {
+  const kind = KINDS[roleOf(element) ?? ''] ?? KINDS[element.localName] ?? 'Element';
+  const name = nameOf(element);
+  return name ? `${kind} “${name.length > MAX_NAME ? `${name.slice(0, MAX_NAME)}…` : name}”` : kind;
 }
