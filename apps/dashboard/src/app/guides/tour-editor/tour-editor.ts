@@ -6,6 +6,7 @@ import { ButtonModule } from 'primeng/button';
 import { Api } from '../../core/api/api';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
 import { BlockEditor } from '../../ui/block-editor/block-editor';
+import { DOUBLE_PRESS_MS } from '../../ui/double-press';
 import { EditorFrame } from '../../ui/editor-frame/editor-frame';
 import { Icon } from '../../ui/icon/icon';
 import { Panel } from '../../ui/panel/panel';
@@ -14,8 +15,6 @@ import { type Toast, Toasts } from '../../ui/toasts/toasts';
 import { type Draft, GuideEditor } from '../guide-editor';
 import { MAX_STEPS, copyStep, insertStep, moveStep, newStep, stepName } from './steps';
 
-/** Two taps this close together are one double tap, also where the browser does not count them as one. */
-const DOUBLE_PRESS_MS = 500;
 /**
  * The widest a tour card shows a picture, for screens with two pixels in each direction: the widest card of the SDK
  * (`WIDTHS` in its `tour-card.ts`, 640) without the padding on both sides (`.body` in its `layer.ts`, 18).

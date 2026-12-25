@@ -219,6 +219,7 @@ describe('BlockEditor', () => {
     await fixture.whenStable();
     expect(host.steps.a()).toEqual([picture]);
     expect(host.steps.b()).toEqual([picture]);
+    expect(TestBed.inject(Toasts).current()?.text).toBe('The picture was not added, because the guide changed meanwhile.');
   });
 
   it('writes nowhere when the block is removed while its picture is being chosen', async () => {

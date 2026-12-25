@@ -7,6 +7,7 @@ import { ApiFailure, failureMessage } from '../../core/api/api-failure';
 import { PictureUploads } from '../../core/pictures/picture-uploads';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
 import { Dialog } from '../dialog/dialog';
+import { DOUBLE_PRESS_MS } from '../double-press';
 import { Icon } from '../icon/icon';
 
 /** A picture as a guide, article or theme keeps it. An empty `alt` marks one that is only decoration. */
@@ -73,6 +74,8 @@ export class PictureDialog {
   private result: ChosenPicture | null = null;
   private width = 0;
   private attempt?: AbortController;
+  /** The time stamp of the last press that put other buttons where the pressed one was. */
+  private swappedAt = -Infinity;
 
   constructor() {
     // Leaving the page takes the dialog with it, and ends what is under way.
@@ -88,6 +91,7 @@ export class PictureDialog {
     this.finish(null);
     this.width = width;
     this.result = null;
+    this.swappedAt = -Infinity;
     this.alt.set('');
     this.decorative.set(false);
     this.undescribed.set(false);
@@ -101,6 +105,14 @@ export class PictureDialog {
   protected close(result: ChosenPicture | null = null): void {
     this.result = result;
     this.dialog()?.close();
+  }
+
+  /**
+   * A second click or Enter right after "Try again" or "Choose another file" was meant for that button, and can land on
+   * Cancel: the chosen file would be lost without a word. Key presses count too, so this does not look at `detail`.
+   */
+  protected cancel(event: MouseEvent): void {
+    if (event.timeStamp - this.swappedAt >= DOUBLE_PRESS_MS) this.close();
   }
 
   protected finish(picture: ChosenPicture | null): void {
@@ -135,11 +147,13 @@ export class PictureDialog {
     }
   }
 
-  protected retry(stage: Extract<Stage, { at: 'failed' }>): void {
+  protected retry(stage: Extract<Stage, { at: 'failed' }>, event: MouseEvent): void {
+    this.swappedAt = event.timeStamp;
     void this.upload(stage.file, stage.sent);
   }
 
-  protected chooseAnother(): void {
+  protected chooseAnother(event: MouseEvent): void {
+    this.swappedAt = event.timeStamp;
     this.go({ at: 'choose' });
   }
 
@@ -158,8 +172,12 @@ export class PictureDialog {
     if (files.length === 0) return;
     if (files.length > 1) return this.go({ at: 'choose', problem: 'Choose one picture at a time.' });
     const file = files[0]!;
-    const refused = newPictureSchema.safeParse({ type: file.type, size: file.size }).error?.issues[0];
-    if (refused) return this.go({ at: 'choose', problem: `“${file.name}” was not uploaded. ${refused.message}.` });
+    // The API checks the lower limit of an SVG only once the whole file has arrived. These are its words.
+    const refused =
+      file.type === 'image/svg+xml' && file.size > MAX_SVG_BYTES
+        ? `Use an SVG of at most ${MAX_SVG_BYTES / 1024 / 1024} MB`
+        : newPictureSchema.safeParse({ type: file.type, size: file.size }).error?.issues[0]?.message;
+    if (refused) return this.go({ at: 'choose', problem: `“${file.name}” was not uploaded. ${refused}.` });
     void this.upload(file);
   }
 

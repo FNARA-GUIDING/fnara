@@ -38,7 +38,7 @@
           }
         </div>
         <footer class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">
-          <p-button type="button" severity="secondary" label="Cancel" (onClick)="close()" />
+          <p-button type="button" severity="secondary" label="Cancel" (onClick)="cancel($event)" />
         </footer>
       }
       @case ('failed') {
@@ -47,9 +47,9 @@
           <p class="field-error" role="alert">{{ now.problem }}</p>
         </div>
         <footer class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">
-          <p-button type="button" severity="secondary" label="Cancel" (onClick)="close()" />
-          <p-button type="button" severity="secondary" label="Choose another file" (onClick)="chooseAnother()" />
-          <button pButton type="button" data-focus (click)="retry(now)">Try again</button>
+          <p-button type="button" severity="secondary" label="Cancel" (onClick)="cancel($event)" />
+          <p-button type="button" severity="secondary" label="Choose another file" (onClick)="chooseAnother($event)" />
+          <button pButton type="button" data-focus (click)="retry(now, $event)">Try again</button>
         </footer>
       }
       @case ('describe') {
@@ -82,7 +82,7 @@
             </label>
           </div>
           <footer class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">
-            <p-button type="button" severity="secondary" label="Cancel" (onClick)="close()" />
+            <p-button type="button" severity="secondary" label="Cancel" (onClick)="cancel($event)" />
             <button pButton type="submit">Add picture</button>
           </footer>
         </form>
@@ -98,7 +98,7 @@
           <p class="hint" aria-hidden="true">{{ now.at === 'sending' ? 'Uploading…' : 'Checking the picture…' }}</p>
         </div>
         <footer class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">
-          <button pButton type="button" severity="secondary" data-focus (click)="close()">Cancel</button>
+          <button pButton type="button" severity="secondary" data-focus (click)="cancel($event)">Cancel</button>
         </footer>
       }
     }

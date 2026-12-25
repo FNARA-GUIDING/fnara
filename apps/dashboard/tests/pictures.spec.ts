@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { TourContent, TourStep } from '@fnara/contracts';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { Backend, at, guides, tidemark } from './backend';
+import { pressTime } from './press-time';
 
 const tour = '00000000-0000-0000-0000-0000000000a1';
 const targeting = { pages: [], people: { match: 'all', rules: [] }, trigger: { type: 'page_load' }, repeat: 'once', delaySeconds: 0, priority: 50 };
@@ -240,8 +241,11 @@ for (const [way, leave] of [
     pictures.calls.length = 0;
     const stored = gate();
     pictures.storage = stored.released;
+    const set = await pressTime(page);
     await button(page, 'Try again').click();
     await expect.poll(() => pictures.calls.length).toBe(3);
+    // Later than a double press.
+    await set(11_000);
     const given = page.waitForEvent('requestfailed', (request) => request.method() === 'PUT');
     await leave(page);
     await given;
@@ -251,6 +255,65 @@ for (const [way, leave] of [
     expect(pictures.calls.map((call) => call.split(' ')[0])).toEqual(['check', 'start', 'put']);
   });
 }
+
+for (const [way, pressTwice] of [
+  [
+    'click',
+    async (page: Page) => {
+      const { x, y, width, height } = (await button(page, 'Try again').boundingBox())!;
+      // Near the right edge, which the wider button shares with the narrower one.
+      const press = () => page.mouse.click(x + width - 8, y + height / 2);
+      await press();
+      // Not `dblclick`: its second press can come before the page has changed.
+      await expect(button(page, 'Cancel')).toBeVisible();
+      await expect(dialog(page)).toContainText('Uploading…');
+      await press();
+    },
+  ],
+  [
+    'Enter',
+    async (page: Page) => {
+      await button(page, 'Try again').press('Enter');
+      // The focus is on the button that took its place.
+      await expect(page.locator('app-picture-dialog [data-focus]')).toBeFocused();
+      await page.keyboard.press('Enter');
+    },
+  ],
+] as const) {
+  test(`a double ${way} on Try again does not cancel`, async ({ page }) => {
+    const { pictures } = await open(page);
+    await addBlock(page);
+    pictures.lost = 1;
+    await give(page);
+    await expect(button(page, 'Try again')).toBeFocused();
+    const stored = gate();
+    pictures.storage = stored.released;
+    const set = await pressTime(page);
+    await pressTwice(page);
+    await expect(dialog(page)).toContainText('Uploading…');
+    // Later, Cancel does what it says.
+    await set(10_500);
+    await button(page, 'Cancel').click();
+    await expect(dialog(page)).toBeHidden();
+    stored.release();
+  });
+}
+
+test('the second press of a double press does not cancel after a quick refusal, and Escape still does', async ({ page }) => {
+  const { pictures } = await open(page);
+  await addBlock(page);
+  pictures.unreachable = 1;
+  await give(page);
+  await expect(button(page, 'Try again')).toBeVisible();
+  pictures.refusal = 'This picture is broken.';
+  await pressTime(page);
+  await button(page, 'Try again').click();
+  await expect(dialog(page).getByRole('alert')).toContainText('was not added');
+  await button(page, 'Cancel').click();
+  await expect(dialog(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toBeHidden();
+});
 
 test('a press beside the dialog closes it only while no file is chosen', async ({ page }) => {
   const { pictures } = await open(page);
@@ -346,6 +409,8 @@ test('a file that cannot be used is refused in words, before anything is sent', 
   await expect(said).toHaveText('“huge.png” was not uploaded. Use a picture of at most 20 MB.');
   await give(page, { name: 'empty.png', mimeType: 'image/png', buffer: Buffer.alloc(0) });
   await expect(said).toHaveText('“empty.png” was not uploaded. This file is empty.');
+  await give(page, { name: 'big.svg', mimeType: 'image/svg+xml', buffer: Buffer.alloc(2 * 1024 * 1024 + 1) });
+  await expect(said).toHaveText('“big.svg” was not uploaded. Use an SVG of at most 2 MB.');
   await give(page, [boat, boat]).catch(() => {});
   expect(pictures.calls).toEqual([]);
 });
@@ -384,10 +449,13 @@ test('a lost upload and a lost check can be tried again, and a refused file says
   await button(page, 'Try again').click();
   await expect(dialog(page).getByRole('alert')).toHaveText('We could not reach the server. Check your connection and try again.');
   pictures.calls.length = 0;
+  const set = await pressTime(page);
   await button(page, 'Try again').click();
   await expect(alt(page)).toBeVisible();
   // The file had arrived: only the check is repeated.
   expect(pictures.calls).toEqual(['check']);
+  // Later than a double press.
+  await set(11_000);
   await button(page, 'Cancel').click();
 
   pictures.refusal = 'Use a picture of at most 50 megapixels.';

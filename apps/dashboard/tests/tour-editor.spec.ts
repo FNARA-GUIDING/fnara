@@ -3,6 +3,7 @@ import type { TourContent, TourStep } from '@fnara/contracts';
 import { checkGuideDraft, finishedGuideSchemas } from '@fnara/contracts/schemas';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Backend, at, guides, tidemark } from './backend';
+import { pressTime } from './press-time';
 
 const tour = '00000000-0000-0000-0000-0000000000a1';
 const targeting = { pages: [], people: { match: 'all', rules: [] }, trigger: { type: 'page_load' }, repeat: 'once', delaySeconds: 0, priority: 50 };
@@ -67,15 +68,6 @@ const state = (page: Page) => page.locator('app-guide-page [role=status]');
 const choose = async (item: Locator) => {
   await item.click();
   await expect(item.and(item.page().locator('[aria-current], [aria-expanded=true]'))).toBeVisible();
-};
-/**
- * From now on, presses happen at the time that the test says, so a slow machine changes nothing. Gives the function
- * that says it.
- */
-const pressTime = async (page: Page) => {
-  const set = (at: number) => page.evaluate((at) => Object.defineProperty(Event.prototype, 'timeStamp', { configurable: true, get: () => at }), at);
-  await set(10_000);
-  return set;
 };
 /** Waits until what the last press changed is on the page: Angular renders in the next frame or timer. */
 const drawn = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done))));
