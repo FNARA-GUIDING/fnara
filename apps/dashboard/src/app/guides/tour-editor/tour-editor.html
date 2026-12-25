@@ -5,7 +5,7 @@
         @for (step of steps(); track step.id; let number = $index; let first = $first; let last = $last) {
           @let current = step.id === selected()?.id;
           <li
-            class="list-none rounded-md border bg-surface [&.cdk-drag-placeholder]:opacity-40 [&.cdk-drag-preview]:shadow-overlay [.cdk-drop-list-dragging_&]:transition-transform"
+            class="list-none scroll-mt-16 rounded-md border bg-surface [&.cdk-drag-placeholder]:opacity-40 [&.cdk-drag-preview]:shadow-overlay [.cdk-drop-list-dragging_&]:transition-transform"
             [class]="current ? 'border-primary ring-1 ring-primary ring-inset' : 'border-line-strong'"
             cdkDrag
             cdkDragLockAxis="y"
@@ -14,7 +14,7 @@
               <span class="flex min-h-10 shrink-0 cursor-grab items-center ps-2 pe-1 text-ink-muted" cdkDragHandle aria-hidden="true" data-grip>
                 <app-icon name="grip" [size]="16" />
               </span>
-              <button type="button" class="flex min-h-10 min-w-0 flex-1 items-center gap-2 pe-3 text-start" data-step [attr.aria-current]="current ? 'step' : null" (click)="choose(step.id)">
+              <button type="button" class="flex min-h-10 min-w-0 flex-1 items-center gap-2 pe-3 text-start" data-step [attr.aria-current]="current ? 'step' : null" (click)="choose(step.id, $event)">
                 <span class="shrink-0 font-semibold" aria-hidden="true">{{ number + 1 }}</span>
                 <span class="sr-only">Step {{ number + 1 }}:</span>
                 <span class="min-w-0 flex-1 truncate" dir="auto">{{ stepName(step) }}</span>
@@ -22,16 +22,16 @@
             </div>
             @if (current) {
               <div class="flex items-center border-t border-line px-1 py-1">
-                <p-button data-move="up" size="small" severity="secondary" [text]="true" ariaLabel="Move step up" [disabled]="first" (onClick)="move(-1)">
+                <p-button data-move="up" size="small" severity="secondary" [text]="true" ariaLabel="Move step up" [disabled]="first" (onClick)="move(-1, $event)">
                   <app-icon name="arrowUp" [size]="16" />
                 </p-button>
-                <p-button data-move="down" size="small" severity="secondary" [text]="true" ariaLabel="Move step down" [disabled]="last" (onClick)="move(1)">
+                <p-button data-move="down" size="small" severity="secondary" [text]="true" ariaLabel="Move step down" [disabled]="last" (onClick)="move(1, $event)">
                   <app-icon name="arrowDown" [size]="16" />
                 </p-button>
-                <p-button class="ms-auto" size="small" severity="secondary" [text]="true" ariaLabel="Duplicate step" [disabled]="steps().length >= maxSteps" (onClick)="duplicate()">
+                <p-button class="ms-auto" size="small" severity="secondary" [text]="true" ariaLabel="Duplicate step" [disabled]="steps().length >= maxSteps" (onClick)="duplicate($event)">
                   <app-icon name="copy" [size]="16" />
                 </p-button>
-                <p-button size="small" severity="danger" [text]="true" ariaLabel="Delete step" [disabled]="steps().length === 1" (onClick)="remove()">
+                <p-button size="small" severity="danger" [text]="true" ariaLabel="Delete step" [disabled]="steps().length === 1" (onClick)="remove($event)">
                   <app-icon name="trash" [size]="16" />
                 </p-button>
               </div>
@@ -41,7 +41,7 @@
       </ol>
     }
     <div class="grid justify-items-start gap-2 p-3" [class.border-t]="steps().length" [class.border-line]="steps().length">
-      <p-button size="small" severity="secondary" [disabled]="steps().length >= maxSteps" (onClick)="add()">
+      <p-button size="small" severity="secondary" [disabled]="steps().length >= maxSteps" (onClick)="add($event)">
         <app-icon name="plus" [size]="16" />Add step
       </p-button>
       @if (!steps().length) {

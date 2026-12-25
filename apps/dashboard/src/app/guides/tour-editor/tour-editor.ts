@@ -60,6 +60,9 @@ export class TourEditor {
   protected readonly guidesState = computed(() => (this.guideList.isLoading() ? 'loading' : this.guideList.error() ? 'failed' : 'ready'));
   private readonly frame = viewChild.required(EditorFrame);
 
+  /** The arrow of the last press, when that was one. */
+  private arrow?: -1 | 1;
+
   /** The last step that was deleted, and the toast that can bring it back. */
   private deleted?: { id: string; toast: Toast };
 
@@ -77,13 +80,15 @@ export class TourEditor {
   }
 
   /** By the person, in the list. Its editor comes into view. */
-  protected choose(id: string): void {
+  protected choose(id: string, event: MouseEvent): void {
+    if (this.isStray(event)) return;
     this.select(id);
     this.afterRender(() => this.frame().showContent());
   }
 
   /** On a narrow screen the focus goes on to the editor of the new step. Beside the list, it goes to its row. */
-  protected add(): void {
+  protected add(event: MouseEvent): void {
+    if (this.isStray(event)) return;
     const index = this.steps().length;
     this.insert(index, newStep());
     this.afterRender(() => {
@@ -91,7 +96,8 @@ export class TourEditor {
     });
   }
 
-  protected duplicate(): void {
+  protected duplicate(event: MouseEvent): void {
+    if (this.isStray(event)) return;
     const index = this.index() + 1;
     this.insert(index, copyStep(this.selected()!));
     this.focusStep(index);
@@ -101,7 +107,8 @@ export class TourEditor {
     this.guideList.reload();
   }
 
-  protected remove(): void {
+  protected remove(event: MouseEvent): void {
+    if (this.isStray(event)) return;
     const step = this.selected()!;
     const index = this.index();
     this.setSteps((steps) => steps.filter(({ id }) => id !== step.id));
@@ -113,14 +120,25 @@ export class TourEditor {
     this.deleted = { id: step.id, toast };
   }
 
-  /** With the arrow buttons of the selected step. */
-  protected move(by: -1 | 1): void {
+  /** With the arrow buttons of the selected step. The pressed one stays where it is, so it can be pressed again. */
+  protected move(by: -1 | 1, event: MouseEvent): void {
+    // A double click on an arrow moves twice. One that began on something else must not move anything.
+    if (this.isStray(event, by)) return;
+    const arrow = (of: -1 | 1) => this.host.querySelector<HTMLElement>(`[data-move="${of < 0 ? 'up' : 'down'}"] button`)!;
+    const was = arrow(by).getBoundingClientRect();
     const from = this.index();
     const to = from + by;
     this.reorder(from, to);
-    // Moving the element takes the focus away. At the end of the list the other arrow is the one that still works.
+    // At the end of the list the other arrow is the one that still works.
     const isAtEnd = by < 0 ? to === 0 : to === this.steps().length - 1;
-    this.focus(`[data-move="${by < 0 !== isAtEnd ? 'up' : 'down'}"] button`);
+    this.afterRender(() => {
+      this.frame().holdInPlace(arrow(by), was);
+      const next = arrow(isAtEnd ? (-by as -1 | 1) : by);
+      // Moving the element can take the focus away.
+      next.focus({ preventScroll: true });
+      // By keyboard, the step is followed also where the arrow could not be held in place.
+      if (event.detail === 0) next.closest('li')!.scrollIntoView({ block: 'nearest' });
+    });
   }
 
   protected drop({ previousIndex, currentIndex }: CdkDragDrop<unknown>): void {
@@ -169,8 +187,15 @@ export class TourEditor {
     this.host.querySelectorAll<HTMLElement>('[data-step]')[index]?.focus();
   }
 
-  private focus(selector: string): void {
-    this.afterRender(() => this.host.querySelector<HTMLElement>(selector)?.focus());
+  /**
+   * A press that was aimed at something else: the second of a double click, which would hit what moved under the
+   * pointer (the next step's Delete), or one where a move arrow was before. A key press is never one.
+   */
+  private isStray(event: MouseEvent, arrow?: -1 | 1): boolean {
+    const again = event.detail > 1 && (arrow === undefined || arrow !== this.arrow);
+    const stray = again || this.frame().isLeftBehind(event);
+    if (!stray) this.arrow = arrow;
+    return stray;
   }
 
   /** Once the change is on the page. */

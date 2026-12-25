@@ -147,13 +147,21 @@ export class BlockEditor {
     }
   }
 
-  protected move(block: Block, by: -1 | 1): void {
+  protected move(block: Block, by: -1 | 1, event: MouseEvent): void {
     const to = this.blocks().findIndex((b) => b.id === block.id) + by;
     this.blocks.update((blocks) => insertAt(blocks.filter((b) => b.id !== block.id), to, block));
     // Moving the element takes the focus away. At the end of the list the other arrow is the one that still works.
     const isAtEnd = by < 0 ? to === 0 : to === this.blocks().length - 1;
     const arrow = by < 0 !== isAtEnd ? 'up' : 'down';
-    this.focus(`#block-${block.id}-${arrow} button`);
+    afterNextRender(
+      () => {
+        const button = this.host.querySelector<HTMLElement>(`#block-${block.id}-${arrow} button`)!;
+        button.focus();
+        // When the neighbour is what moved in the page, the button kept the focus and `focus()` scrolls nothing.
+        if (event.detail === 0) button.scrollIntoView({ block: 'nearest' });
+      },
+      { injector: this.injector },
+    );
     void this.announcer.announce(`${KINDS[block.type].label} block moved to position ${to + 1} of ${this.blocks().length}`);
   }
 

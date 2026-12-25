@@ -288,6 +288,134 @@ test('other types of guide have no editor yet', async ({ page }) => {
 const forty = () => ({ ...three(), steps: Array.from({ length: 40 }, (_, i) => plain(`s${i + 1}`, `Number ${i + 1}`)) });
 const stepHeading = (page: Page, text: string) => page.getByRole('heading', { name: text, exact: true });
 
+const thirty = () => ({ ...three(), steps: Array.from({ length: 30 }, (_, i) => plain(`s${i + 1}`, `Number ${i + 1}`)) });
+
+test('a double click on Delete step deletes one step', async ({ page }) => {
+  const backend = await open(page);
+  await rows(page).nth(1).click();
+  await button(page, 'Delete step').dblclick();
+  await names(page).toEqual(['Welcome', 'All set']);
+  await toast(page).getByRole('button', { name: 'Undo' }).click();
+  await names(page).toEqual(['Welcome', 'Pick a boat', 'All set']);
+  await expect.poll(() => backend.titles()).toEqual(['Welcome', 'Pick a boat', 'All set']);
+  // By keyboard, every press counts.
+  await button(page, 'Delete step').press('Enter');
+  await rows(page).first().click();
+  await button(page, 'Delete step').press('Enter');
+  await expect(rows(page)).toHaveCount(1);
+});
+
+test('a double click on Add step adds one step and moves nothing', async ({ page }) => {
+  await open(page);
+  await button(page, 'Add step').dblclick();
+  await names(page).toEqual(['Welcome', 'Pick a boat', 'All set', 'No text yet']);
+});
+
+test('a double click on Duplicate step makes one copy, and stays in the list', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  await button(page, 'Duplicate step').dblclick();
+  await names(page).toEqual(['Welcome', 'Welcome', 'Pick a boat', 'All set']);
+  await expect(page.locator('app-editor-frame [data-frame-content]')).not.toBeFocused();
+});
+
+const belowTopBar = async (page: Page) => {
+  await expect(page.locator(':focus')).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.activeElement!.getBoundingClientRect().top)).toBeGreaterThanOrEqual(60);
+};
+
+for (const [width, height] of [[1280, 800], [390, 600]] as const) {
+  test(`a step that is moved down and up by keyboard stays in view at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, thirty());
+    await button(page, 'Move step down').focus();
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.press('Enter');
+      await expect(rows(page).nth(i + 1)).toHaveAttribute('aria-current', 'step');
+      await expect(button(page, 'Move step down')).toBeFocused();
+      await belowTopBar(page);
+    }
+    await button(page, 'Move step up').focus();
+    for (let i = 20; i > 1; i--) {
+      await page.keyboard.press('Enter');
+      await expect(rows(page).nth(i - 1)).toHaveAttribute('aria-current', 'step');
+      await belowTopBar(page);
+    }
+  });
+
+  for (const [direction, by] of [['up', -1], ['down', 1]] as const) {
+    test(`pressing Move step ${direction} twice at the same place moves twice at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await open(page, thirty());
+      await rows(page).nth(14).click();
+      // Its editor is on the page, and with it anything that scrolls there.
+      await expect(stepHeading(page, 'Step 15 of 30')).toBeVisible();
+      const arrow = button(page, `Move step ${direction}`);
+      // In the middle of the screen, with room to scroll either way.
+      await arrow.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      const box = (await arrow.boundingBox())!;
+      for (const times of [1, 2]) {
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await expect(rows(page).nth(14 + by * times)).toHaveAttribute('aria-current', 'step');
+      }
+      await expect(rows(page).nth(14 + by * 2)).toContainText('Number 15');
+      await expect(page.locator('app-editor-frame [data-frame-content]')).not.toBeFocused();
+      expect(Math.abs((await arrow.boundingBox())!.y - box.y)).toBeLessThan(4);
+    });
+  }
+
+  test(`a second press where there is no room to follow the arrow does nothing at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, thirty());
+    await rows(page).nth(2).click();
+    // Its editor is on the page, and with it anything that scrolls there.
+    await expect(stepHeading(page, 'Step 3 of 30')).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const box = (await button(page, 'Move step up').boundingBox())!;
+    // Near its far corner: that is where a row's own button comes to lie, past the grip and the gap.
+    const press = () => page.mouse.click(box.x + box.width - 4, box.y + box.height - 4);
+    await press();
+    await expect(rows(page).nth(1)).toHaveAttribute('aria-current', 'step');
+    await press();
+    await page.waitForTimeout(200);
+    await expect(rows(page).nth(1)).toHaveAttribute('aria-current', 'step');
+    await expect(rows(page).nth(1)).toContainText('Number 3');
+    await expect(page.locator('app-editor-frame [data-frame-content]')).not.toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    // Once the pointer was elsewhere, the row there is chosen as usual.
+    const at = { x: box.x + box.width - 4, y: box.y + box.height - 4 };
+    const there = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)!.closest('[data-step]')!.textContent!.trim(), at);
+    await page.mouse.move(5, 5);
+    await press();
+    await expect(page.locator('app-tour-editor [data-step][aria-current]')).toHaveText(there);
+  });
+}
+
+test('a block that is moved by keyboard keeps its arrow in view', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  const lines = Array.from({ length: 12 }, (_, i) => ({ type: 'heading' as const, id: `h${i}`, text: `Line ${i}` }));
+  await open(page, { ...three(), steps: [{ ...plain('a', 'One'), blocks: lines }] });
+  await blocks(page).first().click();
+  await button(page, 'Move block down').focus();
+  for (let i = 0; i < 10; i++) {
+    await page.keyboard.press('Enter');
+    await expect(blocks(page).nth(i + 1)).toContainText('Line 0');
+    await expect(button(page, 'Move block down')).toBeFocused();
+    await expect(button(page, 'Move block down')).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test('the list rows are not under the top bar when the keyboard goes back into them', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 400 });
+  await open(page, forty());
+  await rows(page).nth(39).press('Enter');
+  await expect(page.locator('app-editor-frame [data-frame-content]')).toBeFocused();
+  for (let i = 0; i < 20; i++) {
+    await page.keyboard.press('Shift+Tab');
+    await belowTopBar(page);
+  }
+});
+
 test('the step that is dragged is solid and has no list dot', async ({ page }) => {
   await open(page);
   const grip = (await page.locator('[data-grip]').nth(2).boundingBox())!;

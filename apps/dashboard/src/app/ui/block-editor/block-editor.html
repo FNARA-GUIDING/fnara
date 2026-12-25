@@ -56,7 +56,7 @@
               <div class="field">
                 <label [for]="id + '-url'">YouTube address</label>
                 <input pInputText [id]="id + '-url'" maxlength="500" placeholder="https://www.youtube.com/watch?v=" [value]="block.url" [attr.aria-invalid]="wrong || null" [attr.aria-describedby]="id + '-url-hint'" (input)="edit(block, { url: $any($event.target).value.trim() })" />
-                <p [class]="wrong ? 'field-error' : 'hint'" [id]="id + '-url-hint'">{{ wrong ? 'Only YouTube addresses work here.' : 'Paste the address of a YouTube video.' }}</p>
+                <p [class]="wrong ? 'field-error' : 'hint'" [id]="id + '-url-hint'">{{ wrong ? 'Use a YouTube address that starts with https://' : 'Paste the address of a YouTube video.' }}</p>
               </div>
             }
             @case ('button') {
@@ -126,10 +126,10 @@
             }
           }
           <div class="flex items-center">
-            <p-button [id]="id + '-up'" size="small" severity="secondary" [text]="true" ariaLabel="Move block up" [disabled]="first" (onClick)="move(block, -1)">
+            <p-button [id]="id + '-up'" size="small" severity="secondary" [text]="true" ariaLabel="Move block up" [disabled]="first" (onClick)="move(block, -1, $event)">
               <app-icon name="arrowUp" [size]="16" />
             </p-button>
-            <p-button [id]="id + '-down'" size="small" severity="secondary" [text]="true" ariaLabel="Move block down" [disabled]="last" (onClick)="move(block, 1)">
+            <p-button [id]="id + '-down'" size="small" severity="secondary" [text]="true" ariaLabel="Move block down" [disabled]="last" (onClick)="move(block, 1, $event)">
               <app-icon name="arrowDown" [size]="16" />
             </p-button>
             <p-button class="ms-auto" size="small" severity="danger" [text]="true" (onClick)="remove(block)">
