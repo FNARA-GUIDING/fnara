@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 /** The built SDK starts the built studio from a link. The studio routes of the API are faked here. */
 
-const TOKEN = 'one-time-token';
+const TOKEN = 'one-time-token-of-32-random-bytes_in-base64';
 const SESSION = 'session-secret';
 const STORAGE_KEY = 'fnara:pk_demo_local:studio';
 
@@ -21,6 +21,8 @@ async function fakeApi(page: Page, baseURL: string) {
     website: baseURL as string | 'never',
     tokenUsed: false,
     ended: false,
+    /** `end` waits for this, and fails when it says so. */
+    end: undefined as Promise<'fails' | void> | undefined,
     expiresInSeconds: 3600,
     calls: [] as { path: string; body: Record<string, unknown> }[],
   };
@@ -41,6 +43,7 @@ async function fakeApi(page: Page, baseURL: string) {
       return answer(200, { session: SESSION, ...studio });
     }
     if (path === 'end') {
+      if ((await api.end) === 'fails') return answer(503, {});
       api.ended = true;
       return answer(204);
     }
@@ -201,6 +204,7 @@ test('warns before the end, and says when the time ran out', async ({ page, base
   api.expiresInSeconds = 1;
   await page.clock.runFor('01:00');
   await expect.poll(() => api.calls.length).toBe(3);
+  api.ended = true;
   await page.clock.runFor('00:10');
   await expect(studioBar(page)).toContainText('This session has ended');
   expect(await stored(page)).toBeNull();
@@ -215,6 +219,11 @@ test('on a right-to-left page 390 px wide, the bar fits and does not move for pe
   await expect(bar).toContainText('Welcome tour');
   await expect(bar).toHaveAttribute('dir', 'rtl');
   await expect(bar).toHaveCSS('animation-name', 'none');
+  // Our English words read left to right, so "60 minutes left" stays in that order. The lines keep the side of the page.
+  for (const text of ['60 minutes left', 'Fnara studio', 'Step 2: the element it points at', 'End session']) {
+    await expect(bar.getByText(text, { exact: true })).toHaveCSS('direction', 'ltr');
+  }
+  await expect(bar.locator('p.time')).toHaveCSS('text-align', 'right');
   const box = (await bar.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(390);
@@ -234,6 +243,90 @@ test('works under the strict policy of the SDK', async ({ page, baseURL }) => {
   // The styles came through.
   await expect(page.locator('#fnara-studio-root')).toHaveCSS('position', 'fixed');
   expect(problems).toEqual([]);
+});
+
+test('End shows at once that it is ending, and offline does not load the browser error page', async ({ page, context, baseURL }) => {
+  const api = await fakeApi(page, baseURL!);
+  await page.goto(`/home#fnara-studio=${TOKEN}`);
+  await expect(studioBar(page)).toContainText('Welcome tour');
+
+  let fail = () => {};
+  api.end = new Promise((resolve) => (fail = () => resolve('fails')));
+  await studioBar(page).getByRole('button', { name: 'End session' }).click();
+  await expect(studioBar(page).getByRole('button', { name: 'Ending…' })).toBeDisabled();
+  await context.setOffline(true);
+  fail();
+  await expect(studioBar(page)).toContainText('the session has not ended');
+  await expect(studioBar(page).getByRole('button', { name: 'Try again' })).toBeVisible();
+  expect(await stored(page)).toBe(SESSION);
+
+  await studioBar(page).getByRole('button', { name: 'Close studio' }).click();
+  await expect(studioBar(page)).toContainText('Guides come back with the next page load');
+  expect(await stored(page)).toBeNull();
+  expect(page.url()).toBe(`${baseURL}/home`);
+  await studioBar(page).getByRole('button', { name: 'Close' }).click();
+  await expect(studioBar(page)).toHaveCount(0);
+});
+
+test('a link that does not work leaves the running session of the tab alone', async ({ page, baseURL }) => {
+  const api = await fakeApi(page, baseURL!);
+  await page.goto(`/home#fnara-studio=${TOKEN}`);
+  await expect(studioBar(page)).toContainText('Welcome tour');
+
+  await page.goto(`/projects#fnara-studio=${'x'.repeat(43)}`);
+  await expect(studioBar(page)).toContainText('This link does not work');
+  await studioBar(page).getByRole('button', { name: 'Close studio' }).click();
+  await expect(studioBar(page)).toContainText('Welcome tour');
+  expect(await stored(page)).toBe(SESSION);
+  expect(api.calls.map(({ path }) => path)).toEqual(['start', 'start', 'guide']);
+});
+
+test('the bar comes back when the website renders its body anew', async ({ page, baseURL }) => {
+  await page.clock.install();
+  await fakeApi(page, baseURL!);
+  await page.goto(`/home#fnara-studio=${TOKEN}`);
+  await expect(studioBar(page)).toContainText('Welcome tour');
+  await page.evaluate(() => document.body.replaceWith(document.createElement('body')));
+  await expect(studioBar(page)).toHaveCount(0);
+  await page.clock.runFor('00:05');
+  await expect(studioBar(page)).toContainText('Welcome tour');
+});
+
+test('an address with a token of the wrong form is an ordinary visit', async ({ page, baseURL }) => {
+  const api = await fakeApi(page, baseURL!);
+  const requests = watchRequests(page);
+  await page.goto('/home#fnara-studio=');
+  await expectGuides(page);
+  expect(page.url()).toBe(`${baseURL}/home#fnara-studio=`);
+  expect(requests).not.toContain('/fnara-studio.js');
+  expect(api.calls).toEqual([]);
+});
+
+test('the back button does not bring back a page with guides while the studio runs', async ({ playwright, baseURL }) => {
+  // Playwright turns the back/forward cache off, and its small headless browser does not have it.
+  const browser = await playwright.chromium.launch({ channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] });
+  const page = await browser.newPage({ baseURL: baseURL! });
+  // Routes of the test would keep pages out of that cache, so the API is faked in the page.
+  await page.addInitScript(
+    (studio) => {
+      const real = window.fetch;
+      window.fetch = (url, init) => (String(url).includes('/sdk/studio/') ? Promise.resolve(Response.json(studio)) : real(url, init));
+      addEventListener('pageshow', (event) => event.persisted && sessionStorage.setItem('test:kept', 'true'));
+    },
+    { session: SESSION, ...STUDIO_GUIDE },
+  );
+  await page.goto('/home');
+  await expectGuides(page);
+  await page.goto(`/projects#fnara-studio=${TOKEN}`);
+  await expect(studioBar(page)).toContainText('Welcome tour');
+
+  await page.evaluate(() => history.back());
+  await expect(page).toHaveURL('/home');
+  await expect(studioBar(page)).toContainText('Welcome tour');
+  // The browser did bring the old page back, so this is not an ordinary load.
+  expect(await page.evaluate(() => sessionStorage.getItem('test:kept'))).toBe('true');
+  await expect(page.locator('[id^="fnara-"]:not(#fnara-studio-root)')).toHaveCount(0);
+  await browser.close();
 });
 
 test('a visitor loads no studio code', async ({ page, baseURL }) => {

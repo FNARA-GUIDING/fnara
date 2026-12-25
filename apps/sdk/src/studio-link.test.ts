@@ -6,6 +6,8 @@ import type * as Sdk from './index.js';
 import { fakeFetch } from './testing/fake-fetch.js';
 
 const KEY = 'fnara:demo:studio';
+/** As the API makes them: 32 random bytes in base64url. */
+const TOKEN = 'abc_-12345678901234567890123456789012345678';
 const FILES = 'https://cdn.example.com/v1/';
 const options = { projectKey: 'demo', pointerUrl: 'https://cdn.example.com/demo.json', apiUrl: 'https://api.example.com', filesUrl: FILES };
 const page = globalThis as { Fnara?: unknown; FnaraStudio?: unknown };
@@ -47,34 +49,84 @@ afterEach(() => {
 });
 
 describe('studio link', () => {
-  it.each([
-    ['/home#fnara-studio=abc_-1', '/home'],
-    ['/home?a=1#fnara-studio=abc_-1', '/home?a=1'],
-    ['/app#/reports?tab=2&x=a%20b&fnara-studio=abc_-1', '/app#/reports?tab=2&x=a%20b'],
-    ['/app##top&&fnara-studio=abc_-1', '/app##top&'],
-    ['/app#fnara-studio=old&fnara-studio=abc_-1', '/app#fnara-studio=old'],
-    ['/app#/a&fnara-studio=abc_-1?added=1', '/app#/a?added=1'],
-  ])('takes the token out of %s', async (address, rest) => {
+  /** `T` stands for a token of the right form. */
+  const LINKS = [
+    ['/home#fnara-studio=T', '/home'],
+    ['/home?a=1#fnara-studio=T', '/home?a=1'],
+    ['/app#/reports?tab=2&x=a%20b&fnara-studio=T', '/app#/reports?tab=2&x=a%20b'],
+    ['/app##top&&fnara-studio=T', '/app##top&'],
+    ['/app#fnara-studio=old&fnara-studio=T', '/app#fnara-studio=old'],
+    ['/app#/a&fnara-studio=T?added=1', '/app#/a?added=1'],
+    ['/app#fnara-studio=T&utm=1', '/app#utm=1'],
+  ];
+  const NO_LINKS = [
+    '/home',
+    '/home#section',
+    '/home?fnara-studio=T',
+    '/home#my-fnara-studio=T',
+    '/home#fnara-studio=',
+    '/home#fnara-studio=abc',
+    `/home#fnara-studio=${TOKEN.slice(1)}`,
+    '/home#fnara-studio=Tx',
+    '/home#fnara-studio=T%zz',
+    '/home#fnara-studio=T/def',
+  ];
+  const real = (address: string) => address.replace(/T(?![a-z])|T(?=x)/, TOKEN);
+  /** Runs the snippet, up to the point where the browser loads the script. */
+  function pasteSnippet(): { studio?: string } {
+    const code = /<script>([\s\S]*)<\/script>/.exec(snippet)![1]!;
+    new Function(code.replace('SDK_URL', `${FILES}fnara.js`).replace(/^ {2}Fnara\.init/m, '  window.Fnara.init'))();
+    return page.Fnara as { studio?: string };
+  }
+
+  it.each(LINKS)('takes the token out of %s, in the SDK and in the snippet alike', async (address, rest) => {
     const wrapped = vi.fn();
     history.replaceState = wrapped;
-    await open(address);
+    await open(real(address!));
     expect(location.href).toBe(`https://app.example.com${rest}`);
     expect(history.state).toEqual({ site: 1 });
-    expect((await import('./studio-link.js')).studioLink.token).toBe('abc_-1');
+    expect((await import('./studio-link.js')).studioLink.token).toBe(TOKEN);
     // A router or a tracker that wraps `history` hears nothing of the old address.
     expect(wrapped).not.toHaveBeenCalled();
+
+    replaceState.call(history, null, '', real(address!));
+    expect(pasteSnippet().studio).toBe(TOKEN);
+    expect(location.href).toBe(`https://app.example.com${rest}`);
   });
 
-  it.each(['/home', '/home#section', '/home?fnara-studio=abc', '/home#my-fnara-studio=abc'])('leaves %s alone', async (address) => {
-    const sdk = await open(address);
-    sdk.init(options);
-    expect(location.href).toBe(`https://app.example.com${address}`);
+  it.each(NO_LINKS)('sees no link in %s: the guides stay on, and nothing is loaded or removed', async (address) => {
+    sessionStorage.setItem('fnara:other:studio', 'kept');
+    replaceState.call(history, null, '', real(address));
+    const before = location.href;
+    expect(pasteSnippet().studio).toBeUndefined();
+    delete page.Fnara;
+    document.head.innerHTML = '';
+    (await import('./index.js')).init(options);
+    expect(location.href).toBe(before);
     expect(createCore).toHaveBeenCalledOnce();
     expect(script()).toBeNull();
+    expect(sessionStorage.getItem('fnara:other:studio')).toBe('kept');
+  });
+
+  it('forgets the token in the stub when the SDK does not load', () => {
+    replaceState.call(history, null, '', `/home#fnara-studio=${TOKEN}`);
+    const stub = pasteSnippet();
+    document.head.querySelector('script')!.dispatchEvent(new Event('error'));
+    expect(stub).not.toHaveProperty('studio');
+  });
+
+  it('still hands the token over and loads the SDK when the browser refuses the new address', () => {
+    replaceState.call(history, null, '', `/home#fnara-studio=${TOKEN}`);
+    vi.spyOn(History.prototype, 'replaceState').mockImplementation(() => {
+      throw new Error('SecurityError');
+    });
+    expect(pasteSnippet().studio).toBe(TOKEN);
+    expect(document.head.querySelector('script')).not.toBeNull();
+    vi.restoreAllMocks();
   });
 
   it('loads the studio from the folder of the other files, with the nonce, and creates no core', async () => {
-    const sdk = await open('/home#fnara-studio=abc');
+    const sdk = await open('/home#fnara-studio=' + TOKEN);
     (await import('./files.js')).origin.nonce = 'n0nce';
     sdk.track('before');
     sdk.init(options);
@@ -84,18 +136,18 @@ describe('studio link', () => {
     expect(document.head.querySelectorAll('script')).toHaveLength(1);
     expect(script()).toMatchObject({ src: `${FILES}fnara-studio.js`, nonce: 'n0nce' });
     await arrive();
-    expect(studio.start).toHaveBeenCalledExactlyOnceWith({ projectKey: 'demo', apiUrl: 'https://api.example.com', token: 'abc', storageKey: KEY });
+    expect(studio.start).toHaveBeenCalledExactlyOnceWith({ projectKey: 'demo', apiUrl: 'https://api.example.com', token: TOKEN, storageKey: KEY });
     expect(createCore).not.toHaveBeenCalled();
-    expect(JSON.stringify([localStorage, sessionStorage])).not.toContain('abc');
+    expect(JSON.stringify([localStorage, sessionStorage])).not.toContain(TOKEN);
   });
 
   it('keeps the token until a late init', async () => {
-    const sdk = await open('/home#fnara-studio=abc');
+    const sdk = await open('/home#fnara-studio=' + TOKEN);
     // The site moved on before it called `init`.
     history.pushState(null, '', '/later');
     sdk.init(options);
     await arrive();
-    expect(studio.start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ token: 'abc' }));
+    expect(studio.start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ token: TOKEN }));
   });
 
   it('starts the studio again while this tab has a session, and only then', async () => {
@@ -114,7 +166,7 @@ describe('studio link', () => {
   });
 
   it('gives the page its guides when the studio file cannot be loaded', async () => {
-    const sdk = await open('/home#fnara-studio=abc');
+    const sdk = await open('/home#fnara-studio=' + TOKEN);
     sdk.track('early');
     sdk.init(options);
     expect(createCore).not.toHaveBeenCalled();
@@ -127,11 +179,11 @@ describe('studio link', () => {
     vi.doUnmock('./core.js');
     const fetch = vi.fn(fakeFetch({ [options.pointerUrl]: pointer, [pointer.url]: release }).fetch);
     vi.stubGlobal('fetch', fetch);
-    replaceState.call(history, null, '', '/app#/route?x=1&fnara-studio=abc');
+    replaceState.call(history, null, '', '/app#/route?x=1&fnara-studio=' + TOKEN);
     const code = /<script>([\s\S]*)<\/script>/.exec(snippet)![1]!;
     new Function(code.replace('SDK_URL', `${FILES}fnara.js`).replace(/^ {2}Fnara\.init/m, '  window.Fnara.init'))();
     expect(location.href).toBe('https://app.example.com/app#/route?x=1');
-    expect((page.Fnara as { studio: string }).studio).toBe('abc');
+    expect((page.Fnara as { studio: string }).studio).toBe(TOKEN);
 
     const tag = document.createElement('script');
     tag.src = `${FILES}fnara.js`;
@@ -139,7 +191,7 @@ describe('studio link', () => {
     await import('./browser.js');
     expect(script()?.src).toBe(`${FILES}fnara-studio.js`);
     await arrive();
-    expect(studio.start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ token: 'abc', projectKey: 'PROJECT_KEY' }));
+    expect(studio.start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ token: TOKEN, projectKey: 'PROJECT_KEY' }));
     expect(fetch).not.toHaveBeenCalled();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();

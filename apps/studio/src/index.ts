@@ -24,18 +24,22 @@ function open(options: StudioStart): void {
     options,
     (state) => {
       shown = state;
-      bar ??= createBar({ onRetry: () => session.retry(), onClose: () => session.close() });
+      bar ??= createBar({ onRetry: () => session.retry(), onClose: () => (shown?.name === 'left' ? dismiss() : session.close()) });
       bar.show(state);
     },
     // The simplest way back to the page with its guides. It keeps the address, the site's fragment included.
     () => location.reload(),
   );
-  void session.open();
-
-  setInterval(() => {
-    session.tick();
+  const ticking = setInterval(() => {
+    void session.tick();
+    bar?.restore();
     if (shown?.name === 'active') bar?.show(shown);
   }, TICK_MS);
+  const dismiss = () => {
+    clearInterval(ticking);
+    bar?.remove();
+  };
+  void session.open();
   setInterval(() => document.visibilityState === 'visible' && void session.check(), CHECK_MS);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void session.check());
   addEventListener('pageshow', ({ persisted }) => persisted && void session.restored());

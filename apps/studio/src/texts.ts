@@ -14,6 +14,9 @@ export const MESSAGES: Record<Exclude<State['name'], 'active'>, string> = {
   // The browser does not tell a website that was refused from an API that is away.
   unreachable: 'Cannot reach Fnara. Check your connection and try again. It looks the same when this website is not among the allowed websites of the workspace.',
   not_set_up: 'The studio cannot start: the Fnara snippet on this website has no apiUrl.',
+  ending: 'Ending the session…',
+  not_ended: 'Fnara did not answer, so the session has not ended. Try again, or close the studio: the session then runs out by itself, and guides come back with the next page load.',
+  left: 'The studio is closed. Guides come back with the next page load.',
 };
 
 export const minutesLeft = (endsAt: number) => Math.max(0, Math.ceil((endsAt - Date.now()) / 60_000));

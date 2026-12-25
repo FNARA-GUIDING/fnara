@@ -308,6 +308,21 @@ describe('core', () => {
     expect(core.events.entries).toHaveLength(1);
   });
 
+  it('loads a page that comes back again when this tab has a studio session by now', async () => {
+    const reload = vi.fn();
+    create().start(TOUR);
+    await settle();
+    dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    // A later page of this tab, opened by a studio link.
+    sessionStorage.setItem('fnara:demo:studio', 'secret');
+    vi.stubGlobal('location', { href: location.href, reload });
+    player.mockClear();
+    dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    await settle();
+    expect(reload).toHaveBeenCalledOnce();
+    expect(player).not.toHaveBeenCalled();
+  });
+
   it('the first `pageshow` of a page changes nothing', async () => {
     create().start(TOUR);
     await settle();

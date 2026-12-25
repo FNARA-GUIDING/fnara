@@ -60,6 +60,11 @@ The database keeps only SHA-256 hashes of both tokens (`builder_sessions`), and 
 
 ## On the website
 
+**What is a link.** `fnara-studio=` with a token of the right form: 43 characters of base64url (32 random bytes).
+Anything else, such as an empty one, is no link: it stays in the address, the guides show, and nothing is loaded or
+removed. Anyone can make up a token of the right form. A visitor who opens such a link loads the studio and sees "This
+link does not work", without guides, until they press "Close studio" or reload the page.
+
 **Start.** The snippet takes `fnara-studio=…` (the last one) out of the address while the page is still being read, so
 the site's router sees only its own fragment, unchanged. Keep the snippet in the `head`, before the site's scripts. The
 SDK does the same when it runs, for a bundled SDK and for an older copy of the snippet: there, a router that reads the
@@ -72,14 +77,23 @@ nonce of its own script. So `fnara-studio.js` has to be published next to `fnara
 does not load, the page works as usual. A visitor without a link never loads it.
 
 **Token.** It waits in memory until `init`, also a late one (only the first `init` counts), goes to
-`/sdk/studio/start`, and is stored nowhere. A reload before the answer came loses it: open a new link.
+`/sdk/studio/start`, and is stored nowhere. When `fnara.js` does not load, the snippet drops it. A reload before the
+answer came loses it: open a new link.
 
 **Reload.** The session token is in `sessionStorage` of the tab (`fnara:<projectKey>:studio`), so the studio goes on
-after a reload and on the next page of the website. It is removed when the session ends. A new link replaces it.
+after a reload and on the next page of the website. A page that the browser brings back from before the studio started
+(the back button) is loaded again, so it shows no guides either. The token is removed when the session ends. A new link
+replaces it, and ends the old session, only once it has worked: one that does not work leaves the running session, which
+a reload or "Close studio" brings back.
 
 **The bar** at the bottom of the page names the guide and what the element is for, shows the time left, warns in the last
-5 minutes and ends the session. It asks `/sdk/studio/guide` every minute and when the person comes back to the tab, so a
-lost access shows soon. Ending or closing it reloads the page, which then has its guides again. It is in English.
+5 minutes and ends the session. It asks `/sdk/studio/guide` every minute, when the person comes back to the tab and when
+the time seems to be up, so a lost access shows soon and a clock that jumped ends nothing. A website that renders its
+`body` anew gets the bar back within 5 seconds. It is in English.
+
+**The end.** "End session" tells the server and then loads the page again, which has its guides. When the server does
+not answer, the bar says so and keeps the session, to try again. "Close studio" then gives it up: it runs out by itself.
+Offline, the page is not loaded again, and the guides come back with the next load.
 
 **What the messages can tell.** A link that was used, has expired or was made for another allowed website all answer
 401, with one message. A website that is not allowed gets no readable answer, so it shows the same message as an API
@@ -93,6 +107,11 @@ browsers that cannot make one need `'unsafe-inline'` there, as for guides.
 
 Scripts on the website run beside the studio. They could read the session and do what it can: read this draft and set
 this one element. Use the studio on websites whose scripts you trust.
+
+The address the page was loaded with, token included, stays readable in `performance.getEntriesByType('navigation')`.
+The token is used up by then, unless the start did not get through. A window that the page opens, and a duplicated tab,
+get a copy of `sessionStorage`, so the studio runs there too, with the same session. Ending it in one ends it for all:
+the others say so at their next check.
 
 A redirect takes the fragment along. If the chosen page redirects to another website, the studio does not start, and
 scripts there could read the link, which stays unused for up to 5 minutes. Choose a page that does not redirect to another

@@ -8,7 +8,8 @@ const RETRY_MS = [1000, 2000, 4000];
 export const CHECK_MS = 60_000;
 
 export type State =
-  | { name: 'connecting' | 'bad_link' | 'ended' | 'unreachable' | 'not_set_up' }
+  /** `not_ended`: the server did not hear of the end. `left`: given up while offline, so the page was not loaded again. */
+  | { name: 'connecting' | 'bad_link' | 'ended' | 'unreachable' | 'not_set_up' | 'ending' | 'not_ended' | 'left' }
   /** `endsAt` is on the clock of this browser. */
   | { name: 'active'; studio: StudioGuide; endsAt: number };
 
@@ -69,12 +70,19 @@ export function createSession({ projectKey, apiUrl, token, storageKey }: StudioS
     set({ name: 'active', studio: { guide, slot, expiresInSeconds }, endsAt: Date.now() + expiresInSeconds * 1000 });
   }
 
+  const end = (ended: string) => post('end', { session: ended }, true);
+  /** Nothing from before may change what shows once the person asked to end. */
+  const isOver = () => closed || !session || state.name === 'ending' || state.name === 'not_ended';
+
   async function start(): Promise<void> {
     const answer = await post<StudioSession>('start', { token });
     if (closed) {
       // Closed while the answer was on its way: nobody can use this session.
-      if (answer.result === 'ok') await post('end', { session: answer.body.session }, true);
+      if (answer.result === 'ok') await end(answer.body.session);
     } else if (answer.result === 'ok') {
+      // Only now: a link that does not work leaves the session of this tab as it was.
+      const older = stored();
+      if (older) void end(older);
       keep(answer.body.session);
       active(answer.body);
     } else set({ name: answer.result === 'dead' ? 'bad_link' : 'unreachable' });
@@ -84,8 +92,7 @@ export function createSession({ projectKey, apiUrl, token, storageKey }: StudioS
   async function refresh(): Promise<void> {
     for (let tries = 0; ; tries++) {
       const answer = await post<StudioGuide>('guide', { session });
-      // Closed, or the time ran out meanwhile.
-      if (closed || !session) return;
+      if (isOver()) return;
       if (answer.result === 'ok') return active(answer.body);
       if (answer.result === 'dead') {
         keep(undefined);
@@ -94,7 +101,7 @@ export function createSession({ projectKey, apiUrl, token, storageKey }: StudioS
       const wait = RETRY_MS[tries];
       if (wait === undefined) return set({ name: 'unreachable' });
       await new Promise((resolve) => setTimeout(resolve, wait));
-      if (closed || !session) return;
+      if (isOver()) return;
     }
   }
 
@@ -109,11 +116,27 @@ export function createSession({ projectKey, apiUrl, token, storageKey }: StudioS
     }
   }
 
+  /** Loads the page again without the studio, so it has its guides. */
+  function finish(): void {
+    closed = true;
+    // Not the session of an earlier link, which a link that did not work left alone.
+    if (session) keep(undefined);
+    // Without a connection, loading the page again would show the browser's error page.
+    if (navigator.onLine) leave();
+    else show({ name: 'left' });
+  }
+
+  /** The session is forgotten only once the server has ended it. */
+  async function tryEnd(ending: string): Promise<void> {
+    set({ name: 'ending' });
+    if ((await end(ending)).result === 'later') set({ name: 'not_ended' });
+    else finish();
+  }
+
   return {
-    /** A new link wins over the session this tab may still have. */
     open(): void | Promise<void> {
+      // With a new link, the session this tab may still have waits in storage until the link worked.
       if (token === undefined) session = stored();
-      else keep(undefined);
       if (!apiUrl) return set({ name: 'not_set_up' });
       // Nothing to go on with: the session ended on another page of this tab.
       if (token === undefined && !session) return leave();
@@ -121,6 +144,7 @@ export function createSession({ projectKey, apiUrl, token, storageKey }: StudioS
       return connect();
     },
     retry(): void | Promise<void> {
+      if (state.name === 'not_ended' && session) return tryEnd(session);
       if (state.name !== 'unreachable') return;
       set({ name: 'connecting' });
       return connect();
@@ -129,28 +153,23 @@ export function createSession({ projectKey, apiUrl, token, storageKey }: StudioS
     check(): void | Promise<void> {
       if (state.name === 'active') return connect();
     },
-    /** The server ends it at the same time, so there is nothing to tell it. */
-    tick(): void {
-      if (state.name !== 'active' || Date.now() < state.endsAt) return;
-      keep(undefined);
-      set({ name: 'ended' });
+    /** Once the time is up, the server says whether it really is: the clock of this computer may have jumped. */
+    tick(): void | Promise<void> {
+      if (state.name === 'active' && Date.now() >= state.endsAt) return connect();
     },
     /** The browser brought this page back as it was. The session may have ended on a later page. */
     restored(): void | Promise<void> {
       if (session && stored() !== session) return leave();
       return this.check();
     },
-    /** Ends the session and gives the page back to its guides. */
-    async close(): Promise<void> {
-      if (closed) return;
-      closed = true;
-      const ending = session;
-      keep(undefined);
-      // It outlives the page, and the page goes only when it is answered or given up.
-      if (ending) await post('end', { session: ending }, true);
-      leave();
+    /**
+     * Ends the session and gives the page back to its guides. When the server could not be told, pressing again gives
+     * the session up: it then runs out by itself.
+     */
+    close(): void | Promise<void> {
+      if (closed || state.name === 'ending') return;
+      if (session && state.name !== 'not_ended') return tryEnd(session);
+      finish();
     },
   };
 }
-
-export type Session = ReturnType<typeof createSession>;

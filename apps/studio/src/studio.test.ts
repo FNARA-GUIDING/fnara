@@ -36,13 +36,14 @@ beforeEach(() => {
     requests.push({ path, body: JSON.parse(init.body as string), init });
     const status = answers.length > 1 ? answers.shift() : answers[0];
     if (status === undefined) throw new TypeError('Failed to fetch');
-    if (path === 'end') return new Response(null, { status: 204 });
+    if (path === 'end') return new Response(null, { status: status === 200 ? 204 : status });
     return Response.json(path === 'start' ? { session: 'secret', ...studioGuide } : studioGuide, { status });
   });
 });
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   sessionStorage.clear();
   document.body.innerHTML = '';
 });
@@ -57,13 +58,23 @@ describe('session', () => {
     expect(shown).toEqual(['connecting', 'active']);
   });
 
-  it('drops the session of an earlier link for a new one', async () => {
+  it('keeps the running session when a new link does not work, also when the studio is closed', async () => {
     sessionStorage.setItem(KEY, 'older');
     answers = [401];
-    await open().open();
-    expect(names()).toEqual(['start']);
-    expect(sessionStorage.getItem(KEY)).toBeNull();
+    const session = open();
+    await session.open();
     expect(shown.at(-1)).toBe('bad_link');
+    await session.close();
+    expect(sessionStorage.getItem(KEY)).toBe('older');
+    expect(names()).toEqual(['start']);
+    expect(leave).toHaveBeenCalledOnce();
+  });
+
+  it('replaces and ends the earlier session once a new link worked', async () => {
+    sessionStorage.setItem(KEY, 'older');
+    await open().open();
+    expect(sessionStorage.getItem(KEY)).toBe('secret');
+    expect(requests[1]).toMatchObject({ path: 'end', body: { session: 'older' } });
   });
 
   it.each([429, 500, undefined])('offers to try a start again after %s, once at a time', async (status) => {
@@ -106,16 +117,53 @@ describe('session', () => {
     expect(names()).toEqual(['start', 'guide']);
   });
 
-  it('ends when its time is up', async () => {
+  it('asks the server when the time seems to be up, and ends only when the server says so', async () => {
     const session = open();
     await session.open();
     vi.advanceTimersByTime(3_599_000);
-    session.tick();
+    await session.tick();
+    expect(names()).toEqual(['start']);
+    // The clock of the computer jumped: the server still has the session.
+    vi.advanceTimersByTime(7_200_000);
+    await session.tick();
     expect(shown.at(-1)).toBe('active');
-    vi.advanceTimersByTime(1000);
-    session.tick();
+    expect(sessionStorage.getItem(KEY)).toBe('secret');
+    answers = [401];
+    vi.advanceTimersByTime(3_600_000);
+    await session.tick();
     expect(shown.at(-1)).toBe('ended');
     expect(sessionStorage.getItem(KEY)).toBeNull();
+    expect(names()).toEqual(['start', 'guide', 'guide']);
+  });
+
+  it('keeps the session while the server did not hear of the end, and tries again', async () => {
+    const session = open();
+    await session.open();
+    answers = [503, 200];
+    const closing = session.close();
+    expect(shown.at(-1)).toBe('ending');
+    await closing;
+    expect(shown.at(-1)).toBe('not_ended');
+    expect(sessionStorage.getItem(KEY)).toBe('secret');
+    expect(leave).not.toHaveBeenCalled();
+    await session.retry();
+    expect(names()).toEqual(['start', 'end', 'end']);
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+    expect(leave).toHaveBeenCalledOnce();
+  });
+
+  it('gives the session up when the person closes all the same, and stays on the page while offline', async () => {
+    const session = open();
+    await session.open();
+    answers = [undefined];
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await session.close();
+    expect(shown.at(-1)).toBe('not_ended');
+    await session.close();
+    expect(shown.at(-1)).toBe('left');
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+    expect(leave).not.toHaveBeenCalled();
+    expect(names()).toEqual(['start', 'end']);
   });
 
   it('ends the session on the server before it leaves, and only once', async () => {
@@ -165,8 +213,11 @@ describe('bar', () => {
     const status = () => bar().querySelector('[role=status]')!.textContent;
     const endsAt = Date.now() + 3_600_000;
     view.show({ name: 'active', studio: studioGuide, endsAt });
+    // A live region has to be there before its first text.
+    expect(status()).toBe('');
+    vi.advanceTimersByTime(100);
     expect(status()).toContain('Studio open for Welcome tour');
-    vi.advanceTimersByTime(120_000);
+    vi.advanceTimersByTime(119_900);
     view.show({ name: 'active', studio: studioGuide, endsAt });
     expect(bar().textContent).toContain('58 minutes left');
     expect(status()).toContain('60 minutes left');
@@ -175,6 +226,14 @@ describe('bar', () => {
     expect(status()).toContain('This session ends in 5 minutes');
     view.show({ name: 'ended' });
     expect(status()).toContain('This session has ended');
+  });
+
+  it('comes back when the website renders its body anew', () => {
+    const view = createBar({ onRetry: () => {}, onClose: () => {} });
+    document.body.innerHTML = '';
+    expect(document.getElementById(STUDIO_ROOT_ID)).toBeNull();
+    view.restore();
+    expect(bar().querySelector('section')).not.toBeNull();
   });
 
   it('names what the element is for', () => {
