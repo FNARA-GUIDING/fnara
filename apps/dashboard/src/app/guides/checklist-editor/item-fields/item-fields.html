@@ -1,0 +1,65 @@
+@let entry = item();
+<div class="field">
+  <label for="item-title">Title</label>
+  <input #title pInputText id="item-title" autocomplete="off" maxlength="200" dir="auto" [value]="entry.title" (input)="changed.emit({ title: title.value })" />
+</div>
+<div class="field">
+  <label for="item-text">Explanation (optional)</label>
+  <textarea #text pTextarea id="item-text" rows="2" maxlength="1000" dir="auto" [value]="entry.text ?? ''" (input)="explain(text.value)"></textarea>
+</div>
+<div class="field">
+  <label for="item-action">A click on it does</label>
+  <select #action class="select" id="item-action" (change)="act($any(action.value))">
+    @for (option of actions; track option[0]) {
+      <option [value]="option[0]" [selected]="option[0] === entry.action.type">{{ option[1] }}</option>
+    }
+  </select>
+</div>
+@if (entry.action.type === 'start_flow') {
+  <app-guide-link name="item-guide" label="Guide to start" [flowId]="entry.action.flowId" (chosen)="start($event)" />
+}
+@if (entry.action.type === 'open_page') {
+  <div class="field">
+    <label for="item-page">Page</label>
+    <input
+      #page
+      pInputText
+      id="item-page"
+      dir="ltr"
+      autocomplete="off"
+      maxlength="2000"
+      placeholder="/bookings"
+      aria-describedby="item-page-hint"
+      [attr.aria-invalid]="wrongPage() || null"
+      [value]="entry.action.url"
+      (input)="openPage({ url: page.value.trim() })"
+    />
+    <p [class]="wrongPage() ? 'field-error' : 'hint'" id="item-page-hint">Use a path like /bookings or an address that starts with https://</p>
+  </div>
+  <label class="flex min-h-8 items-center gap-2.5">
+    <input #tab type="checkbox" class="size-5 shrink-0 accent-primary" [checked]="entry.action.newTab" (change)="openPage({ newTab: tab.checked })" />
+    Open in a new tab
+  </label>
+}
+<div class="field">
+  <label for="item-done">It is done when</label>
+  <select #done class="select" id="item-done" (change)="finish($any(done.value))">
+    @for (way of ways; track way[0]) {
+      <option [value]="way[0]" [selected]="way[0] === entry.doneWhen.type">{{ way[1] }}</option>
+    }
+  </select>
+</div>
+@switch (entry.doneWhen.type) {
+  @case ('flow_completed') {
+    <app-guide-link name="item-wait" label="Guide to finish" [without]="['resource_center']" [flowId]="entry.doneWhen.flowId" (chosen)="waitFor($event)" />
+    @if (waitsForAnnouncement()) {
+      <p class="hint">An announcement counts as finished only with a button that finishes it. Closing it is not enough.</p>
+    }
+  }
+  @case ('event') {
+    <app-event-field name="item" [event]="entry.doneWhen.name" [events]="events()" (written)="waitForEvent($event)" />
+  }
+  @case ('element_clicked') {
+    <app-element-input name="item" [target]="entry.doneWhen.element" (targetChange)="waitForClick($event)" />
+  }
+}
