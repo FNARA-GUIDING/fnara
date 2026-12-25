@@ -6,8 +6,8 @@
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src build.mjs",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run"
   },
   "dependencies": { "@fnara/contracts": "workspace:*", "@fnara/ui-primitives": "workspace:*" },
-  "devDependencies": { "@fnara/tsconfig": "workspace:*", "esbuild": "^0.28.2", "typescript": "~6.0.3", "vitest": "^5.1.2" }
+  "devDependencies": { "@fnara/tsconfig": "workspace:*", "esbuild": "^0.28.2", "jsdom": "^28.1.0", "typescript": "~6.0.3", "vitest": "^5.1.2" }
 }
