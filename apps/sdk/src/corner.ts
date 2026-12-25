@@ -19,9 +19,9 @@ const CSS = `
 .corner{align-items:flex-start}
 /* Margins, because align-items turns around with the reading direction and the corner does not. */
 .bottom-right{right:16px}
-.bottom-right>*{margin-left:auto}
+.corner.bottom-right>*{margin-left:auto}
 .bottom-left{left:16px}
-.bottom-left>*{margin-right:auto}
+.corner.bottom-left>*{margin-right:auto}
 .launcher{display:flex;align-items:center;gap:10px;max-width:100%;min-height:44px;padding:8px 16px;font-weight:600;border-radius:22px;color:var(--on-accent);background:var(--fnara-color-accent);box-shadow:0 0 0 1px rgba(30,20,70,.12),0 6px 18px rgba(30,20,70,.24)}
 .launcher .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .launcher:focus-visible{outline:2px solid var(--fnara-color-fg);outline-offset:2px;box-shadow:0 0 0 2px var(--fnara-color-bg)}
