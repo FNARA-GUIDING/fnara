@@ -47,6 +47,7 @@ The Release workflow folds Unreleased into a dated version entry.
 - Database: `flows` and `flow_versions` are now content items with versions, and `events` replaces `telemetry_events`. The service-role key no longer opens the tables.
 
 ### Fixed
+- SDK: a guide that was closed or completed, a ticked checklist item and an opened hotspot stay so when another tab of the same browser saves at the same moment.
 - SDK: a guide of the person before no longer records events or starts another guide for the next person after `identify` or `reset`.
 - Local stack: a browser can upload pictures. The gateway now answers the question a browser asks before an upload to another origin.
 
