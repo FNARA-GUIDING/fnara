@@ -73,7 +73,7 @@ export class Api {
       this.toasts.show('You were signed out. Sign in again.');
       await this.auth.signOut({ comeBack: true });
     }
-    throw isErrorBody(answer) ? new ApiFailure(answer) : unreachable();
+    throw isErrorBody(answer) ? new ApiFailure(answer, Number(response.headers.get('retry-after')) || undefined) : unreachable();
   }
 }
 

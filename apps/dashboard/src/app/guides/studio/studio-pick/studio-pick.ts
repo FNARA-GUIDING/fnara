@@ -64,7 +64,9 @@ export class StudioPick {
   protected readonly choice = computed((): PageChoice => {
     const websites = this.websites.hasValue() ? this.websites.value()! : [];
     const before = choiceOf(lastPage(this.current.id), websites);
-    return { website: websites[0] ?? '', subdomain: '', path: '/', ...before, ...this.changes() };
+    const choice = { website: websites[0] ?? '', subdomain: '', path: '/', ...before, ...this.changes() };
+    // Chosen, and removed since: the list shows its first one then.
+    return websites.includes(choice.website) ? choice : { ...choice, website: websites[0] ?? '', subdomain: '' };
   });
   private readonly typed = signal({ problem: '' });
   private gone = false;
@@ -97,6 +99,8 @@ export class StudioPick {
 
   protected submit(event: Event): void {
     event.preventDefault();
+    // A second press on "Opening…".
+    if (this.opening()) return;
     const address = pageAddress(this.choice());
     if ('problem' in address) return this.typed.set(address);
     rememberPage(this.current.id, address.url);

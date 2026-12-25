@@ -113,6 +113,11 @@ export class GuideEditor {
 
   /** That the draft started from. Only saving, restoring and a choice after a conflict move it. */
   private revision = 0;
+  /**
+   * The server's draft at `revision`, so what a newer one is compared with. `guide()` will not do: the answer to a rename
+   * or an action can bring a teammate's newer draft there, which this one does not build on.
+   */
+  private base!: Draft;
   private sent: Draft[] = [];
   /** The name that the typed one replaces. */
   private nameWas = '';
@@ -135,7 +140,7 @@ export class GuideEditor {
     this.draftChanged.set(false);
     this.nameChanged.set(false);
     this.conflict.set('');
-    this.revision = guide.revision;
+    this.builtOn(guide);
     this.nameWas = guide.name;
     this.nameLate = false;
 
@@ -219,7 +224,10 @@ export class GuideEditor {
     const draftWas = known?.draft;
     this.show(guide);
     // Nobody else saved in between.
-    if (guide.revision === this.revision && !this.draftChanged() && !same(draftWas, guide.draft) && !same(this.draft(), guide.draft)) this.replaceDraft(guide.draft);
+    if (guide.revision === this.revision && !this.draftChanged() && !same(draftWas, guide.draft) && !same(this.draft(), guide.draft)) {
+      this.builtOn(guide);
+      this.replaceDraft(guide.draft);
+    }
   }
 
   /**
@@ -243,7 +251,7 @@ export class GuideEditor {
           return;
         }
         // Typed on meanwhile: that stays, and is saved over the restored version.
-        this.revision = guide.revision;
+        this.builtOn(guide);
         this.sent = [];
         this.apply(guide);
         this.keep();
@@ -263,10 +271,23 @@ export class GuideEditor {
   async keepMine(): Promise<void> {
     try {
       const latest = await this.api.get<Guide>(this.path());
-      this.revision = latest.revision;
+      // A pick that the studio saved is not one of the things to write over: it goes into this version first.
+      const slot = this.awaited();
+      const element = slot ? elementAt(latest.draft, slot) : undefined;
+      const mine = this.draft();
+      const picked = slot && element?.selectors.length && !same(element, elementAt(this.base, slot)) && !this.wasSent(latest.draft);
+      const merged = picked ? withSlot(mine, slot, latest.draft) : undefined;
+      this.builtOn(latest);
       this.show(latest);
       this.conflict.set('');
       this.sent = [];
+      if (merged) {
+        const { words, undo } = this.pickNote(slot!, mine, element!);
+        this.took(element!);
+        this.draft.set(merged);
+        this.draftChanged.set(true);
+        this.toasts.show(words, undo);
+      }
       // The person chose their own version, the name included.
       this.nameWas = latest.name;
       await this.flush();
@@ -337,13 +358,18 @@ export class GuideEditor {
 
   /** Shows the server's draft in place of this one. */
   private take(guide: Guide): void {
-    this.revision = guide.revision;
+    this.builtOn(guide);
     this.replaceDraft(guide.draft);
     this.draftChanged.set(false);
     this.sent = [];
     this.problem.set('');
     this.apply(guide);
     void this.current.waiting.reload();
+  }
+
+  private builtOn({ revision, draft }: Guide): void {
+    this.revision = revision;
+    this.base = draft;
   }
 
   private replaceDraft(draft: Draft): void {
@@ -434,7 +460,7 @@ export class GuideEditor {
       if (!same(guide.draft, draft)) {
         if (this.wasSent(guide.draft)) {
           // An earlier one of ours: what was typed since goes on top.
-          this.revision = guide.revision;
+          this.builtOn(guide);
         } else {
           // The studio saved the pick while this was on its way: that stays, and the rest goes on top.
           if (!this.mergePick(guide)) throw error;
@@ -445,7 +471,7 @@ export class GuideEditor {
       }
     }
     this.sent = [];
-    this.revision = guide.revision;
+    this.builtOn(guide);
     this.show(guide);
     if (this.draft() === draft) this.draftChanged.set(false);
     if (guide.stage === 'published') void this.current.waiting.reload();
@@ -459,27 +485,23 @@ export class GuideEditor {
     const slot = this.awaited();
     if (!slot || latest.revision <= this.revision) return false;
     // What the server had when the pick was made: what we last heard, or something we sent since.
-    const known = [this.guide()!.draft, ...this.sent];
+    const known = [this.base, ...this.sent];
     const element = elementAt(latest.draft, slot);
     // Another element than the server had, and not one that we sent. Before the first pick, also the same one once more.
     const picked =
       !!element?.selectors.length &&
-      (same(element, elementAt(this.guide()!.draft, slot)) ? this.picks() === 0 && known.some((draft) => same(latest.draft, draft)) : !this.wasSent(latest.draft));
+      (same(element, elementAt(this.base, slot)) ? this.picks() === 0 && known.some((draft) => same(latest.draft, draft)) : !this.wasSent(latest.draft));
     const mine = this.draft();
     const merged = withSlot(mine, slot, latest.draft);
     if (!picked || !merged) return false;
-    // The newer action wins, and the words say what it replaced: Undo brings it back.
-    const here = elementAt(mine, slot);
-    const replaced = !same(here, this.agreed) && !same(here, element);
-    const words = replaced ? 'Element picked on your site. It replaced your change to this element.' : this.picks() ? 'Element picked again.' : 'Element picked';
+    const { words, undo } = this.pickNote(slot, mine, element);
     const alone = known.some((draft) => {
       const only = withSlot(draft, slot, latest.draft);
       return !!only && same(latest.draft, only);
     });
-    const undo = () => this.change((draft) => withSlot(draft, slot, mine) ?? draft);
     if (alone) {
       this.took(element);
-      this.revision = latest.revision;
+      this.builtOn(latest);
       this.sent = [];
       this.show(latest);
       this.draft.set(merged);
@@ -501,6 +523,16 @@ export class GuideEditor {
     this.keep();
     this.toasts.show(`${words.replace(/\.?$/, '.')} You also see what else was changed meanwhile.`, undo);
     return true;
+  }
+
+  /** What to say about a pick. The newer action wins: the words say what it replaced, and Undo brings it back. */
+  private pickNote(slot: StudioSlot, mine: Draft, element: ElementTarget): { words: string; undo: () => void } {
+    const here = elementAt(mine, slot);
+    const replaced = !same(here, this.agreed) && !same(here, element);
+    return {
+      words: replaced ? 'Element picked on your site. It replaced your change to this element.' : this.picks() ? 'Element picked again.' : 'Element picked',
+      undo: () => this.change((draft) => withSlot(draft, slot, mine) ?? draft),
+    };
   }
 
   private took(element: ElementTarget): void {

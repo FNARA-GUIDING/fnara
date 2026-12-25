@@ -37,6 +37,14 @@ describe('Api', () => {
     expect(await api.delete('/v1/x')).toBeUndefined();
   });
 
+  it('passes on how long to wait, when the answer says it', async () => {
+    const body = JSON.stringify({ code: 'too_many_requests', message: 'Wait.', fields: [], requestId: 'r' });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 429, headers: { 'retry-after': '30' } })));
+    expect((await failure(api.get('/v1/x'))).retryAfter).toBe(30);
+    answer(429, body);
+    expect((await failure(api.get('/v1/x'))).retryAfter).toBeUndefined();
+  });
+
   it('passes on what the API says', async () => {
     const fields = [{ path: 'name', message: 'Too long' }];
     answer(400, { code: 'invalid_request', message: 'Check the name.', fields, requestId: 'r' });

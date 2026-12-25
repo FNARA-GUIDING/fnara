@@ -30,9 +30,9 @@ interface Found {
  * ever existed. The cause is a word for the log, never a part of a token.
  */
 const noLink = () =>
-  new ApiError('unauthorized', 'This link has been used or has expired. Open the guide in the dashboard and choose "Open on your site" again.', { cause: 'studio_link' });
+  new ApiError('unauthorized', 'This link has been used or has expired. Open the guide in the dashboard and choose "Pick on your site" again.', { cause: 'studio_link' });
 const noSession = () =>
-  new ApiError('unauthorized', 'This studio session has ended. Open the guide in the dashboard and choose "Open on your site" again.', { cause: 'studio_session' });
+  new ApiError('unauthorized', 'This studio session has ended. Open the guide in the dashboard and choose "Pick on your site" again.', { cause: 'studio_session' });
 
 /** A session that may still be used: `s`, for token hash `$1`, project `$2` and website `$3`, of a member and a guide that is not archived. */
 const LIVE = `

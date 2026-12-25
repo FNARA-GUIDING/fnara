@@ -11,6 +11,8 @@ import { elementAt, withElement } from './slots';
 export const LOOK_EVERY_MS = 3000;
 /** After one, for the person picking again. */
 export const LOOK_AGAIN_MS = 10_000;
+/** After "too many requests" that does not say how long to wait. */
+export const BUSY_MS = 60_000;
 /** The link works for 5 minutes, and the session it starts for 60. */
 export const WAIT_MS = 65 * 60_000;
 const LIMIT = { timeout: SAVE_TIMEOUT_MS };
@@ -41,9 +43,12 @@ export class StudioWait {
   private tab: Window | null = null;
   private timer?: ReturnType<typeof setTimeout>;
   private until = 0;
+  /** The API asked to be left alone until then. */
+  private notBefore = 0;
   private looking = false;
   private left = false;
-  private readonly onFocus = () => void this.look();
+  /** The window got the focus, or the page is shown again. */
+  private readonly onBack = () => void this.look();
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
@@ -96,7 +101,7 @@ export class StudioWait {
 
   stop(problem = ''): void {
     clearTimeout(this.timer);
-    window.removeEventListener('focus', this.onFocus);
+    this.unlisten();
     if (problem) this.slot.set(this.editor.awaited());
     this.editor.watch(null);
     this.unreachable.set('');
@@ -111,21 +116,31 @@ export class StudioWait {
 
   private wait(slot: StudioSlot): void {
     this.until = Date.now() + WAIT_MS;
+    this.notBefore = 0;
     this.editor.watch(slot);
-    window.addEventListener('focus', this.onFocus);
+    window.addEventListener('focus', this.onBack);
+    document.addEventListener('visibilitychange', this.onBack);
     this.later();
+  }
+
+  private unlisten(): void {
+    window.removeEventListener('focus', this.onBack);
+    document.removeEventListener('visibilitychange', this.onBack);
   }
 
   private later(): void {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.look(), this.editor.picks() ? LOOK_AGAIN_MS : LOOK_EVERY_MS);
+    const usual = this.editor.picks() ? LOOK_AGAIN_MS : LOOK_EVERY_MS;
+    this.timer = setTimeout(() => void this.look(), Math.max(usual, this.notBefore - Date.now()));
   }
 
   private async look(): Promise<void> {
     const slot = this.editor.awaited();
-    if (!slot || this.looking) return;
-    // Quietly, after a pick.
-    if (Date.now() >= this.until) return this.stop(this.editor.picks() ? '' : 'The studio session is over, so we stopped waiting. Pick again to go on.');
+    // Nobody sees a hidden page: it looks when it is shown again.
+    if (!slot || this.looking || document.visibilityState === 'hidden') return;
+    // Looked at once more also after the time: the computer can have slept through a pick.
+    const over = Date.now() >= this.until;
+    if (!over && Date.now() < this.notBefore) return this.later();
     if (!elementAt(this.editor.draft(), slot)) return this.slotGone();
     this.looking = true;
     clearTimeout(this.timer);
@@ -140,12 +155,14 @@ export class StudioWait {
       if (this.editor.awaited() !== slot) return;
       // Deleted, or the person is out of the workspace.
       if (error instanceof ApiFailure && error.code === 'not_found') return this.stop(error.message);
+      if (error instanceof ApiFailure && error.code === 'too_many_requests') this.notBefore = Date.now() + (error.retryAfter ? error.retryAfter * 1000 : BUSY_MS);
       this.unreachable.set(failureMessage(error));
     } finally {
       this.looking = false;
-      // The pick ends the waiting.
+      // Quietly, after a pick.
+      if (over && this.editor.awaited() === slot) this.stop(this.editor.picks() ? '' : 'The studio session is over, so we stopped waiting. Pick again to go on.');
       if (this.editor.awaited()) this.later();
-      else window.removeEventListener('focus', this.onFocus);
+      else this.unlisten();
     }
   }
 

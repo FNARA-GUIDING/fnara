@@ -5,7 +5,7 @@ import type { State } from './session.js';
 /** A warning shows when this much time is left. */
 export const WARN_MINUTES = 5;
 
-const AGAIN = 'Open the guide in the dashboard and choose “Open on your site” again.';
+const AGAIN = 'Open the guide in the dashboard and choose “Pick on your site” again.';
 
 export const MESSAGES: Record<Exclude<State['name'], 'active'>, string> = {
   connecting: 'Opening the studio…',

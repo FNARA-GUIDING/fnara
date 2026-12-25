@@ -96,6 +96,9 @@
     <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
       <p class="hint">You can pick again in the studio: it shows here too.</p>
       <button pButton type="button" size="small" severity="secondary" [text]="true" (click)="stop()">Stop waiting</button>
+      @if (studio.unreachable()) {
+        <p class="w-full text-small text-danger-ink">{{ studio.unreachable() }}</p>
+      }
     </div>
   }
   @if (problem()) {

@@ -8,7 +8,11 @@ export class ApiFailure extends Error {
   /** For `invalid_input`: what to correct. */
   readonly fields: ApiErrorField[];
 
-  constructor({ code, message, fields }: Omit<ApiErrorBody, 'code'> & { code: ApiFailure['code'] }) {
+  constructor(
+    { code, message, fields }: Omit<ApiErrorBody, 'code'> & { code: ApiFailure['code'] },
+    /** Seconds, when the answer said how long to wait before asking again. */
+    readonly retryAfter?: number,
+  ) {
     super(message);
     this.code = code;
     this.fields = fields;

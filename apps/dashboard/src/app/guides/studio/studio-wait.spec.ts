@@ -6,7 +6,7 @@ import { Api } from '../../core/api/api';
 import { ApiFailure } from '../../core/api/api-failure';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
 import { type Draft, GuideEditor } from '../guide-editor';
-import { LOOK_AGAIN_MS, LOOK_EVERY_MS, StudioWait } from './studio-wait';
+import { BUSY_MS, LOOK_AGAIN_MS, LOOK_EVERY_MS, StudioWait, WAIT_MS } from './studio-wait';
 
 const slot: StudioSlot = { kind: 'step', stepId: 's', field: 'element' };
 
@@ -80,6 +80,114 @@ describe('StudioWait', () => {
     editor.takePick.mockImplementation(async () => editor.picks.set(1));
     await vi.advanceTimersByTimeAsync(LOOK_EVERY_MS);
     await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS - 1);
+    expect(api.get).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
+
+  const later = <T>() => {
+    let resolve!: (value: T) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<T>((yes, no) => ([resolve, reject] = [yes, no]));
+    return { promise, resolve, reject };
+  };
+  const link = { url: 'https://app.example/#fnara-studio=t' };
+  const opening = () => studio.open(slot, 'https://app.example/');
+
+  it('asks for no link when the page was left while it saved', async () => {
+    const saving = later<boolean>();
+    const flush = vi.spyOn(editor, 'flush').mockReturnValue(saving.promise);
+    api.post.mockClear();
+    const done = opening();
+    TestBed.resetTestingModule();
+    saving.resolve(true);
+    await done;
+    expect(flush).toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('opens nothing when the page was left while the link was made', async () => {
+    const made = later<typeof link>();
+    api.post.mockReturnValueOnce(made.promise);
+    tab.location.replace.mockClear();
+    const done = opening();
+    await vi.advanceTimersByTimeAsync(0);
+    TestBed.resetTestingModule();
+    made.resolve(link);
+    await done;
+    expect(tab.location.replace).not.toHaveBeenCalled();
+    expect(editor.awaited()).toBeNull();
+  });
+
+  it('says it when the tab was closed before the link was there, and does not wait', async () => {
+    tab.location.replace.mockClear();
+    tab.closed = true;
+    await opening();
+    tab.closed = false;
+    expect(studio.problem()).toContain('The tab was closed');
+    expect(tab.location.replace).not.toHaveBeenCalled();
+    expect(editor.awaited()).toBeNull();
+  });
+
+  it('stops when the guide was archived', async () => {
+    await opening();
+    api.get.mockResolvedValue({ stage: 'archived' });
+    editor.takePick.mockClear();
+    await vi.advanceTimersByTimeAsync(LOOK_EVERY_MS);
+    expect(studio.problem()).toContain('archived');
+    expect(editor.awaited()).toBeNull();
+    expect(editor.takePick).not.toHaveBeenCalled();
+  });
+
+  it.each(['answer', 'error'])('drops an %s that arrives after “Stop waiting”', async (what) => {
+    await opening();
+    const asked = later<unknown>();
+    api.get.mockReturnValue(asked.promise);
+    editor.takePick.mockClear();
+    await vi.advanceTimersByTimeAsync(LOOK_EVERY_MS);
+    studio.stop();
+    if (what === 'answer') asked.resolve({ stage: 'draft' });
+    else asked.reject(new ApiFailure({ code: 'unreachable', message: 'Away.', fields: [] }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.takePick).not.toHaveBeenCalled();
+    expect(studio.unreachable()).toBe('');
+  });
+
+  it('looks once more when the time is over, as after a sleep, and then stops', async () => {
+    await opening();
+    api.get.mockResolvedValue({ stage: 'draft' });
+    editor.takePick.mockClear().mockImplementation(async () => undefined);
+    vi.setSystemTime(Date.now() + WAIT_MS + 1);
+    window.dispatchEvent(new Event('focus'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.takePick).toHaveBeenCalledTimes(1);
+    expect(editor.awaited()).toBeNull();
+    expect(studio.problem()).toContain('session is over');
+  });
+
+  it('does not ask while the page is hidden, and looks at once when it is shown again', async () => {
+    await opening();
+    api.get.mockResolvedValue({ stage: 'draft' });
+    editor.takePick.mockImplementation(async () => undefined);
+    const shown = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await vi.advanceTimersByTimeAsync(LOOK_EVERY_MS * 5);
+    expect(api.get).not.toHaveBeenCalled();
+    shown.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.get).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['as long as it says', 30, 30_000],
+    ['a minute when it does not say', undefined, BUSY_MS],
+  ])('after “too many requests” waits %s, also on the focus', async (_, retryAfter, pause) => {
+    await opening();
+    api.get.mockRejectedValueOnce(new ApiFailure({ code: 'too_many_requests', message: 'Too many.', fields: [] }, retryAfter)).mockResolvedValue({ stage: 'draft' });
+    editor.takePick.mockImplementation(async () => undefined);
+    await vi.advanceTimersByTimeAsync(LOOK_EVERY_MS);
+    window.dispatchEvent(new Event('focus'));
+    await vi.advanceTimersByTimeAsync(pause - 1);
     expect(api.get).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(api.get).toHaveBeenCalledTimes(2);

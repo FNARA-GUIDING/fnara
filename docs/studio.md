@@ -29,7 +29,8 @@ While it waits, the dashboard reads the guide every 3 seconds and when its windo
 the person presses "Stop waiting" or leaves the guide, or gets a new link. After the first pick it looks every 10
 seconds, because the studio offers "Pick again". It takes the element of the slot into the
 editor and keeps what was typed meanwhile, also when an autosave runs into the pick. When something else was saved too
-and there are unsaved changes, the person chooses, as after any save.
+and there are unsaved changes, the person chooses, as after any save; "Keep my changes" takes the pick along.
+A teammate who changes that element by hand meanwhile looks the same as a pick, and is taken as one.
 
 A pick is newer than what the person typed for that element before it arrived: it replaces that, the message says so, and
 Undo brings it back. When the guide no longer asks for the element, the dashboard stops looking and says so.

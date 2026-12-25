@@ -388,3 +388,44 @@ test('an archived guide cannot be opened', async ({ page }) => {
   await button(page, 'Pick on your site').click({ force: true });
   await expect(page.getByRole('button', { name: 'Open in a new tab' })).toHaveCount(0);
 });
+
+test('a second press on “Opening…” leaves the form as it is', async ({ page }) => {
+  let go!: () => void;
+  const backend = await open(page, (it) => void (it.held = new Promise((resolve) => (go = resolve))));
+  await page.getByLabel('Priority').fill('60');
+  await page.getByLabel('Priority').press('Tab');
+  await openSite(page);
+  await button(page, 'Opening…').click({ force: true });
+  // Drawn after the press.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(page.getByLabel('Page', { exact: true })).toBeVisible();
+  go();
+  await expect(waiting(page)).toBeVisible();
+  expect(backend.links).toHaveLength(1);
+});
+
+test('a website that was removed since it was chosen is not asked for', async ({ page }) => {
+  const other = 'https://old.tidemark.example';
+  const backend = await open(page, (it) => void (it.allowed = [app, other]));
+  await button(page, 'Pick on your site').click();
+  await page.getByLabel('Website').selectOption(other);
+  await button(page, 'Cancel').click();
+  backend.allowed = [app];
+  await button(page, 'Pick on your site').click();
+  await expect(page.getByLabel('Website')).toHaveValue(app);
+  const popup = page.waitForEvent('popup');
+  await button(page, 'Open in a new tab').click();
+  await (await popup).waitForURL(/fnara-studio/);
+  expect(backend.links.map(({ body }) => body.pageUrl)).toEqual([`${app}/`]);
+});
+
+test('says after a pick too when it cannot look for the next one', async ({ page }) => {
+  const backend = await open(page);
+  await openSite(page);
+  backend.pick();
+  await comeBack(page);
+  await expect(page.getByText('You can pick again in the studio')).toBeVisible();
+  backend.down = true;
+  await comeBack(page);
+  await expect(page.getByText('We could not reach the server.')).toBeVisible();
+});

@@ -150,7 +150,7 @@ describe('the start of a session', () => {
     await workspace.admin.query('update builder_sessions set expires_at = now() where token_hash = $1', [hashToken(expired.token)]);
     const never = await start('never-existed');
     expect(never.status).toBe(401);
-    expect(never.body.message).toContain('Open on your site');
+    expect(never.body.message).toContain('Pick on your site');
     expect(await start(used.token)).toEqual(never);
     expect(await start(expired.token)).toEqual(never);
     // A session token is no link.

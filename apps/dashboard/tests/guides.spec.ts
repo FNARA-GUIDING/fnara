@@ -143,7 +143,7 @@ test('the guide page shows name, status, tabs, save state and what to do', async
   await start(page, `guides/${welcome}`);
   await expect(page.getByLabel('Guide name')).toHaveValue('Welcome to Tidemark');
   await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toHaveText('Saved 2 hours ago');
-  await expect(page.getByRole('link', { name: 'Open on your site' })).toHaveAttribute('href', tidemark.website);
+  await expect(page.getByRole('link', { name: 'View your site' })).toHaveAttribute('href', tidemark.website);
   const sections = page.getByRole('navigation', { name: 'Guide sections' });
   await expect(sections.getByRole('link')).toHaveText(['Content', 'Audience and timing', 'Languages', 'Results', 'History']);
   await sections.getByRole('link', { name: 'Results' }).press('Enter');
@@ -351,10 +351,10 @@ test('publishing from History waits until the person has chosen a version', asyn
   await expect(page.getByRole('dialog', { name: 'Publish changes' })).toBeVisible();
 });
 
-test('Open on your site never leads to another site', async ({ page }) => {
+test('View your site never leads to another site', async ({ page }) => {
   const backend = await new Backend().signIn(page);
   backend.guides = guides();
-  const link = page.getByRole('link', { name: 'Open on your site' });
+  const link = page.getByRole('link', { name: 'View your site' });
   for (const [value, href] of [
     ['/settings', `${tidemark.website}/settings`],
     ['/\t/evil.example', tidemark.website],
@@ -598,7 +598,7 @@ test('a guide with an old draft without targeting still opens', async ({ page })
   delete backend.guides[0]!.draft['targeting'];
   await page.goto(at(tidemark, `guides/${welcome}`));
   await expect(page.getByLabel('Guide name')).toHaveValue('Welcome to Tidemark');
-  await expect(page.getByRole('link', { name: 'Open on your site' })).toHaveAttribute('href', tidemark.website);
+  await expect(page.getByRole('link', { name: 'View your site' })).toHaveAttribute('href', tidemark.website);
 });
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {

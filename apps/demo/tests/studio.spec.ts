@@ -121,7 +121,7 @@ test('a used link says how to open a new one, and closing gives the guides back'
   api.tokenUsed = true;
   await page.goto(`/home#fnara-studio=${TOKEN}`);
   await expect(studioBar(page)).toContainText('This link does not work');
-  await expect(studioBar(page)).toContainText('Open on your site');
+  await expect(studioBar(page)).toContainText('Pick on your site');
   await expect(studioBar(page).getByRole('button', { name: 'Try again' })).toBeHidden();
   expect(await stored(page)).toBeNull();
 

@@ -735,6 +735,109 @@ describe('GuideEditor, while the studio is open', () => {
     expect(trigger(editor.draft())).toEqual(element('#typed'));
   });
 
+  const withTheirs = (draft: Guide['draft']) => ({ ...draft, content: { thankYou: 'Theirs', questions: [] } }) as unknown as Guide['draft'];
+  /** A rename, or an action such as publish: its answer brings the server's newest draft to `guide()`. */
+  const renamed = async (editor: GuideEditor) => {
+    editor.rename('New name');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+  };
+  const published = async (editor: GuideEditor) => editor.apply(await server.get());
+
+  describe.each([
+    ['a rename', renamed],
+    ['an action', published],
+  ])('after the answer to %s', (_, answer) => {
+    it('asks about a teammate’s change, instead of taking it for a pick and writing over it', async () => {
+      const editor = await open();
+      await pick(editor, '#first');
+      editor.watch({ kind: 'trigger' });
+      server.teammate(withTheirs(server.guide.draft));
+      await answer(editor);
+      editor.change(() => starts(element('#first'), 5));
+      vi.mocked(toasts.show).mockClear();
+      await editor.takePick(await server.get());
+      expect(editor.picks()).toBe(0);
+      expect(toasts.show).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+      expect(editor.conflict()).toContain('saved this guide');
+      expect(title(server.guide.draft)).toBe('Theirs');
+    });
+
+    it('still takes a second pick', async () => {
+      const editor = await open();
+      await pick(editor, '#first');
+      server.teammate(starts(element('#second')), 'Me');
+      await answer(editor);
+      await editor.takePick(await server.get());
+      expect(editor.picks()).toBe(2);
+      expect(trigger(editor.draft())).toEqual(element('#second'));
+    });
+  });
+
+  /** Waiting, with something typed that is not saved, while the pick and a teammate's change arrive. */
+  const inConflict = async () => {
+    const editor = await open();
+    editor.change(() => starts(nothing, 5));
+    server.teammate(withTheirs(starts(element('#new'))));
+    await editor.takePick(await server.get());
+    expect(editor.conflict()).not.toBe('');
+    return editor;
+  };
+
+  it('keeps the pick with “Keep my changes”, says so, and can undo it', async () => {
+    const editor = await inConflict();
+    await editor.keepMine();
+    expect(trigger(server.guide.draft)).toEqual(element('#new'));
+    expect(wait(server.guide.draft)).toBe(5);
+    expect(title(server.guide.draft)).toBe('Thanks');
+    expect(editor.picks()).toBe(1);
+    expect(said()).toBe('Element picked');
+    vi.mocked(toasts.show).mock.lastCall![1]!();
+    expect(trigger(editor.draft())).toEqual(nothing);
+  });
+
+  it('counts the pick as arrived when their version is loaded', async () => {
+    const editor = await inConflict();
+    await editor.takeTheirs();
+    expect(editor.picks()).toBe(1);
+  });
+
+  it('takes a pick only after the save that is under way', async () => {
+    const editor = await open();
+    let answer!: () => void;
+    const put = server.put;
+    server.put = async (path, body) => {
+      const saved = await put(path, body);
+      await new Promise<void>((resolve) => (answer = resolve));
+      return saved;
+    };
+    editor.change(() => starts(nothing, 5));
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    server.teammate(starts(element('#new'), 5), 'Me');
+    const taken = editor.takePick(await server.get());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.picks()).toBe(0);
+    answer();
+    await taken;
+    server.put = put;
+    editor.change(() => starts(element('#new'), 6));
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(editor.conflict()).toBe('');
+    expect(wait(server.guide.draft)).toBe(6);
+  });
+
+  it('takes a pick on top of its own save, whose answer got lost', async () => {
+    const editor = await open();
+    server.loseAnswer = true;
+    editor.change(() => starts(nothing, 5));
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    server.teammate(starts(element('#new'), 5), 'Me');
+    await editor.takePick(await server.get());
+    expect(editor.conflict()).toBe('');
+    expect(editor.picks()).toBe(1);
+    expect(trigger(editor.draft())).toEqual(element('#new'));
+  });
+
   it('goes on waiting when the newer draft holds no pick', async () => {
     const editor = await open();
     server.teammate(starts(nothing, 9));
