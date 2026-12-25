@@ -71,6 +71,29 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
+describe('a step without blocks', () => {
+  const dialogs = () => root.querySelectorAll('dialog').length;
+
+  it('ends the tour, with nothing shown and nothing reported', async () => {
+    play([step('one', { blocks: [] }), step('two')]);
+    await wait();
+    expect(events).toEqual([]);
+    expect(saveSteps).not.toHaveBeenCalled();
+    expect(ended).toHaveBeenCalledOnce();
+    expect(dialogs()).toBe(0);
+  });
+
+  it('ends a tour that is under way, without counting it as finished or dismissed', async () => {
+    play([step('one'), step('two', { blocks: [] })]);
+    await wait();
+    click();
+    await wait();
+    expect(summary()).toEqual(['guide_shown', 'step_viewed one']);
+    expect(ended).toHaveBeenCalledOnce();
+    expect(dialogs()).toBe(0);
+  });
+});
+
 describe('a tour reports', () => {
   it('that it was shown, each step, and that it was completed', async () => {
     play([step('one'), step('two')]);
