@@ -14,6 +14,7 @@ export function studioAddress(page: URL, token: string): string {
   const address = new URL(page);
   const [own = ''] = address.hash.slice(1).split(':~:');
   const kept = own.split('&').filter((part) => !part.startsWith(FRAGMENT)).join('&');
-  address.hash = kept ? `${kept}&${FRAGMENT}${token}` : FRAGMENT + token;
+  // The setter takes one leading `#` away, so one of ours goes in front: the site's fragment can start with its own.
+  address.hash = '#' + (kept ? `${kept}&${FRAGMENT}${token}` : FRAGMENT + token);
   return address.href;
 }

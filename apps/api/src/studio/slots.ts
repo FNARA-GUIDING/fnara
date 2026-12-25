@@ -10,7 +10,10 @@ interface Parts {
   };
 }
 
-/** A copy of the draft with only the element of the slot changed. Undefined when the guide has no such slot (any more). */
+/**
+ * A copy of the draft with the element of the slot changed, and nothing else, except that a centered step that pointed at
+ * nothing gets the placement `auto`. Undefined when the guide has no such slot (any more).
+ */
 export function setElement(type: FlowType, draft: object, slot: StudioSlot, element: ElementTarget): object | undefined {
   const copy = structuredClone(draft) as Parts;
   const { targeting, content } = copy;

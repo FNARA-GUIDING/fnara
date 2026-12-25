@@ -18,6 +18,7 @@ describe('the address to open', () => {
   it('keeps the fragment of the site exactly', () => {
     expect(opened('https://app.example.com/#/r?x=1&&y=2')).toBe('https://app.example.com/#/r?x=1&&y=2&fnara-studio=T');
     expect(opened('https://app.example.com/#a&')).toBe('https://app.example.com/#a&&fnara-studio=T');
+    expect(opened('https://app.example.com/##a')).toBe('https://app.example.com/##a&fnara-studio=T');
     expect(opened('https://app.example.com/#a&fnara-studio=old&&b')).toBe('https://app.example.com/#a&&b&fnara-studio=T');
   });
 
