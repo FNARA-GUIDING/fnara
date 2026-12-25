@@ -66,7 +66,8 @@
   @if (selected(); as step) {
     <!-- A focused field is brought below the preview that stays at the top. -->
     <app-panel class="[&_:is(input,textarea,select,button,[contenteditable],[tabindex])]:scroll-mt-(--covered,8rem)!" [style.--covered.px]="preview.covered()" [heading]="'Step ' + (index() + 1) + ' of ' + steps().length">
-      <app-block-editor tour [message]="step.id + ' ' + editor.draftReplaced()" [blocks]="blocks()" [guides]="otherGuides()" [guidesState]="guidesState()" (retryGuides)="retryGuides()" (blocksChange)="setBlocks(step.id, $event)" />
+      <app-block-editor tour [message]="step.id + ' ' + editor.draftReplaced()" [blocks]="blocks()" [guides]="otherGuides()" [guidesState]="guidesState()" (retryGuides)="retryGuides()" (blocksChange)="setBlocks(step.id, $event)" [choosePicture]="choosePicture" />
     </app-panel>
   }
 </app-editor-frame>
+<app-picture-dialog />

@@ -6,9 +6,11 @@ import { ButtonModule } from 'primeng/button';
 import { Api } from '../../core/api/api';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
 import { BlockEditor } from '../../ui/block-editor/block-editor';
+import { DOUBLE_PRESS_MS } from '../../ui/double-press';
 import { EditorFrame } from '../../ui/editor-frame/editor-frame';
 import { Icon } from '../../ui/icon/icon';
 import { Panel } from '../../ui/panel/panel';
+import { PictureDialog } from '../../ui/picture-dialog/picture-dialog';
 import { type Toast, Toasts } from '../../ui/toasts/toasts';
 import { type Draft, GuideEditor } from '../guide-editor';
 import { StepSettings } from './step-settings/step-settings';
@@ -16,14 +18,17 @@ import { TourSettings } from './step-settings/tour-settings';
 import { TourPreview } from './tour-preview/tour-preview';
 import { type StepChange, MAX_STEPS, changeStep, copyStep, insertStep, moveStep, newStep, stepName } from './steps';
 
-/** Two taps this close together are one double tap, also where the browser does not count them as one. */
-const DOUBLE_PRESS_MS = 500;
+/**
+ * The widest a tour card shows a picture, for screens with two pixels in each direction: the widest card of the SDK
+ * (`WIDTHS` in its `tour-card.ts`, 640) without the padding on both sides (`.body` in its `layer.ts`, 18).
+ */
+const PICTURE_WIDTH = (640 - 2 * 18) * 2;
 
 /** The steps of a tour and what each one holds. Everything is in the draft, so the guide page saves it. */
 @Component({
   selector: 'app-tour-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BlockEditor, ButtonModule, DragDropModule, EditorFrame, Icon, Panel, StepSettings, TourPreview, TourSettings],
+  imports: [BlockEditor, ButtonModule, DragDropModule, EditorFrame, Icon, Panel, PictureDialog, StepSettings, TourPreview, TourSettings],
   templateUrl: './tour-editor.html',
   host: { class: 'block min-w-0' },
 })
@@ -66,6 +71,8 @@ export class TourEditor {
 
   protected readonly guidesState = computed(() => (this.guideList.isLoading() ? 'loading' : this.guideList.error() ? 'failed' : 'ready'));
   private readonly frame = viewChild.required(EditorFrame);
+  private readonly pictures = viewChild.required(PictureDialog);
+  protected readonly choosePicture = () => this.pictures().ask(PICTURE_WIDTH);
 
   /** The time stamp of the press that deleted the last step. */
   private deletedAt = -Infinity;
@@ -145,7 +152,7 @@ export class TourEditor {
     // At the end of the list the other arrow is the one that still works.
     const isAtEnd = by < 0 ? to === 0 : to === this.steps().length - 1;
     this.afterRender(() => {
-      this.frame().holdInPlace(arrow(by), was);
+      this.frame().holdInPlace(arrow(by), was, event.timeStamp);
       const next = arrow(isAtEnd ? (-by as -1 | 1) : by);
       // Moving the element can take the focus away.
       next.focus({ preventScroll: true });

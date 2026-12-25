@@ -3,6 +3,7 @@ import type { TourContent, TourStep } from '@fnara/contracts';
 import { checkGuideDraft, finishedGuideSchemas } from '@fnara/contracts/schemas';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Backend, at, guides, tidemark } from './backend';
+import { pressTime } from './press-time';
 
 const tour = '00000000-0000-0000-0000-0000000000a1';
 const targeting = { pages: [], people: { match: 'all', rules: [] }, trigger: { type: 'page_load' }, repeat: 'once', delaySeconds: 0, priority: 50 };
@@ -157,7 +158,7 @@ test('blocks are edited without losing the other fields of the step, and a pictu
   const backend = await open(page);
   await choose(rows(page).nth(1));
   await button(page, 'Add block').click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Title', 'Text', 'Video', 'Button', 'Line']);
+  await expect(page.getByRole('menuitem')).toHaveText(['Title', 'Text', 'Picture', 'Video', 'Button', 'Line']);
   await page.getByRole('menuitem', { name: 'Text' }).click();
   // By role: the menu item of the same name may still be on its way out.
   await page.getByRole('textbox', { name: 'Text', exact: true }).fill('Every boat has a place.');
@@ -402,6 +403,7 @@ for (const [width, height] of [[1280, 800], [390, 600]] as const) {
     // Its editor is on the page, and with it anything that scrolls there.
     await expect(stepHeading(page, 'Step 3 of 30')).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 0));
+    await pressTime(page);
     const box = (await button(page, 'Move step up').boundingBox())!;
     // Near its far corner: that is where a row's own button comes to lie, past the grip and the gap.
     const press = () => page.mouse.click(box.x + box.width - 4, box.y + box.height - 4);
@@ -418,6 +420,35 @@ for (const [width, height] of [[1280, 800], [390, 600]] as const) {
     const there = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)!.closest('[data-step]')!.textContent!.trim(), at);
     await press();
     await expect(page.locator('app-tour-editor [data-step][aria-current]')).toHaveText(there);
+  });
+}
+
+for (const [wait, taken] of [
+  [990, false],
+  [1010, true],
+] as const) {
+  test(`a press ${wait} ms after an arrow moved away is ${taken ? 'taken as it is' : 'still meant for the arrow'}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, { ...three(), steps: ['One', 'Two', 'Three', 'Four'].map((title, i) => plain(`s${i}`, title)) });
+    await choose(rows(page).nth(1));
+    await expect(stepHeading(page, 'Step 2 of 4')).toBeVisible();
+    const setTime = await pressTime(page);
+    const box = (await button(page, 'Move step up').boundingBox())!;
+    const at = { x: box.x + box.width - 4, y: box.y + box.height - 4 };
+    await page.mouse.click(at.x, at.y);
+    await expect(rows(page).first()).toContainText('Two');
+    await page.getByRole('button', { name: 'Title: Two' }).click();
+    await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Second');
+    const there = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)!.closest('[data-step]')!.textContent!.trim(), at);
+    await setTime(10_000 + wait);
+    await page.mouse.click(at.x, at.y);
+    await drawn(page);
+    const current = page.locator('app-tour-editor [data-step][aria-current]');
+    if (taken) await expect(current).toHaveText(there);
+    else {
+      expect(there).not.toContain('Second');
+      await expect(current).toContainText('Second');
+    }
   });
 }
 
