@@ -59,6 +59,8 @@ export function renderBlocks(blocks: Block[], path: string, { translate, main, w
     } else if (block.type === 'image') {
       const element = el('img');
       element.alt = block.alt && write(element, 'alt', block.alt);
+      // It shows its description then, which may not run under the close button.
+      element.onerror = () => (element.className = 'broken');
       element.src = block.url;
       parts.push(element);
     } else {

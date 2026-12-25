@@ -11,6 +11,7 @@ import { type WebsiteCheck, WEBSITE_CHECK } from '../http/cors.js';
 import { RELEASE_POLL_MS } from '../releases/release-worker.js';
 import { SUMMARIZE_EVERY_MS } from '../results/summarizer.js';
 import { type Limits, LIMITS } from '../sdk/rate-limits.js';
+import { STUDIO_LIMITS, type StudioLimitValues } from '../studio/studio-limits.js';
 
 interface Options {
   controllers?: Type[];
@@ -19,6 +20,7 @@ interface Options {
   mayCallSdk?: WebsiteCheck;
   limits?: Limits;
   emailLimits?: EmailLimitValues;
+  studioLimits?: StudioLimitValues;
   /** Builds releases by itself. Otherwise a test calls `ReleaseWorker.run`. */
   releasePollMs?: number;
 }
@@ -26,7 +28,7 @@ interface Options {
 /** The real application on a free port, with extra controllers. */
 export async function startApp(
   env: Env,
-  { controllers = [], database, mayCallSdk, limits, emailLimits, releasePollMs = 0 }: Options = {},
+  { controllers = [], database, mayCallSdk, limits, emailLimits, studioLimits, releasePollMs = 0 }: Options = {},
 ) {
   const builder = Test.createTestingModule({ imports: [AppModule.with(env)], controllers })
     .overrideProvider(RELEASE_POLL_MS).useValue(releasePollMs)
@@ -36,6 +38,7 @@ export async function startApp(
   if (mayCallSdk) builder.overrideProvider(WEBSITE_CHECK).useValue(mayCallSdk);
   if (limits) builder.overrideProvider(LIMITS).useValue(limits);
   if (emailLimits) builder.overrideProvider(EMAIL_LIMITS).useValue(emailLimits);
+  if (studioLimits) builder.overrideProvider(STUDIO_LIMITS).useValue(studioLimits);
   const app = (await builder.compile()).createNestApplication<NestExpressApplication>({ logger: new AppLogger({ json: true }) });
   configureApp(app);
   await app.listen(0, '127.0.0.1');
