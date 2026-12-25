@@ -618,6 +618,7 @@ test('the focus comes to the heading when the list moves the row that has it', a
   await main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' }).click();
   await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
   await expect(toast(page)).toContainText('Changes discarded');
+  await expect(dialog(page)).toHaveCount(0);
   await expect(box(page, 'Welcome to Tidemark')).toBeEnabled();
   await box(page, 'Welcome to Tidemark').focus();
   await expect(box(page, 'Welcome to Tidemark')).toBeFocused();
@@ -634,8 +635,10 @@ test('a person who clicked beside the list keeps the focus there when an answer 
   await main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' }).click();
   await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
   await expect(toast(page)).toContainText('Changes discarded');
+  await expect(dialog(page)).toHaveCount(0);
   await expect(box(page, 'Welcome to Tidemark')).toBeEnabled();
   await box(page, 'Welcome to Tidemark').focus();
+  await expect(box(page, 'Welcome to Tidemark')).toBeFocused();
   await page.getByText('Edits wait here until you publish them.').click();
   await expect(box(page, 'Welcome to Tidemark')).not.toBeFocused();
   go();
