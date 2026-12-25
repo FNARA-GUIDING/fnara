@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { TourContent, TourStep } from '@fnara/contracts';
 import { checkGuideDraft, finishedGuideSchemas } from '@fnara/contracts/schemas';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Backend, at, guides, tidemark } from './backend';
 
 const tour = '00000000-0000-0000-0000-0000000000a1';
@@ -60,6 +60,16 @@ const blocks = (page: Page) => page.locator('app-block-editor li > button');
 const toast = (page: Page) => page.locator('app-toast');
 const announced = (page: Page) => page.locator('.cdk-live-announcer-element');
 const state = (page: Page) => page.locator('app-guide-page [role=status]');
+/**
+ * Clicks a step or a block, and waits until it is the chosen one. Until then, buttons such as Delete step and Remove
+ * are still those of the one before, and a slow machine would press them.
+ */
+const choose = async (item: Locator) => {
+  await item.click();
+  await expect(item.and(item.page().locator('[aria-current], [aria-expanded=true]'))).toBeVisible();
+};
+/** Waits until what the last press changed is on the page: Angular renders in the next frame or timer. */
+const drawn = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done))));
 const savable = (backend: TourBackend) => expect(checkGuideDraft('tour', backend.guides[0]!.draft)).toEqual([]);
 
 test('a step is added, duplicated, deleted and brought back, with the focus on it', async ({ page }) => {
@@ -77,7 +87,7 @@ test('a step is added, duplicated, deleted and brought back, with the focus on i
   const added = backend.steps()[3]!;
   expect(added).toMatchObject({ placement: 'center', size: 'medium', dim: true, advance: { type: 'button' }, onMissing: 'wait' });
 
-  await rows(page).nth(1).click();
+  await choose(rows(page).nth(1));
   await button(page, 'Duplicate step').press('Enter');
   await expect(rows(page).nth(2)).toBeFocused();
   await names(page).toEqual(['Welcome', 'Pick a boat', 'Pick a boat', 'All set', 'No text yet']);
@@ -98,7 +108,7 @@ test('a step is added, duplicated, deleted and brought back, with the focus on i
   await expect(rows(page).nth(2)).toBeFocused();
   await expect(rows(page).nth(2)).toHaveAttribute('aria-current', 'step');
   // Edits made after the delete stay.
-  await blocks(page).first().click();
+  await choose(blocks(page).first());
   await page.getByLabel('Title', { exact: true }).fill('Finished');
   await toast(page).getByRole('button', { name: 'Undo' }).click();
   await names(page).toEqual(['Welcome', 'Pick a boat', 'Pick a boat', 'Finished', 'No text yet']);
@@ -109,7 +119,7 @@ test('a step is added, duplicated, deleted and brought back, with the focus on i
   expect(backend.content()).toMatchObject({ showProgress: false, showBack: true });
 
   // The last one of the list: the one before it gets the focus.
-  await rows(page).last().click();
+  await choose(rows(page).last());
   await button(page, 'Delete step').click();
   await expect(rows(page).last()).toBeFocused();
   await names(page).toEqual(['Welcome', 'Pick a boat', 'Pick a boat', 'Finished']);
@@ -145,11 +155,12 @@ test('steps move by keyboard and by dragging, and both are announced', async ({ 
 
 test('blocks are edited without losing the other fields of the step, and a picture stays', async ({ page }) => {
   const backend = await open(page);
-  await rows(page).nth(1).click();
+  await choose(rows(page).nth(1));
   await button(page, 'Add block').click();
   await expect(page.getByRole('menuitem')).toHaveText(['Title', 'Text', 'Video', 'Button', 'Line']);
   await page.getByRole('menuitem', { name: 'Text' }).click();
-  await page.getByLabel('Text', { exact: true }).fill('Every boat has a place.');
+  // By role: the menu item of the same name may still be on its way out.
+  await page.getByRole('textbox', { name: 'Text', exact: true }).fill('Every boat has a place.');
   await button(page, 'Add block').click();
   await page.getByRole('menuitem', { name: 'Video' }).click();
   await page.getByLabel('YouTube address').fill('https://youtu.be/dQw4w9WgXcQ');
@@ -176,23 +187,23 @@ test('blocks are edited without losing the other fields of the step, and a pictu
   expect(finishedGuideSchemas.tour.safeParse(backend.guides[0]!.draft).error).toBeUndefined();
 
   // A removed block comes back in its place, with the focus.
-  await blocks(page).nth(1).click();
+  await choose(blocks(page).nth(1));
   await button(page, 'Remove').click();
   await expect(blocks(page)).toHaveCount(5);
   await toast(page).getByRole('button', { name: 'Undo' }).click();
   await expect(blocks(page).nth(1)).toBeFocused();
   await expect(blocks(page)).toHaveCount(6);
   // Undo of a block does not reach another step.
-  await blocks(page).nth(4).click();
+  await choose(blocks(page).nth(4));
   await button(page, 'Remove').click();
   await expect(toast(page)).toContainText('Block removed');
-  await rows(page).first().click();
+  await choose(rows(page).first());
   await expect(toast(page)).not.toContainText('Block removed');
 });
 
 test('typing keeps the focus and the cursor when a save comes back', async ({ page }) => {
   const backend = await open(page);
-  await blocks(page).first().click();
+  await choose(blocks(page).first());
   const title = page.getByLabel('Title', { exact: true });
   await title.fill('Welcome aboard');
   await title.press('Home');
@@ -209,11 +220,11 @@ test('a teammate version selects a neighbour of a step it does not have', async 
   const backend = await open(page);
   // A teammate saved a tour of one step in the meantime.
   Object.assign(backend.guides[0]!, { revision: 2, draft: { targeting, content: { ...three(), steps: [plain('step-one', 'Hello')] } } });
-  await rows(page).last().click();
+  await choose(rows(page).last());
   await button(page, 'Delete step').click();
   await expect(page.getByRole('button', { name: 'Load their version' })).toBeVisible();
-  await rows(page).nth(1).click();
-  await blocks(page).first().click();
+  await choose(rows(page).nth(1));
+  await choose(blocks(page).first());
   await button(page, 'Remove').click();
   await expect(toast(page)).toContainText('Block removed');
   await page.getByRole('button', { name: 'Load their version' }).click();
@@ -292,7 +303,7 @@ const thirty = () => ({ ...three(), steps: Array.from({ length: 30 }, (_, i) => 
 
 test('a double click on Delete step deletes one step', async ({ page }) => {
   const backend = await open(page);
-  await rows(page).nth(1).click();
+  await choose(rows(page).nth(1));
   await button(page, 'Delete step').dblclick();
   await names(page).toEqual(['Welcome', 'All set']);
   await toast(page).getByRole('button', { name: 'Undo' }).click();
@@ -300,22 +311,29 @@ test('a double click on Delete step deletes one step', async ({ page }) => {
   await expect.poll(() => backend.titles()).toEqual(['Welcome', 'Pick a boat', 'All set']);
   // By keyboard, every press counts.
   await button(page, 'Delete step').press('Enter');
-  await rows(page).first().click();
+  await choose(rows(page).first());
   await button(page, 'Delete step').press('Enter');
   await expect(rows(page)).toHaveCount(1);
 });
 
 test('two taps on Delete step that are not counted as a double click delete one step', async ({ page }) => {
-  await open(page);
-  await rows(page).nth(1).click();
-  const box = (await button(page, 'Delete step').boundingBox())!;
-  // `mouse.click` reports a `detail` of 1 each time, as some phone browsers do.
-  for (let i = 0; i < 2; i++) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await names(page).toEqual(['Welcome', 'All set']);
+  await open(page, thirty());
+  await choose(rows(page).nth(1));
+  // A `detail` of 1 each time, as some phone browsers report. The test sets the time, so a slow machine changes nothing.
+  const tap = async (at: number) => {
+    await button(page, 'Delete step').evaluate((el, at) => {
+      const click = new MouseEvent('click', { bubbles: true, detail: 1 });
+      Object.defineProperty(click, 'timeStamp', { value: at });
+      el.dispatchEvent(click);
+    }, at);
+    await drawn(page);
+  };
+  await tap(10_000);
+  await tap(10_499);
+  await expect(rows(page)).toHaveCount(29);
   // A later press deletes again.
-  await page.waitForTimeout(600);
-  await button(page, 'Delete step').click();
-  await expect(rows(page)).toHaveCount(1);
+  await tap(10_500);
+  await expect(rows(page)).toHaveCount(28);
 });
 
 test('a double click on Add step adds one step and moves nothing', async ({ page }) => {
@@ -360,7 +378,7 @@ for (const [width, height] of [[1280, 800], [390, 600]] as const) {
     test(`pressing Move step ${direction} twice at the same place moves twice at ${width} px`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await open(page, thirty());
-      await rows(page).nth(14).click();
+      await choose(rows(page).nth(14));
       // Its editor is on the page, and with it anything that scrolls there.
       await expect(stepHeading(page, 'Step 15 of 30')).toBeVisible();
       const arrow = button(page, `Move step ${direction}`);
@@ -380,7 +398,7 @@ for (const [width, height] of [[1280, 800], [390, 600]] as const) {
   test(`a second press where there is no room to follow the arrow does nothing at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await open(page, thirty());
-    await rows(page).nth(2).click();
+    await choose(rows(page).nth(2));
     // Its editor is on the page, and with it anything that scrolls there.
     await expect(stepHeading(page, 'Step 3 of 30')).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -390,7 +408,7 @@ for (const [width, height] of [[1280, 800], [390, 600]] as const) {
     await press();
     await expect(rows(page).nth(1)).toHaveAttribute('aria-current', 'step');
     await press();
-    await page.waitForTimeout(200);
+    await drawn(page);
     await expect(rows(page).nth(1)).toHaveAttribute('aria-current', 'step');
     await expect(rows(page).nth(1)).toContainText('Number 3');
     await expect(page.locator('app-editor-frame [data-frame-content]')).not.toBeFocused();
@@ -405,14 +423,16 @@ for (const [width, height] of [[1280, 800], [390, 600]] as const) {
 
 test('a page that cannot bring the arrow back stays where it is', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  const long = { ...plain('c', 'Three'), blocks: Array.from({ length: 20 }, (_, i) => ({ type: 'heading' as const, id: `h${i}`, text: `Line ${i}` })) };
+  const long = { ...plain('c', 'Three'), blocks: Array.from({ length: 40 }, (_, i) => ({ type: 'heading' as const, id: `h${i}`, text: `Line ${i}` })) };
   await open(page, { ...three(), steps: [plain('a', 'One'), plain('b', 'Two'), long] });
-  await rows(page).nth(2).click();
+  await choose(rows(page).nth(2));
+  // The page is only tall enough to scroll once the long step is on it.
+  await expect(blocks(page)).toHaveCount(40);
   // Far down the editor: the list is stuck under the top bar, and scrolling the page does not move it.
-  await page.evaluate(() => window.scrollTo(0, 500));
+  expect(await page.evaluate(() => (window.scrollTo(0, 500), window.scrollY))).toBe(500);
   await button(page, 'Move step up').click();
   await expect(rows(page).nth(1)).toHaveAttribute('aria-current', 'step');
-  await page.waitForTimeout(200);
+  await drawn(page);
   expect(await page.evaluate(() => window.scrollY)).toBe(500);
 });
 
@@ -420,6 +440,8 @@ for (const [width, height] of [[1280, 800], [390, 600]] as const) {
   test(`an arrow that was scrolled out of view comes back with its step when a key moves it at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await open(page, thirty());
+    // The list and the editor are there, so there is something to scroll.
+    await expect(stepHeading(page, 'Step 1 of 30')).toBeVisible();
     const down = button(page, 'Move step down');
     await down.focus();
     // As with the wheel or the scroll keys: the focus stays on the arrow.
@@ -439,7 +461,7 @@ test('a block that is moved by keyboard keeps its arrow in view', async ({ page 
   await page.setViewportSize({ width: 1280, height: 500 });
   const lines = Array.from({ length: 12 }, (_, i) => ({ type: 'heading' as const, id: `h${i}`, text: `Line ${i}` }));
   await open(page, { ...three(), steps: [{ ...plain('a', 'One'), blocks: lines }] });
-  await blocks(page).first().click();
+  await choose(blocks(page).first());
   await button(page, 'Move block down').focus();
   for (let i = 0; i < 10; i++) {
     await page.keyboard.press('Enter');
@@ -478,7 +500,7 @@ test('the step that is dragged is solid and has no list dot', async ({ page }) =
 test('in a long tour on a wide screen the list scrolls by itself, and the editor stays in view', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page, forty());
-  await rows(page).nth(34).click();
+  await choose(rows(page).nth(34));
   await expect(stepHeading(page, 'Step 35 of 40')).toBeInViewport();
   await expect(rows(page).nth(34)).toBeInViewport();
   await expect(rows(page).nth(34)).toBeFocused();
@@ -489,14 +511,14 @@ test('in a long tour on a wide screen the list scrolls by itself, and the editor
   await expect(stepHeading(page, 'Step 41 of 41')).toBeInViewport();
 
   // From far down the page, choosing a step still shows its editor.
-  await rows(page).nth(34).click();
-  await blocks(page).first().click();
+  await choose(rows(page).nth(34));
+  await choose(blocks(page).first());
   await page.addStyleTag({ content: 'app-block-editor { min-height: 1600px }' });
   await page.mouse.wheel(0, 0);
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await expect(stepHeading(page, 'Step 35 of 41')).not.toBeInViewport();
   await expect(rows(page).nth(34)).toBeInViewport();
-  await rows(page).nth(33).click();
+  await choose(rows(page).nth(33));
   await expect(stepHeading(page, 'Step 34 of 41')).toBeInViewport();
 });
 
@@ -532,7 +554,7 @@ test('on a narrow screen choosing a step shows its editor, with a way back to th
   await expect(editor).toBeFocused();
   await expect(stepHeading(page, 'Step 41 of 41')).toBeInViewport();
   // It stays at hand at the end of a long step.
-  await blocks(page).last().click();
+  await choose(blocks(page).last());
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await expect(back).toBeInViewport();
   await back.click();
@@ -554,7 +576,7 @@ test('the guides to start are loading, could not be loaded, or are none', async 
     return route.fallback();
   });
   await page.goto(at(tidemark, `guides/${tour}`));
-  await blocks(page).first().click();
+  await choose(blocks(page).first());
   const select = page.getByLabel('Guide', { exact: true });
   const empty = page.getByText('There is no other guide to start yet.');
   await expect(page.getByText('Loading your guides')).toBeVisible();
@@ -576,7 +598,7 @@ test('the guides to start are loading, could not be loaded, or are none', async 
 
   answer = 'none';
   await page.reload();
-  await blocks(page).first().click();
+  await choose(blocks(page).first());
   await expect(empty).toBeVisible();
   await expect(select).toHaveValue('00000000-0000-0000-0000-0000000000a2');
   expect(backend.steps()[0]).toEqual(start);
@@ -597,7 +619,7 @@ test('text that is written from right to left reads that way', async ({ page }) 
   await rtl(rows(page).getByText('مرحبا بكم'));
   for (const [row, field] of [[0, 'Title'], [1, 'Text'], [2, 'Label'], [3, 'Description for screen readers']] as const) {
     await rtl(blocks(page).nth(row).locator('[dir=auto]'));
-    await blocks(page).nth(row).click();
+    await choose(blocks(page).nth(row));
     await rtl(page.getByLabel(field, { exact: true }));
   }
 });
@@ -614,8 +636,8 @@ for (const width of [390, 1280]) {
       expect(violations.map(({ id, nodes }) => [id, ...nodes.map((node) => node.html)])).toEqual([]);
     };
     await check();
-    await rows(page).nth(1).click();
-    await blocks(page).first().click();
+    await choose(rows(page).nth(1));
+    await choose(blocks(page).first());
     await check();
     await page.screenshot({ path: `test-results/tour-editor-${width}.png`, fullPage: true });
   });
