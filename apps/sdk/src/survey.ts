@@ -29,7 +29,7 @@ const WORDS: { [code: string]: Words } = {
 };
 
 const CSS = `
-.survey{inset:auto;bottom:16px;inset-inline-end:16px;width:400px;max-width:calc(100vw - 32px)}
+.card.survey{inset:auto;bottom:16px;inset-inline-end:16px;width:400px;max-width:calc(100vw - 32px)}
 .survey .body{max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px)}
 form,fieldset{display:grid;gap:12px;min-width:0;margin:0;padding:0;border:0}
 .title{display:block;padding:0;padding-inline-end:28px;font-size:17px;line-height:23px;font-weight:700;white-space:pre-line;overflow-wrap:anywhere}

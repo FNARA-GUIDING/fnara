@@ -26,7 +26,7 @@ const COLORS = {
 } as const;
 
 const CSS = `
-.modal{inset:0;margin:auto;height:fit-content}
+.card.modal{inset:0;margin:auto;height:fit-content}
 .modal .body{max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px)}
 [dir=rtl] .modal [dir=ltr]:first-child{padding:0 0 0 28px}
 [dir=ltr] .modal [dir=rtl]:first-child{padding:0 28px 0 0}

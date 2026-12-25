@@ -5,6 +5,8 @@ import { el } from './dom.js';
 /**
  * `!important` on the host element: the styles of the page win over the ones in here, unless these are important.
  * The colors come from the theme, see `createLayer`.
+ * Each file of a guide adds these again, also after the styles of other guides. So a guide that changes `.card`
+ * needs the stronger `.card.name`.
  */
 const CSS = `
 :host{all:initial!important;position:fixed!important;inset:0 auto auto 0!important;z-index:var(--fnara-z)!important}
@@ -23,8 +25,8 @@ h2{font-size:17px;line-height:23px;font-weight:700}
 h2:first-child{padding-inline-end:28px}
 p{opacity:.86}
 p:first-child{padding-inline-end:28px}
-/* A line in the main language may run against the layer, so the close button can be at its start. */
-:is(h2,p)[dir]:first-child{padding-inline:28px}
+/* A line in the main language may run against the layer, and then the close button is at its start. */
+[dir=rtl] :is(h2,p)[dir=ltr]:first-child,[dir=ltr] :is(h2,p)[dir=rtl]:first-child{padding-inline:28px}
 img,.video{display:block;width:100%;border:0;border-radius:calc(var(--fnara-radius)*.6)}
 img{max-height:40vh;object-fit:contain}
 .video{aspect-ratio:16/9;background:#000}
