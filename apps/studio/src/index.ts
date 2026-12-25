@@ -1,8 +1,42 @@
-import { BANNER_ROOT_ID, ensureShadowRoot } from '@fnara/ui-primitives';
+/** Studio entry. The SDK loads this file only for a member with a studio link or session, and calls `start`. */
+import type { StudioStart } from '@fnara/contracts';
+import { createBar } from './bar.js';
+import { CHECK_MS, createSession } from './session.js';
 
-/** Studio entry stub. Loaded by the SDK at runtime through a script tag. */
-export function start(): void {
-  ensureShadowRoot(BANNER_ROOT_ID);
+/** Fills the time left, often enough to be right within a few seconds. */
+const TICK_MS = 5000;
+
+let started = false;
+
+export function start(options: StudioStart): void {
+  if (started) return;
+  started = true;
+  const run = () => open(options);
+  // The script can run before the page has a `body`.
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run, { once: true });
+  else run();
 }
 
-start();
+function open(options: StudioStart): void {
+  let bar: ReturnType<typeof createBar> | undefined;
+  let shown: Parameters<ReturnType<typeof createBar>['show']>[0] | undefined;
+  const session = createSession(
+    options,
+    (state) => {
+      shown = state;
+      bar ??= createBar({ onRetry: () => session.retry(), onClose: () => session.close() });
+      bar.show(state);
+    },
+    // The simplest way back to the page with its guides. It keeps the address, the site's fragment included.
+    () => location.reload(),
+  );
+  void session.open();
+
+  setInterval(() => {
+    session.tick();
+    if (shown?.name === 'active') bar?.show(shown);
+  }, TICK_MS);
+  setInterval(() => document.visibilityState === 'visible' && void session.check(), CHECK_MS);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void session.check());
+  addEventListener('pageshow', ({ persisted }) => persisted && void session.restored());
+}

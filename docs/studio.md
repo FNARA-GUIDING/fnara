@@ -42,7 +42,7 @@ Which website asks is checked first, as for everything under `/sdk`, before the 
 - **Another allowed website of the workspace:** the usual 401, which the studio can read. The link or session still
   works on its own website.
 
-For part 2:
+How a studio takes the answers:
 
 - A 401 ends the session. The studio says so, and how to open a new one.
 - A 409 or 400 is an answer about the pick, and the session goes on.
@@ -57,6 +57,37 @@ Saving changes that element in the latest draft, and nothing else but the placem
 saved. Their open editor then gets the usual 409 and reloads. A step or item that is gone: 409.
 
 The database keeps only SHA-256 hashes of both tokens (`builder_sessions`), and the API removes what is over every hour.
+
+## On the website
+
+**Start.** The snippet takes `fnara-studio=…` (the last one) out of the address while the page is still being read, so
+the site's router sees only its own fragment, unchanged. Keep the snippet in the `head`, before the site's scripts. The
+SDK does the same when it runs, for a bundled SDK and for an older copy of the snippet: there, a router that reads the
+address first sees the token. A link starts the studio when the page loads. One that only changes the fragment of a page
+that is already open does not, so open links in a new tab.
+
+With a link the SDK creates no core: no release, no guides, no events, no `identify`, and calls to the SDK do nothing.
+It loads `fnara-studio.js` from the folder of its other files (`filesUrl`, or `studioUrl` for another address), with the
+nonce of its own script. So `fnara-studio.js` has to be published next to `fnara.js`, from the same release. If the file
+does not load, the page works as usual. A visitor without a link never loads it.
+
+**Token.** It waits in memory until `init`, also a late one (only the first `init` counts), goes to
+`/sdk/studio/start`, and is stored nowhere. A reload before the answer came loses it: open a new link.
+
+**Reload.** The session token is in `sessionStorage` of the tab (`fnara:<projectKey>:studio`), so the studio goes on
+after a reload and on the next page of the website. It is removed when the session ends. A new link replaces it.
+
+**The bar** at the bottom of the page names the guide and what the element is for, shows the time left, warns in the last
+5 minutes and ends the session. It asks `/sdk/studio/guide` every minute and when the person comes back to the tab, so a
+lost access shows soon. Ending or closing it reloads the page, which then has its guides again. It is in English.
+
+**What the messages can tell.** A link that was used, has expired or was made for another allowed website all answer
+401, with one message. A website that is not allowed gets no readable answer, so it shows the same message as an API
+that is away, which names both causes.
+
+**Content security policy.** Nothing more than the SDK needs: the nonce on the snippet (or the address of the files) in
+`script-src`, and the API in `connect-src`. Its styles are a sheet made by script, which needs no `style-src`; only old
+browsers that cannot make one need `'unsafe-inline'` there, as for guides.
 
 ## What a site can see
 

@@ -2,6 +2,13 @@
   (function (w, d, src) {
     if (w.Fnara) return;
     var f = (w.Fnara = { q: [] });
+    // A studio link: its token leaves the address before the scripts of the site can see it.
+    var hash = w.location.hash;
+    var link = /^([\s\S]*)[#&]fnara-studio=([\w-]*)$/.exec(hash);
+    if (link) {
+      f.studio = link[2];
+      w.History.prototype.replaceState.call(w.history, w.history.state, '', w.location.href.slice(0, -hash.length) + link[1]);
+    }
     ['init', 'identify', 'track', 'start', 'page', 'reset', 'loadStudio'].forEach(function (name) {
       f[name] = function () {
         f.q.push([name, arguments]);

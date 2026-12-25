@@ -33,7 +33,7 @@ export interface InitOptions {
    * (`fnara.mjs`) has none, and without this option it cannot show any guide.
    */
   filesUrl?: string;
-  /** Where to load the studio script from. Loaded lazily, never bundled. */
+  /** Where to load the studio script from. Loaded lazily, never bundled. Default: `fnara-studio.js` in `filesUrl`. */
   studioUrl?: string;
 }
 

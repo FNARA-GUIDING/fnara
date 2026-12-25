@@ -1,5 +1,6 @@
 import { createCore, type Core, type InitOptions } from './core.js';
 import { guard } from './guard.js';
+import { startStudio } from './studio-link.js';
 
 export type { InitOptions } from './core.js';
 export type { IdentifyOptions } from './person.js';
@@ -7,6 +8,8 @@ export type { IdentifyOptions } from './person.js';
 const MAX_EARLY_CALLS = 100;
 
 let core: Core | undefined;
+/** The studio runs: there is no core, so calls only wait, and nothing is shown, recorded or sent. */
+let inStudio = false;
 /** Calls made before `init`, in order. */
 const early: (() => void)[] = [];
 
@@ -21,9 +24,16 @@ function call<A extends unknown[]>(run: (core: Core, ...args: A) => void | Promi
 
 /** Starts the SDK. Only the first valid call counts. */
 export const init = guard((options: InitOptions) => {
-  if (core || !options?.projectKey || !options.pointerUrl) return;
-  core = createCore(options);
-  for (const run of early.splice(0)) run();
+  if (core || inStudio || !options?.projectKey || !options.pointerUrl) return;
+  const begin = guard(() => {
+    core = createCore(options);
+    for (const run of early.splice(0)) run();
+  });
+  inStudio = startStudio(options, () => {
+    inStudio = false;
+    begin();
+  });
+  if (!inStudio) begin();
 });
 
 /** Says who the person is. Traits are added to the ones already known. */

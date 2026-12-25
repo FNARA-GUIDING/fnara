@@ -1,5 +1,6 @@
 import { build } from 'esbuild';
 
+// Loaded by the SDK from the folder of its other files, as a script, like they are.
 await build({
   entryPoints: ['src/index.ts'],
   bundle: true,
