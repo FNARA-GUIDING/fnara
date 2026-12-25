@@ -1,7 +1,7 @@
 /** The dashboard's preview (`fnara-preview.js`) must show a step the way the tour shows it on a site. */
 import fixture from '@fnara/contracts/fixtures/release.json' with { type: 'json' };
 import type { Block, PreviewInput, Release, TourFlow, TourStep } from '@fnara/contracts';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type PlaywrightWorkerArgs } from '@playwright/test';
 
 const release = fixture as Release;
 const tour = release.flows.find((flow): flow is TourFlow => flow.type === 'tour')!;
@@ -203,6 +203,63 @@ test('the keyboard passes the buttons of the preview by, and can still scroll a 
   while ((await focused()) !== 'body') await page.keyboard.press('Tab');
   await page.keyboard.press('PageDown');
   await expect.poll(() => part(page, 'body').evaluate((body) => body.scrollTop)).toBeGreaterThan(0);
+});
+
+/** A browser whose scroll bars take up room, as most on Windows do. Playwright hides them. */
+async function withScrollBars(
+  playwright: PlaywrightWorkerArgs['playwright'],
+  baseURL: string,
+  viewport: { width: number; height: number },
+  run: (page: Page, errors: string[]) => Promise<void>,
+) {
+  const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
+  try {
+    const page = await browser.newPage({ baseURL, viewport, reducedMotion: 'reduce' });
+    await page.route('https://www.youtube-nocookie.com/**', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+    await run(page, await openPreview(page, baseURL));
+  } finally {
+    await browser.close();
+  }
+}
+
+const barOf = (page: Page) => part(page, 'body').evaluate((body: HTMLElement) => body.offsetWidth - body.clientWidth);
+const scrolled = (page: Page) => part(page, 'body').evaluate((body) => body.scrollTop);
+
+for (const [name, url] of [['a video', VIDEO], ['a placeholder', '']] as const) {
+  test(`a text that gets longer above ${name} leaves no scroll bar behind`, async ({ playwright, baseURL }) => {
+    await withScrollBars(playwright, baseURL!, { width: 1280, height: 800 }, async (page, errors) => {
+      const draw = (text: string) => show(page, input([step('hello', { blocks: [{ type: 'text', id: 'body', text }, { type: 'video', id: 'video', url }] })]));
+      await draw('One line');
+      await settled(page);
+      await draw('One line\nand another');
+      const changed = await settled(page);
+      expect(await barOf(page)).toBe(0);
+
+      await show(page, input([step('hello')], { stepId: 'gone' }));
+      await draw('One line\nand another');
+      expect(changed).toEqual(await settled(page));
+      expect(errors).toEqual([]);
+    });
+  });
+}
+
+test('a long card stays where it was scrolled to, after a change and after a change of size', async ({ playwright, baseURL }) => {
+  await withScrollBars(playwright, baseURL!, { width: 600, height: 300 }, async (page, errors) => {
+    const draw = (title: string) =>
+      show(page, input([step('hello', { blocks: [{ type: 'heading', id: 'title', text: title }, { type: 'video', id: 'video', url: VIDEO }, { type: 'text', id: 'body', text: 'Line\n'.repeat(30) }] })]));
+    await draw('Before');
+    await settled(page);
+    expect(await barOf(page)).toBeGreaterThan(0);
+    await part(page, 'body').evaluate((body) => (body.scrollTop = 120));
+    await draw('After');
+    expect(await scrolled(page)).toBe(120);
+    const height = () => part(page, 'body').evaluate((body) => body.clientHeight);
+    const before = await height();
+    await page.setViewportSize({ width: 600, height: 340 });
+    await expect.poll(height).toBeGreaterThan(before);
+    expect(await scrolled(page)).toBe(120);
+    expect(errors).toEqual([]);
+  });
 });
 
 test('the preview follows a change of its size, and a picture that loads late', async ({ page, baseURL }) => {

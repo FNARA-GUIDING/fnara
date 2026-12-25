@@ -5,7 +5,7 @@
  */
 import type { Block, PreviewInput, TourStep } from '@fnara/contracts';
 import { addStyles, ensureShadowRoot, OVERLAY_ROOT_ID, type Rect } from '@fnara/ui-primitives';
-import { renderBlocks, VIDEO_ID } from './blocks.js';
+import { renderBlocks } from './blocks.js';
 import { el } from './dom.js';
 import { moveTo, rectOf, viewRect } from './geometry.js';
 import { createLayer, mountLayer, removeLayer } from './layer.js';
@@ -42,9 +42,18 @@ function isPicture(url: string): boolean {
   }
 }
 
+/** The same rule as for a video that is published (`youtubeUrlSchema` of the contracts). The player is less strict. */
+const VIDEO = '(?!videoseries|live_stream)[\\w-]{11}';
+const YOUTUBE = new RegExp(
+  '^https://(?:' +
+    `(?:www\\.|m\\.)?youtube\\.com/watch\\?(?:[^#\\s]*&)?v=${VIDEO}(?:[&#]\\S*)?` +
+    `|(?:(?:www\\.|m\\.)?youtube\\.com/(?:embed|shorts|live)|(?:www\\.)?youtube-nocookie\\.com/embed|youtu\\.be)/${VIDEO}/?(?:[?#]\\S*)?` +
+    ')$',
+);
+
 /** An address that is halfway typed, or not there yet. Loading it would ask some server for nothing. */
 function isUnfinished(block: Block): boolean {
-  if (block.type === 'video') return !VIDEO_ID.test(block.url);
+  if (block.type === 'video') return block.url.length > 500 || !YOUTUBE.test(block.url);
   return block.type === 'image' && !isPicture(block.url);
 }
 
@@ -168,6 +177,9 @@ function hide(): void {
 function place(): void {
   const { standIn, placement, card, body } = shown!;
   let rect: Rect | undefined;
+  // Measured as in a new card: under the limit of the last draw, a scroll bar makes a picture or video smaller, and stays.
+  const { scrollTop } = body;
+  body.style.maxHeight = '';
   if (standIn) {
     const wanted = standInRect(placement, card, body);
     moveTo(standIn, wanted);
@@ -176,6 +188,7 @@ function place(): void {
     rect = rectOf(standIn);
   }
   placeCard(shown!, rect, placement);
+  body.scrollTop = scrollTop;
 }
 
 /** Adds, keeps or removes a part that is behind the card. */

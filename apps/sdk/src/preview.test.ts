@@ -1,7 +1,7 @@
 /** What the preview draws and leaves alone. How it looks next to the player is tested in `apps/demo/tests/preview.spec.ts`. */
 import type { Block, PreviewInput, Release, TourStep } from '@fnara/contracts';
 import fixture from '@fnara/contracts/fixtures/release.json';
-import { httpUrlSchema } from '@fnara/contracts/schemas';
+import { httpUrlSchema, youtubeUrlSchema } from '@fnara/contracts/schemas';
 import { OVERLAY_ROOT_ID } from '@fnara/ui-primitives';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { show } from './preview.js';
@@ -130,6 +130,37 @@ describe('the preview', () => {
   ])('asks for a picture only when the contract would publish its address: %j', (url) => {
     show(input([step({ blocks: [{ type: 'image', id: 'i', url, alt: '' }] })]));
     expect(body()).toEqual([httpUrlSchema.safeParse(url).success ? 'img.' : 'div.placeholder']);
+  });
+
+  it.each([
+    'https://www.youtube.com/watch?v=M7lc1UVf-VE',
+    'https://youtube.com/watch?list=abc&v=M7lc1UVf-VE&t=1m2s',
+    'https://m.youtube.com/watch?v=M7lc1UVf-VE#t=5',
+    'https://youtu.be/M7lc1UVf-VE',
+    'https://youtu.be/M7lc1UVf-VE/?si=abc',
+    'https://www.youtube.com/embed/M7lc1UVf-VE',
+    'https://youtube.com/shorts/M7lc1UVf-VE',
+    'https://www.youtube.com/live/M7lc1UVf-VE',
+    'https://www.youtube-nocookie.com/embed/M7lc1UVf-VE',
+    `https://youtu.be/M7lc1UVf-VE?${'a'.repeat(471)}`,
+    `https://youtu.be/M7lc1UVf-VE?${'a'.repeat(472)}`,
+    'https://example.com/?v=M7lc1UVf-VE',
+    'https://example.com/embed/M7lc1UVf-VE',
+    'https://www.youtube.com/embed/videoseries',
+    'https://www.youtube.com/embed/videoseries?list=abc',
+    'https://www.youtube.com/embed/live_stream?channel=abc',
+    'https://www.youtube.com/watch?v=videoseries',
+    'http://www.youtube.com/watch?v=M7lc1UVf-VE',
+    'www.youtube.com/watch?v=M7lc1UVf-VE',
+    'https://youtu.be/M7lc1UVf-VE extra',
+    'https://youtu.be/M7lc1UVf-VEx',
+    'https://youtu.be/M7lc',
+    'https://m.youtube-nocookie.com/embed/M7lc1UVf-VE',
+    'HTTPS://YOUTU.BE/M7lc1UVf-VE',
+    '',
+  ])('loads a video only when the contract would publish its address: %j', (url) => {
+    show(input([step({ blocks: [video(url)] })]));
+    expect(body()).toEqual([youtubeUrlSchema.safeParse(url).success ? 'iframe.video' : 'div.placeholder']);
   });
 
   it('loads no video for half a video address', () => {
