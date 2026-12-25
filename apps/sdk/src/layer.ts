@@ -31,6 +31,8 @@ img,.video{display:block;width:100%;border:0;border-radius:calc(var(--fnara-radi
 img{max-height:40vh;object-fit:contain}
 .video{aspect-ratio:16/9;background:#000}
 hr{width:100%;margin:0;border:0;border-top:1px solid;opacity:.22}
+/* A heading right below would run under the close button. */
+hr:first-child{margin-bottom:14px}
 .row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin-top:4px}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .button{min-height:38px;padding:4px 16px;font-weight:600;border-radius:calc(var(--fnara-radius)*.6)}

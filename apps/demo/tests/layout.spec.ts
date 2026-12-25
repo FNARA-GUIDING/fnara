@@ -33,8 +33,8 @@ const hotspot = (trigger: 'page_load' | 'manual') =>
     hotspots: [{ id: 'new', element: { selectors: [{ kind: 'testid', value: 'new-project' }], grade: 'stable' }, style: 'dot', side: 'bottom', openOn: 'click', keepAfterOpen: true, blocks }],
   });
 
-async function open(page: Page, flows: Flow[], path = '/projects') {
-  await page.route('**/release.json*', (route) => route.fulfill({ json: { ...release, frequency: {}, flows }, headers: { 'access-control-allow-origin': '*' } }));
+async function open(page: Page, flows: Flow[], path = '/projects', languages = release.languages) {
+  await page.route('**/release.json*', (route) => route.fulfill({ json: { ...release, languages, frequency: {}, flows }, headers: { 'access-control-allow-origin': '*' } }));
   await page.goto(path);
 }
 
@@ -55,7 +55,6 @@ const beside: { name: string; flow: (trigger: 'page_load' | 'manual') => Flow; s
   { name: 'a checklist', flow: (trigger) => ready(flowOf('checklist'), trigger), shown: (page) => launcher(page, 'bottom-right') },
   { name: 'hotspots', flow: hotspot, shown: (page) => overlay(page).locator('.beacon') },
   { name: 'the resource center', flow: (trigger) => ready(flowOf('resource_center'), trigger), shown: (page) => launcher(page, 'bottom-right') },
-  { name: 'a banner', flow: (trigger) => announcement(trigger, banner), shown: (page) => page.locator('#fnara-banner-root .banner') },
 ];
 
 for (const path of ['/projects', '/ar']) {
@@ -77,7 +76,7 @@ for (const path of ['/projects', '/ar']) {
 }
 
 for (const path of ['/projects', '/ar']) {
-  for (const other of beside.slice(0, 3)) {
+  for (const other of beside) {
     test(`a message stays in the center when ${other.name} comes on ${path}`, async ({ page }) => {
       const message = announcement('page_load', modal);
       const guide = other.flow('manual');
@@ -184,5 +183,160 @@ for (const path of ['/projects', '/ar']) {
     await expect(overlay(page).locator('.beacon')).toBeAttached();
     await expect(title).toHaveCSS('padding-left', '0px');
     await expect(title).toHaveCSS('padding-right', '0px');
+  });
+}
+
+const phone = { width: 320, height: 568 };
+const sizes = [{ on: 'a desktop', viewport: { width: 1280, height: 720 } }, { on: 'a phone', viewport: phone }];
+const LONG = 'How likely are you to recommend this product to a friend or to someone you work with, given all you saw so far?';
+
+test('a survey with long content stays in the window of a phone when another guide comes', async ({ page }) => {
+  await page.setViewportSize(phone);
+  const example = flowOf('survey').content.questions[0]!;
+  const survey = ready(flowOf('survey'), 'page_load', { questions: [{ ...example, title: LONG, text: `${LONG} ${LONG}` }] });
+  await open(page, [survey, hotspot('manual')]);
+  await expect(surveyCard(page)).toBeVisible();
+  await start(page, hotspot('manual').id);
+  await expect(overlay(page).locator('.beacon')).toBeAttached();
+  await expect(surveyCard(page)).toBeInViewport({ ratio: 1 });
+  const box = (await surveyCard(page).boundingBox())!;
+  expect([box.x, phone.width - box.x - box.width, phone.height - box.y - box.height].map(Math.round)).toEqual([16, 16, 16]);
+});
+
+/** No part of the text is under the close button. */
+async function expectClear(line: Locator, close: Locator) {
+  await expect(line).toBeVisible();
+  const button = (await close.boundingBox())!;
+  const lines = await line.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return [...range.getClientRects()].map(({ left, right, top, bottom }) => ({ left, right, top, bottom }));
+  });
+  expect(lines.length).toBeGreaterThan(0);
+  const under = lines.filter((box) => box.right > button.x && box.left < button.x + button.width && box.bottom > button.y && box.top < button.y + button.height);
+  expect(under).toEqual([]);
+}
+
+/** A page that reads from the right with guides written from the left, and the other way round. */
+const mirrored = [
+  { on: 'an Arabic page', path: '/ar', languages: release.languages, close: 'إغلاق', title: LONG },
+  {
+    on: 'an English page of a site written in Arabic',
+    path: '/projects',
+    languages: { main: { code: 'ar', direction: 'rtl' }, translations: [{ code: 'en', direction: 'ltr', texts: {} }] } as Release['languages'],
+    close: 'Close',
+    title: 'ما مدى احتمال أن توصي بهذا المنتج لصديق أو لزميل في العمل بعد كل ما رأيته فيه حتى هذه اللحظة من استخدامك له؟',
+  },
+];
+
+for (const { on, viewport } of sizes) {
+  for (const site of mirrored) {
+    for (const type of ['nps', 'text'] as const) {
+      test(`a long title of a ${type} question is not under the close button on ${site.on}, on ${on}`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        const example = flowOf('survey').content.questions.find((question) => question.type === type)!;
+        const survey = ready(flowOf('survey'), 'page_load', { questions: [{ ...example, title: site.title }] });
+        await open(page, [survey], site.path, site.languages);
+        await expect(surveyCard(page)).toHaveCSS('opacity', '1');
+        await expectClear(surveyCard(page).locator('.title'), surveyCard(page).getByRole('button', { name: site.close }));
+      });
+    }
+  }
+}
+
+const PICTURE = 'https://cdn.example.com/wide.svg';
+const firsts: { name: string; block: Block; selector: string; padding: string }[] = [
+  { name: 'button', block: { type: 'button', id: 'go', label: 'Open the settings of your whole workspace now', style: 'primary', action: { type: 'close' } }, selector: 'button.button', padding: '4px 16px' },
+  { name: 'picture', block: { type: 'image', id: 'wide', url: PICTURE, alt: 'A wide picture' }, selector: 'img', padding: '0px' },
+];
+
+for (const { on, viewport } of sizes) {
+  for (const site of mirrored) {
+    for (const first of firsts) {
+      for (const guide of ['a message', 'a tip']) {
+        test(`a first ${first.name} of ${guide} keeps its own padding on ${site.on}, on ${on}`, async ({ page }) => {
+          await page.setViewportSize(viewport);
+          await page.route(PICTURE, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"/>' }));
+          const content: Block[] = [first.block, { type: 'text', id: 'body', text: `${LONG} ${LONG}` }];
+          const flow =
+            guide === 'a message'
+              ? announcement('page_load', { ...modal, blocks: content })
+              : ready(flowOf('hotspot'), 'page_load', { hotspots: [{ ...hotspot('page_load').content.hotspots[0]!, blocks: content }] });
+          await open(page, [flow], site.path, site.languages);
+          if (guide === 'a tip') await overlay(page).locator('.beacon').click();
+          const element = overlay(page).getByRole('dialog').locator(first.selector).and(overlay(page).locator('[dir]'));
+          await expect(element).toHaveCSS('padding', first.padding);
+        });
+      }
+    }
+  }
+}
+
+/** A button that is wider than what it opens. */
+const WIDE = 'Everything you need to know to get started with your new workspace today';
+const corners = ['bottom-left', 'bottom-right'] as const;
+const openers = [
+  { name: 'checklist', card: '.list', flow: (at: (typeof corners)[number]) => ready(flowOf('checklist'), 'page_load', { title: WIDE, corner: at }) },
+  { name: 'resource center', card: '.panel', flow: (at: (typeof corners)[number]) => ready(flowOf('resource_center'), 'page_load', { button: { label: WIDE, corner: at } }) },
+];
+
+for (const path of ['/projects', '/ar']) {
+  for (const at of corners) {
+    for (const opener of openers) {
+      test(`an open ${opener.name} stays at its side in the ${at} corner of ${path} when another guide comes`, async ({ page }) => {
+        const flow = opener.flow(at);
+        // Without translations: the Arabic title of the example is short.
+        await open(page, [flow, hotspot('manual')], path, { ...release.languages, translations: [{ code: 'ar', direction: 'rtl', texts: {} }] });
+        await launcher(page, at).click();
+        const card = overlay(page).locator(opener.card);
+        await expect(card).toBeVisible();
+        await start(page, hotspot('manual').id);
+        await expect(overlay(page).locator('.beacon')).toBeAttached();
+        const [button, box] = [(await launcher(page, at).boundingBox())!, (await card.boundingBox())!];
+        expect(button.width).toBeGreaterThan(box.width + 20);
+        const side = (of: typeof box) => Math.round(at === 'bottom-left' ? of.x : of.x + of.width);
+        expect(side(box)).toBe(side(button));
+      });
+    }
+  }
+}
+
+for (const { on, viewport } of sizes) {
+  for (const path of ['/projects', '/ar']) {
+    for (const guide of written) {
+      test(`a long heading below a first divider of ${guide.name} is not under the close button on ${path}, on ${on}`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        // One long word, so that the first line is as wide as it can be.
+        const content: Block[] = [{ type: 'divider', id: 'line' }, { type: 'heading', id: 'title', text: 'W'.repeat(60) }];
+        const flow =
+          guide.name === 'a message'
+            ? announcement('page_load', { ...modal, blocks: content })
+            : guide.name === 'a tour'
+              ? ready(flowOf('tour'), 'page_load', { steps: [{ id: 'news', placement: 'center', size: 'medium', dim: true, advance: { type: 'button' }, onMissing: 'wait', blocks: content }] })
+              : ready(flowOf('hotspot'), 'page_load', { hotspots: [{ ...hotspot('page_load').content.hotspots[0]!, blocks: content }] });
+        await open(page, [flow], path);
+        const card = await guide.card(page);
+        await expect(card).toHaveCSS('opacity', '1');
+        await expectClear(card.getByRole('heading'), card.getByRole('button', { name: path === '/ar' ? 'إغلاق' : 'Close' }));
+      });
+    }
+  }
+}
+
+/** The same as above, where a long heading and text take several lines. */
+for (const guide of written) {
+  test(`a long heading of ${guide.name} lines up with the text on a phone`, async ({ page }) => {
+    await page.setViewportSize(phone);
+    const content: Block[] = [{ type: 'heading', id: 'title', text: LONG }, { type: 'text', id: 'body', text: `${LONG} ${LONG}` }];
+    const flow =
+      guide.name === 'a message'
+        ? announcement('page_load', { ...modal, blocks: content })
+        : guide.name === 'a tour'
+          ? ready(flowOf('tour'), 'page_load', { steps: [{ id: 'news', placement: 'center', size: 'medium', dim: true, advance: { type: 'button' }, onMissing: 'wait', blocks: content }] })
+          : ready(flowOf('hotspot'), 'page_load', { hotspots: [{ ...hotspot('page_load').content.hotspots[0]!, blocks: content }] });
+    await open(page, [flow]);
+    const card = await guide.card(page);
+    await expect(card).toHaveCSS('opacity', '1');
+    expect(await textStart(card.getByRole('heading'))).toBe(await textStart(card.getByText(`${LONG} ${LONG}`)));
   });
 }

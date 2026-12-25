@@ -28,8 +28,8 @@ const COLORS = {
 const CSS = `
 .card.modal{inset:0;margin:auto;height:fit-content}
 .modal .body{max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px)}
-[dir=rtl] .modal [dir=ltr]:first-child{padding:0 0 0 28px}
-[dir=ltr] .modal [dir=rtl]:first-child{padding:0 28px 0 0}
+[dir=rtl] .modal :is(h2,p)[dir=ltr]:first-child{padding:0 0 0 28px}
+[dir=ltr] .modal :is(h2,p)[dir=rtl]:first-child{padding:0 28px 0 0}
 `;
 /** Below the other guides: the dark page of a tour covers it too. */
 const BANNER_CSS = `

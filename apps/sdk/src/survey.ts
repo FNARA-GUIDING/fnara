@@ -33,6 +33,8 @@ const CSS = `
 .survey .body{max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px)}
 form,fieldset{display:grid;gap:12px;min-width:0;margin:0;padding:0;border:0}
 .title{display:block;padding:0;padding-inline-end:28px;font-size:17px;line-height:23px;font-weight:700;white-space:pre-line;overflow-wrap:anywhere}
+/* A line in the main language may run against the layer, and then the close button is at its start. */
+[dir=rtl] .survey .title[dir=ltr],[dir=ltr] .survey .title[dir=rtl]{padding-inline:28px}
 legend{margin-bottom:12px}
 .scale{display:grid;grid-template-columns:repeat(var(--points),1fr);gap:3px}
 .scale label,.choice{position:relative;display:flex;align-items:center;border-radius:calc(var(--fnara-radius)*.5);box-shadow:inset 0 0 0 1px rgba(30,26,53,.6);cursor:pointer}
