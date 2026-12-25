@@ -170,6 +170,44 @@ test('a survey has at most 20 questions, and Undo cannot go over that', async ({
   guide.savable();
 });
 
+test('a double click or a held key changes one choice, not the next one too', async ({ page }) => {
+  const options = ['A', 'B', 'C', 'D'].map((label) => ({ id: label, label }));
+  const guide = await open(page, 'survey', { questions: [{ id: 'q', type: 'single_choice', title: 'Which?', required: true, options }], thankYou: 'Thanks' });
+  const labels = () => {
+    const question = guide.content().questions[0]!;
+    return 'options' in question ? question.options.map(({ label }) => label).join() : '';
+  };
+  await button(page, 'Remove choice 2').dblclick();
+  await expect.poll(labels).toBe('A,C,D');
+  // Longer than a double click.
+  await page.waitForTimeout(600);
+  await button(page, 'Move choice 3 up').dblclick();
+  await expect.poll(labels).toBe('A,D,C');
+  await page.getByLabel('Choice 3', { exact: true }).focus();
+  await page.keyboard.down('Enter');
+  for (let i = 0; i < 4; i++) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(page.getByRole('textbox', { name: /^Choice/ })).toHaveCount(4);
+});
+
+test('old drafts that lack a part open, and can be saved', async ({ page }) => {
+  const errors: Error[] = [];
+  page.on('pageerror', (error) => errors.push(error));
+  await open(page, 'hotspot', { hotspots: [{ id: 'one' }] } as unknown as HotspotContent);
+  await expect(rows(page)).toContainText('No element yet');
+  await expect(page.getByLabel('Element', { exact: true })).toHaveValue('');
+
+  await open(page, 'survey', { questions: [{ id: 'q', type: 'single_choice' }] } as unknown as SurveyContent);
+  await expect(page.getByLabel('Question', { exact: true })).toHaveValue('');
+  await expect(button(page, 'Add choice')).toBeVisible();
+
+  const empty = await open(page, 'survey', undefined as unknown as SurveyContent);
+  await page.getByLabel('Thank-you message').fill('Thanks');
+  await expect.poll(() => empty.content()).toEqual({ questions: [], thankYou: 'Thanks' });
+  empty.savable();
+  expect(errors).toEqual([]);
+});
+
 test('a question is dragged to another place', async ({ page }) => {
   const guide = await open(page, 'survey', survey());
   const grip = page.locator('app-part-list [data-grip]');

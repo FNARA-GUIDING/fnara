@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, viewChild } from 
 import type { GuideDraft, Hotspot } from '@fnara/contracts';
 import { BlockEditor } from '../../ui/block-editor/block-editor';
 import { EditorFrame } from '../../ui/editor-frame/editor-frame';
-import { ElementInput } from '../../ui/element-input/element-input';
+import { ElementInput, noElement } from '../../ui/element-input/element-input';
 import { Panel } from '../../ui/panel/panel';
 import { PictureDialog } from '../../ui/picture-dialog/picture-dialog';
 import { type Draft, GuideEditor } from '../guide-editor';
@@ -44,7 +44,8 @@ export class HotspotEditor {
   protected readonly copy = copyHotspot;
   protected readonly nameOf = hotspotName;
   protected readonly problemOf = hotspotProblem;
-  /** An old draft can have a hotspot without blocks. */
+  /** An old draft can have a hotspot without an element or blocks. */
+  protected readonly element = computed(() => this.parts.selected()?.element ?? noElement());
   protected readonly blocks = computed(() => this.parts.selected()?.blocks ?? []);
   protected readonly contentName = computed(() => (this.parts.selected() ? `Hotspot ${this.parts.index() + 1} of ${this.all().length}` : null));
   protected readonly hasTitle = computed(() => this.blocks().some((block) => block.type === 'heading' && block.text.trim()));

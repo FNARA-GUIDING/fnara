@@ -3,9 +3,13 @@ import type { ChoiceQuestion, RatingQuestion, SurveyQuestion } from '@fnara/cont
 import { InputTextModule } from 'primeng/inputtext';
 import { TextareaModule } from 'primeng/textarea';
 import { Choices } from '../choices/choices';
+import { newQuestion } from '../questions';
 
 /** The fields of every type. Each question has only those of its own. */
 export type QuestionChange = Partial<Pick<SurveyQuestion, 'title' | 'text' | 'required'> & Pick<RatingQuestion, 'points' | 'lowLabel' | 'highLabel'> & Pick<ChoiceQuestion, 'options'>>;
+
+/** An old draft can have a question that lacks a part. */
+const complete = (question: SurveyQuestion): SurveyQuestion => ({ ...newQuestion(question.type), options: [], ...question }) as SurveyQuestion;
 
 const POINTS: RatingQuestion['points'][] = [3, 4, 5, 7, 10];
 
@@ -18,7 +22,7 @@ const POINTS: RatingQuestion['points'][] = [3, 4, 5, 7, 10];
   host: { class: 'grid gap-4' },
 })
 export class QuestionFields {
-  readonly question = input.required<SurveyQuestion>();
+  readonly question = input.required<SurveyQuestion, SurveyQuestion>({ transform: complete });
   readonly changed = output<QuestionChange>();
   protected readonly points = POINTS;
 
