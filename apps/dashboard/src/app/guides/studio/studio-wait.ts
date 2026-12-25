@@ -13,6 +13,10 @@ export const LOOK_EVERY_MS = 3000;
 export const LOOK_AGAIN_MS = 10_000;
 /** After "too many requests" that does not say how long to wait. */
 export const BUSY_MS = 60_000;
+/** The longest that such an answer can hold the looking up. */
+export const MAX_PAUSE_MS = 5 * 60_000;
+/** Looks after the time is over, while they do not get through: the network is often not back right after a sleep. */
+export const LAST_TRIES = 5;
 /** The link works for 5 minutes, and the session it starts for 60. */
 export const WAIT_MS = 65 * 60_000;
 const LIMIT = { timeout: SAVE_TIMEOUT_MS };
@@ -45,6 +49,7 @@ export class StudioWait {
   private until = 0;
   /** The API asked to be left alone until then. */
   private notBefore = 0;
+  private lastTries = 0;
   private looking = false;
   private left = false;
   /** The window got the focus, or the page is shown again. */
@@ -117,6 +122,7 @@ export class StudioWait {
   private wait(slot: StudioSlot): void {
     this.until = Date.now() + WAIT_MS;
     this.notBefore = 0;
+    this.lastTries = 0;
     this.editor.watch(slot);
     window.addEventListener('focus', this.onBack);
     document.addEventListener('visibilitychange', this.onBack);
@@ -139,8 +145,10 @@ export class StudioWait {
     // Nobody sees a hidden page: it looks when it is shown again.
     if (!slot || this.looking || document.visibilityState === 'hidden') return;
     // Looked at once more also after the time: the computer can have slept through a pick.
-    const over = Date.now() >= this.until;
-    if (!over && Date.now() < this.notBefore) return this.later();
+    const { until } = this;
+    const over = Date.now() >= until;
+    if (Date.now() < this.notBefore) return this.later();
+    let missed = false;
     if (!elementAt(this.editor.draft(), slot)) return this.slotGone();
     this.looking = true;
     clearTimeout(this.timer);
@@ -155,12 +163,16 @@ export class StudioWait {
       if (this.editor.awaited() !== slot) return;
       // Deleted, or the person is out of the workspace.
       if (error instanceof ApiFailure && error.code === 'not_found') return this.stop(error.message);
-      if (error instanceof ApiFailure && error.code === 'too_many_requests') this.notBefore = Date.now() + (error.retryAfter ? error.retryAfter * 1000 : BUSY_MS);
+      const busy = error instanceof ApiFailure && error.code === 'too_many_requests';
+      missed = busy || (error instanceof ApiFailure && error.code === 'unreachable');
+      const pause = busy ? Math.min(error.retryAfter ? error.retryAfter * 1000 : BUSY_MS, MAX_PAUSE_MS) : over ? LOOK_AGAIN_MS : 0;
+      this.notBefore = Date.now() + pause;
       this.unreachable.set(failureMessage(error));
     } finally {
       this.looking = false;
-      // Quietly, after a pick.
-      if (over && this.editor.awaited() === slot) this.stop(this.editor.picks() ? '' : 'The studio session is over, so we stopped waiting. Pick again to go on.');
+      // A look that was under way when a new link was made says nothing about its time. Quietly, after a pick.
+      const last = over && this.until === until && this.editor.awaited() === slot && !(missed && ++this.lastTries < LAST_TRIES);
+      if (last) this.stop(this.editor.picks() ? '' : 'The studio session is over, so we stopped waiting. Pick again to go on.');
       if (this.editor.awaited()) this.later();
       else this.unlisten();
     }

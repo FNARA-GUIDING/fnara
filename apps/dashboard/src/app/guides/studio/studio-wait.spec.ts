@@ -6,7 +6,7 @@ import { Api } from '../../core/api/api';
 import { ApiFailure } from '../../core/api/api-failure';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
 import { type Draft, GuideEditor } from '../guide-editor';
-import { BUSY_MS, LOOK_AGAIN_MS, LOOK_EVERY_MS, StudioWait, WAIT_MS } from './studio-wait';
+import { BUSY_MS, LAST_TRIES, LOOK_AGAIN_MS, LOOK_EVERY_MS, MAX_PAUSE_MS, StudioWait, WAIT_MS } from './studio-wait';
 
 const slot: StudioSlot = { kind: 'step', stepId: 's', field: 'element' };
 
@@ -163,6 +163,63 @@ describe('StudioWait', () => {
     expect(editor.takePick).toHaveBeenCalledTimes(1);
     expect(editor.awaited()).toBeNull();
     expect(studio.problem()).toContain('session is over');
+  });
+
+  const away = () => new ApiFailure({ code: 'unreachable', message: 'Away.', fields: [] });
+  const busy = () => new ApiFailure({ code: 'too_many_requests', message: 'Busy.', fields: [] });
+  /** The computer slept past the time, and the person comes back. */
+  const wake = async () => {
+    vi.setSystemTime(Date.now() + WAIT_MS + 1);
+    window.dispatchEvent(new Event('focus'));
+    await vi.advanceTimersByTimeAsync(0);
+  };
+
+  it('does not let a last look that is under way end a new session', async () => {
+    await opening();
+    const asked = later<unknown>();
+    api.get.mockReturnValue(asked.promise);
+    editor.takePick.mockImplementation(async () => undefined);
+    await wake();
+    await opening();
+    asked.resolve({ stage: 'draft' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.awaited()).toEqual(slot);
+    expect(studio.problem()).toBe('');
+  });
+
+  it.each([
+    ['cannot reach the server', away, LOOK_AGAIN_MS],
+    ['is told to wait', busy, BUSY_MS],
+  ])('tries the last look again when it %s', async (_, failure, pause) => {
+    await opening();
+    api.get.mockRejectedValueOnce(failure()).mockResolvedValue({ stage: 'draft' });
+    editor.takePick.mockClear().mockImplementation(async () => undefined);
+    await wake();
+    window.dispatchEvent(new Event('focus'));
+    await vi.advanceTimersByTimeAsync(pause - 1);
+    expect(api.get).toHaveBeenCalledTimes(1);
+    expect(editor.awaited()).toEqual(slot);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(editor.takePick).toHaveBeenCalledTimes(1);
+    expect(editor.awaited()).toBeNull();
+  });
+
+  it('gives up after a few last looks that do not get through', async () => {
+    await opening();
+    api.get.mockRejectedValue(away());
+    await wake();
+    await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS * LAST_TRIES * 3);
+    expect(api.get).toHaveBeenCalledTimes(LAST_TRIES);
+    expect(editor.awaited()).toBeNull();
+    expect(studio.problem()).toContain('session is over');
+  });
+
+  it('is not held up for longer than a few minutes, whatever the answer asks', async () => {
+    await opening();
+    api.get.mockRejectedValueOnce(new ApiFailure({ code: 'too_many_requests', message: 'Busy.', fields: [] }, 86_400)).mockResolvedValue({ stage: 'draft' });
+    editor.takePick.mockImplementation(async () => undefined);
+    await vi.advanceTimersByTimeAsync(LOOK_EVERY_MS + MAX_PAUSE_MS);
+    expect(api.get).toHaveBeenCalledTimes(2);
   });
 
   it('does not ask while the page is hidden, and looks at once when it is shown again', async () => {

@@ -774,6 +774,55 @@ describe('GuideEditor, while the studio is open', () => {
     });
   });
 
+  it('after its own save, a teammate’s other change is not taken for a pick', async () => {
+    const editor = await open();
+    editor.change(() => starts(element('#typed')));
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    server.teammate(withTheirs(server.guide.draft));
+    await editor.takePick(await server.get());
+    expect(editor.picks()).toBe(0);
+  });
+
+  /** A typed element reaches the server, and the answer gets lost. */
+  const typedAndLost = async (editor: GuideEditor) => {
+    server.loseAnswer = true;
+    editor.change(() => starts(element('#typed')));
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+  };
+
+  it('knows its save with a lost answer as the server’s draft, also when the next one does not get through', async () => {
+    const editor = await open();
+    await typedAndLost(editor);
+    const put = server.put;
+    let calls = 0;
+    server.put = async (path, body) => {
+      if (++calls > 1) throw fail('unreachable');
+      return put(path, body);
+    };
+    editor.change(() => starts(element('#typed'), 5));
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    server.teammate(withTheirs(server.guide.draft));
+    await editor.takePick(await server.get());
+    expect(calls).toBe(2);
+    expect(editor.picks()).toBe(0);
+    // Nor is there anything to choose between: that comes with the next save.
+    expect(editor.conflict()).toBe('');
+  });
+
+  it('does not take its own save for a pick with “Keep my changes”', async () => {
+    const editor = await open();
+    await typedAndLost(editor);
+    const ours = server.guide.draft;
+    server.teammate(withTheirs(ours));
+    await editor.takePick(await server.get());
+    expect(editor.conflict()).not.toBe('');
+    editor.change(() => starts(element('#newer')));
+    // The teammate takes their change back: the server has just what we sent.
+    server.teammate(ours);
+    await editor.keepMine();
+    expect(trigger(server.guide.draft)).toEqual(element('#newer'));
+  });
+
   /** Waiting, with something typed that is not saved, while the pick and a teammate's change arrive. */
   const inConflict = async () => {
     const editor = await open();
