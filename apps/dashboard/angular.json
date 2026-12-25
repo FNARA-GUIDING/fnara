@@ -22,6 +22,10 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "fnara-preview{.js,.version.json}",
+                "input": "node_modules/@fnara/sdk/dist"
               }
             ],
             "styles": [

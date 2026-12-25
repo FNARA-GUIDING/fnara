@@ -33,6 +33,7 @@
     "@angular/build": "^21.2.34",
     "@angular/cli": "^21.2.34",
     "@angular/compiler-cli": "^21.2.0",
+    "@fnara/sdk": "workspace:*",
     "@fnara/tsconfig": "workspace:*",
     "@playwright/test": "1.63.0",
     "@tailwindcss/postcss": "^4.3.5",

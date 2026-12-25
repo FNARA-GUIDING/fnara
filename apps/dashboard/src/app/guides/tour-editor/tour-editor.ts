@@ -13,6 +13,7 @@ import { type Toast, Toasts } from '../../ui/toasts/toasts';
 import { type Draft, GuideEditor } from '../guide-editor';
 import { StepSettings } from './step-settings/step-settings';
 import { TourSettings } from './step-settings/tour-settings';
+import { TourPreview } from './tour-preview/tour-preview';
 import { type StepChange, MAX_STEPS, changeStep, copyStep, insertStep, moveStep, newStep, stepName } from './steps';
 
 /** Two taps this close together are one double tap, also where the browser does not count them as one. */
@@ -22,7 +23,7 @@ const DOUBLE_PRESS_MS = 500;
 @Component({
   selector: 'app-tour-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BlockEditor, ButtonModule, DragDropModule, EditorFrame, Icon, Panel, StepSettings, TourSettings],
+  imports: [BlockEditor, ButtonModule, DragDropModule, EditorFrame, Icon, Panel, StepSettings, TourPreview, TourSettings],
   templateUrl: './tour-editor.html',
   host: { class: 'block min-w-0' },
 })

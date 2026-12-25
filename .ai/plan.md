@@ -80,6 +80,8 @@ Each app also gets its own `.env.example` or env notes.
 - `sdk` loads `studio` at runtime by injecting a script, never by static import.
 - Preview: `fnara-preview.js` (`FnaraPreview.show`, input `PreviewInput`) draws one tour step for the dashboard, with `tour-card.ts` like the
   player. The core never loads it, and it has its own budget. It takes no focus, sends and stores nothing, and accepts unfinished drafts.
+  The dashboard runs it in an iframe (`public/preview.html`, with its own content security policy). Its build copies the built file from
+  `apps/sdk/dist` and imports none of the SDK's code; `@fnara/sdk` is a dev dependency only so that turbo builds the file first.
 - Shadow roots: `#fnara-overlay-root` and `#fnara-banner-root`. Styles go in with `addStyles`, never as a `<style>` element or a
   `style` attribute, and nothing is built with `innerHTML`: both break on sites with a strict content security policy.
 - Announcements: the message uses the overlay root, the banner the banner root. A banner that pushes puts a border on `html` and

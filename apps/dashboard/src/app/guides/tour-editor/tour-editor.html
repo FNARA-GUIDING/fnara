@@ -61,6 +61,8 @@
     <app-tour-settings [showProgress]="!!content()?.showProgress" [showBack]="!!content()?.showBack" (changed)="editTour($event)" />
   </div>
 
+  <app-tour-preview [guideId]="editor.guide()!.id" [content]="content()" [stepId]="selected()?.id" />
+
   @if (selected(); as step) {
     <app-panel [heading]="'Step ' + (index() + 1) + ' of ' + steps().length">
       <app-block-editor tour [message]="step.id + ' ' + editor.draftReplaced()" [blocks]="blocks()" [guides]="otherGuides()" [guidesState]="guidesState()" (retryGuides)="retryGuides()" (blocksChange)="setBlocks(step.id, $event)" />

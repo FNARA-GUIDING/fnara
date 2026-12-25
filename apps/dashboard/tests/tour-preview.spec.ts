@@ -1,0 +1,278 @@
+import type { TourContent, TourStep } from '@fnara/contracts';
+import { expect, test, type FrameLocator, type Page } from '@playwright/test';
+import { Backend, at, guides, tidemark } from './backend';
+
+const tour = '00000000-0000-0000-0000-0000000000a1';
+const targeting = { pages: [], people: { match: 'all', rules: [] }, trigger: { type: 'page_load' }, repeat: 'once', delaySeconds: 0, priority: 50 };
+const element = { selectors: [{ kind: 'testid' as const, value: 'new-trip' }], grade: 'stable' as const };
+
+const step = (id: string, title: string, more: Partial<TourStep> = {}): TourStep => ({
+  id,
+  placement: 'center',
+  size: 'medium',
+  dim: true,
+  advance: { type: 'button' },
+  onMissing: 'wait',
+  blocks: [
+    { type: 'heading', id: `${id}-title`, text: title },
+    { type: 'button', id: `${id}-next`, label: 'Next', style: 'primary', action: { type: 'next' } },
+  ],
+  ...more,
+});
+const two = (): TourContent => ({ showProgress: true, showBack: true, steps: [step('one', 'Welcome'), step('two', 'Pick a boat', { element, placement: 'bottom' })] });
+
+const open = async (page: Page, content: unknown = two(), prepare: (backend: Backend) => void | Promise<void> = () => {}) => {
+  const backend = await new Backend().signIn(page);
+  backend.guides = guides();
+  backend.guides[0]!.draft = { targeting, content } as Record<string, unknown>;
+  await prepare(backend);
+  await page.goto(at(tidemark, `guides/${tour}`));
+  await expect(page.getByRole('heading', { name: 'Steps', exact: true })).toBeVisible();
+  return backend;
+};
+
+const iframe = (page: Page) => page.locator('app-preview-frame iframe');
+const preview = (page: Page) => page.frameLocator('app-preview-frame iframe');
+const card = (page: Page) => preview(page).locator('#fnara-overlay-root .card');
+const part = (frame: FrameLocator, name: string) => frame.locator(`#fnara-overlay-root .${name}`);
+const rows = (page: Page) => page.locator('app-tour-editor [data-step]');
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const title = async (page: Page) => {
+  await page.locator('app-block-editor li > button').first().click();
+  return page.getByRole('textbox', { name: 'Title', exact: true });
+};
+const boxOf = async (page: Page, name: string) => (await part(preview(page), name).boundingBox())!;
+
+test('the chosen step is drawn with the look of the workspace, and follows each key without losing the focus', async ({ page }) => {
+  const asked: string[] = [];
+  page.on('request', (request) => asked.push(request.url()));
+  const errors: string[] = [];
+  page.on('pageerror', (error) => error.message.includes('ResizeObserver loop') || errors.push(error.message));
+  await open(page);
+  await expect(iframe(page)).toHaveAttribute('title', 'Preview of step 1 of 2');
+  await expect(card(page).locator('h2')).toHaveText('Welcome');
+  await expect(card(page).locator('.primary')).toHaveCSS('background-color', 'rgb(11, 122, 92)');
+  await expect(card(page)).toHaveCSS('border-radius', '12px');
+  // The file is asked for by what is in it.
+  const { version } = await (await page.request.get('/fnara-preview.version.json')).json();
+  expect(version).toMatch(/^[0-9a-f]{16}$/);
+  expect(asked.filter((url) => url.includes('fnara-preview.js'))).toEqual([expect.stringMatching(new RegExp(`/fnara-preview\\.js\\?v=${version}$`))]);
+
+  // The same card stays: it is changed, not drawn again.
+  await card(page).evaluate((node) => ((node as HTMLElement & { kept?: boolean }).kept = true));
+  const field = await title(page);
+  await field.press('End');
+  await field.pressSequentially(' aboard');
+  await expect(card(page).locator('h2')).toHaveText('Welcome aboard');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('Welcome aboard');
+  expect(await card(page).evaluate((node) => (node as HTMLElement & { kept?: boolean }).kept)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('another step, the settings of the step and of the tour show at once', async ({ page }) => {
+  await open(page);
+  await expect(part(preview(page), 'stand-in')).toHaveCount(0);
+  await expect(part(preview(page), 'dim')).toHaveCount(1);
+  await rows(page).nth(1).click();
+  await expect(iframe(page)).toHaveAttribute('title', 'Preview of step 2 of 2');
+  await expect(card(page).locator('h2')).toHaveText('Pick a boat');
+  await expect(page.locator('app-tour-preview')).toContainText('The grey box stands for the element on your website.');
+  await expect.poll(async () => (await boxOf(page, 'card')).y > (await boxOf(page, 'stand-in')).y).toBe(true);
+
+  await page.getByLabel('Side of the element').selectOption('top');
+  await expect.poll(async () => (await boxOf(page, 'card')).y < (await boxOf(page, 'stand-in')).y).toBe(true);
+  await expect(card(page)).toHaveCSS('width', '340px');
+  await page.getByLabel('Size of the card').selectOption('small');
+  await expect(card(page)).toHaveCSS('width', '280px');
+  await expect(part(preview(page), 'spot')).toHaveClass(/dark/);
+  await page.getByLabel('Dim the page').uncheck();
+  await expect(part(preview(page), 'spot')).not.toHaveClass(/dark/);
+
+  await expect(part(preview(page), 'dots')).toHaveCount(1);
+  await expect(card(page).locator('.back')).toHaveCount(1);
+  await page.getByLabel('Progress').uncheck();
+  await expect(part(preview(page), 'dots')).toHaveCount(0);
+  await page.getByLabel('Back button').uncheck();
+  await expect(card(page).locator('.back')).toHaveCount(0);
+});
+
+test('a phone gets a narrow page, where the card is narrower', async ({ page }) => {
+  await open(page, { ...two(), steps: [step('one', 'Welcome', { size: 'large' })] });
+  await expect(card(page)).toHaveCSS('width', '640px');
+  expect(await card(page).evaluate(() => [innerWidth, innerHeight])).toEqual([720, 576]);
+  // Made smaller to fit, all of it in sight.
+  const fits = async () => {
+    const [frame, panel] = [(await iframe(page).boundingBox())!, (await page.locator('app-tour-preview app-panel').boundingBox())!];
+    return frame.x >= panel.x && frame.x + frame.width <= panel.x + panel.width;
+  };
+  expect(await fits()).toBe(true);
+  await button(page, 'Phone').click();
+  await expect(button(page, 'Phone')).toHaveAttribute('aria-pressed', 'true');
+  await expect(card(page)).toHaveCSS('width', '366px');
+  expect(await card(page).evaluate(() => innerWidth)).toBe(390);
+  expect(await fits()).toBe(true);
+});
+
+test('a smaller card gets a smaller page, so that it is easier to read, and the box keeps its height', async ({ page }) => {
+  await open(page);
+  await expect(card(page)).toBeVisible();
+  expect(await card(page).evaluate(() => [innerWidth, innerHeight])).toEqual([560, 448]);
+  const height = (await iframe(page).boundingBox())!.height;
+  await page.getByLabel('Size of the card').selectOption('large');
+  await expect.poll(() => card(page).evaluate(() => innerWidth)).toBe(720);
+  expect((await iframe(page).boundingBox())!.height).toBeCloseTo(height, 0);
+});
+
+test('no step, an empty step and a step without its element each say so', async ({ page }) => {
+  const note = page.locator('app-tour-preview .hint');
+  await open(page, { showProgress: true, showBack: true, steps: [] });
+  await expect(note).toHaveText('Add a step to see it here.');
+  await expect(iframe(page)).toHaveAttribute('title', 'Preview');
+  await expect(card(page)).toHaveCount(0);
+  await button(page, 'Add step').click();
+  await expect(card(page)).toBeVisible();
+  for (let i = 0; i < 3; i++) {
+    await page.locator('app-block-editor li > button').first().click();
+    await button(page, 'Remove').click();
+  }
+  await expect(note).toHaveText('This step is empty. Add a block and it shows here.');
+  await expect(card(page).locator('h2, p, .row')).toHaveCount(0);
+});
+
+test('a step with a side and no element yet shows where it would be', async ({ page }) => {
+  await open(page, { ...two(), steps: [step('one', 'Welcome', { placement: 'right' })] });
+  await expect(page.locator('app-tour-preview .hint')).toHaveText('No element is chosen yet. The grey box stands where it would be.');
+  await expect(part(preview(page), 'stand-in')).toHaveCount(1);
+});
+
+test('the languages of the workspace can be chosen, also one written from right to left', async ({ page }) => {
+  await open(page, two(), (backend) => {
+    backend.releaseSettings = { ...backend.releaseSettings, languages: { main: { code: 'en', direction: 'ltr' }, others: [{ code: 'ar', direction: 'rtl' }] } };
+  });
+  const layer = part(preview(page), 'layer');
+  await expect(layer).toHaveAttribute('dir', 'ltr');
+  await page.getByLabel('Language of the preview').selectOption('ar');
+  await expect(layer).toHaveAttribute('dir', 'rtl');
+  await expect(layer).toHaveAttribute('lang', 'ar');
+  await expect(card(page).locator('.close')).toHaveAttribute('aria-label', 'إغلاق');
+});
+
+test('a workspace with one language has no choice of language', async ({ page }) => {
+  await open(page);
+  await expect(card(page)).toBeVisible();
+  await expect(page.getByLabel('Language of the preview')).toHaveCount(0);
+});
+
+test('nothing in the preview goes anywhere, is sent or is kept, and its page runs no other script', async ({ page }) => {
+  const blocks: TourStep['blocks'] = [
+    { type: 'image', id: 'gone', url: 'https://files.example/gone.png', alt: 'A list of boats' },
+    { type: 'video', id: 'clip', url: 'https://youtu.be/dQw4w9WgXcQ' },
+    { type: 'button', id: 'go', label: 'Read more', style: 'primary', action: { type: 'open_page', url: '/elsewhere', newTab: false } },
+  ];
+  await page.route('https://files.example/**', (route) => route.fulfill({ status: 404 }));
+  await page.route('https://www.youtube-nocookie.com/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Video</title>' }));
+  const backend = await open(page, { ...two(), steps: [step('one', 'Welcome', { blocks }), two().steps[1]!] });
+  // A picture that does not load shows its description.
+  await expect(card(page).locator('img.broken')).toHaveAttribute('alt', 'A list of boats');
+  await expect(card(page).locator('iframe')).toHaveAttribute('src', /^https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ/);
+  const kept = () => page.evaluate(() => JSON.stringify([Object.keys(localStorage), Object.keys(sessionStorage)]));
+  const before = { url: page.url(), calls: backend.calls.length, kept: await kept() };
+  await card(page).getByRole('button', { name: 'Read more' }).click();
+  await card(page).getByRole('button', { name: 'Close' }).click();
+  await expect(card(page)).toBeVisible();
+  expect({ url: page.url(), calls: backend.calls.length, kept: await kept() }).toEqual(before);
+  expect(page.context().pages()).toHaveLength(1);
+  await expect(rows(page).first()).toHaveAttribute('aria-current', 'step');
+
+  // Its content security policy: a script in the page itself does not run, and a picture over http from elsewhere stays out.
+  const blocked = await iframe(page).evaluate(async (frame) => {
+    const inside = (frame as HTMLIFrameElement).contentDocument!;
+    const violations: string[] = [];
+    inside.addEventListener('securitypolicyviolation', (event) => violations.push(event.effectiveDirective));
+    const script = inside.createElement('script');
+    script.textContent = 'window.ran = true';
+    inside.body.append(script);
+    inside.body.append(Object.assign(inside.createElement('img'), { src: 'http://elsewhere.example/x.png' }));
+    await new Promise((done) => setTimeout(done, 100));
+    return { ran: 'ran' in (frame as HTMLIFrameElement).contentWindow!, violations: violations.sort() };
+  });
+  expect(blocked).toEqual({ ran: false, violations: ['img-src', 'script-src-elem'] });
+});
+
+for (const [name, address] of [['the file', /fnara-preview\.js/], ['its version', /fnara-preview\.version\.json/], ['its page', /preview\.html/]] as const) {
+  test(`when ${name} cannot be loaded, the preview says so, editing goes on, and Try again works`, async ({ page }) => {
+    let down = true;
+    await open(page, two(), async () => {
+      // A server that does not have a file answers with the dashboard's own page.
+      await page.route(address, (route) => (down ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Fnara</title>' }) : route.fallback()));
+    });
+    const alert = page.locator('app-preview-frame').getByRole('alert');
+    await expect(alert).toContainText('The preview could not be loaded. You can go on editing.');
+    await expect(iframe(page)).toBeHidden();
+    const field = await title(page);
+    await field.fill('Still editing');
+    await expect(rows(page).first()).toContainText('Still editing');
+    down = false;
+    await button(page, 'Try again').click();
+    await expect(card(page).locator('h2')).toHaveText('Still editing');
+    await expect(alert).toHaveCount(0);
+  });
+}
+
+test('when the look cannot be loaded, the preview says so and Try again works', async ({ page }) => {
+  let down = true;
+  await open(page, two(), async () => {
+    await page.route(/release-settings/, (route) => (down ? route.abort() : route.fallback()));
+  });
+  await expect(page.locator('app-tour-preview')).toContainText('We could not reach the server.');
+  down = false;
+  await button(page, 'Try again').click();
+  await expect(card(page).locator('h2')).toHaveText('Welcome');
+});
+
+test('the keyboard goes into the preview and out again', async ({ page }) => {
+  await open(page);
+  await expect(card(page)).toBeVisible();
+  await button(page, 'Phone').focus();
+  const where = () => page.evaluate(() => document.activeElement?.tagName);
+  // Its buttons are not in the Tab order, so at most the frame itself stops the keyboard once.
+  await page.keyboard.press('Tab');
+  if ((await where()) === 'IFRAME') await page.keyboard.press('Tab');
+  await expect.poll(where).not.toBe('IFRAME');
+  await expect(page.locator('app-block-editor li > button').first()).toBeFocused();
+});
+
+test('on a narrow screen the preview opens with a button', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  await expect(iframe(page)).toBeHidden();
+  const show = button(page, 'Show preview');
+  await expect(show).toHaveAttribute('aria-expanded', 'false');
+  await show.click();
+  await expect(button(page, 'Hide preview')).toHaveAttribute('aria-expanded', 'true');
+  await expect(card(page)).toBeVisible();
+  // Drawn for the page it is in, not for the no room it had while hidden.
+  await expect
+    .poll(async () => {
+      const [frame, drawn] = [(await iframe(page).boundingBox())!, await boxOf(page, 'card')];
+      return [drawn.x >= frame.x, drawn.x + drawn.width <= frame.x + frame.width, Math.round(drawn.x + drawn.width / 2 - frame.x - frame.width / 2), drawn.height > 40];
+    })
+    .toEqual([true, true, 0, true]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.screenshot({ path: 'test-results/tour-preview-390.png', fullPage: true });
+});
+
+for (const width of [1280, 1440]) {
+  test(`the preview is in the middle, beside the settings, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page);
+    await rows(page).nth(1).click();
+    await expect(card(page).locator('h2')).toHaveText('Pick a boat');
+    await expect(button(page, 'Show preview')).toBeHidden();
+    const [list, frame, settings] = await Promise.all(['[data-frame-list]', 'app-preview-frame iframe', 'app-step-settings'].map(async (css) => (await page.locator(css).boundingBox())!));
+    expect(list!.x + list!.width).toBeLessThan(frame!.x);
+    expect(frame!.x + frame!.width).toBeLessThan(settings!.x);
+    await page.screenshot({ path: `test-results/tour-preview-${width}.png` });
+  });
+}

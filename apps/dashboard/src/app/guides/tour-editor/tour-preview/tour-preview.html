@@ -1,0 +1,35 @@
+<app-panel heading="Preview">
+  <!-- Beside the settings the preview is always there, so the button is only on a narrow screen. -->
+  <button panelEnd pButton type="button" class="@min-[960px]:!hidden" size="small" severity="secondary" [attr.aria-expanded]="open()" (click)="open.set(!open())">{{ open() ? 'Hide preview' : 'Show preview' }}</button>
+  <div class="-m-5 p-3 @max-[959px]:data-closed:hidden" [attr.data-closed]="open() ? null : ''">
+    @if (preview(); as preview) {
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex gap-0.5 rounded-md bg-surface-sunken p-[3px]" role="group" aria-label="Screen">
+          @for (option of devices; track option.id) {
+            <button
+              type="button"
+              class="inline-flex min-h-8 items-center rounded-[6px] px-3 text-small font-medium text-ink-muted -outline-offset-2 aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:ring-1 aria-pressed:ring-line-strong"
+              [attr.aria-pressed]="device() === option.id"
+              (click)="device.set(option.id)"
+            >
+              {{ option.label }}
+            </button>
+          }
+        </div>
+        @if (languages().length > 1) {
+          <select class="select !w-auto" aria-label="Language of the preview" (change)="language.set($any($event.target).value)">
+            @for (option of languages(); track option.code) {
+              <option [value]="option.code" [selected]="language() === option.code">{{ option.name }}</option>
+            }
+          </select>
+        }
+      </div>
+      <app-preview-frame [input]="preview" [width]="size().width" [height]="size().height" [name]="index() < 0 ? 'Preview' : 'Preview of step ' + (index() + 1) + ' of ' + steps().length" />
+      @if (note()) {
+        <p class="hint pt-2">{{ note() }}</p>
+      }
+    } @else {
+      <app-load-state [of]="settings" />
+    }
+  </div>
+</app-panel>
