@@ -1,10 +1,11 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import type { Guide } from '@fnara/contracts';
+import type { Guide, StudioSlot } from '@fnara/contracts';
 import { Api } from '../core/api/api';
 import { ApiFailure, failureMessage } from '../core/api/api-failure';
 import { AuthService } from '../core/auth/auth.service';
 import { CurrentWorkspace } from '../core/workspaces/current-workspace';
 import { Toasts } from '../ui/toasts/toasts';
+import { elementAt, withSlot } from './studio/slots';
 
 /** Of whichever type the guide is. */
 export type Draft = Guide['draft'];
@@ -93,6 +94,8 @@ export class GuideEditor {
    * remembers of the draft before, such as an Undo, no longer fits.
    */
   readonly draftReplaced = signal(0);
+  /** The element that the studio may be saving now. The pick ends it. */
+  readonly awaited = signal<StudioSlot | null>(null);
   private readonly nameChanged = signal(false);
   private readonly saving = signal(false);
   /** Why nothing is saved until the person chooses between their version and the teammate's. */
@@ -185,6 +188,13 @@ export class GuideEditor {
       await this.running;
     }
     return this.state() === 'saved';
+  }
+
+  /** A newer answer about the guide, while the studio is open: takes the pick from it, when it has one. */
+  async takePick(latest: Guide): Promise<void> {
+    // Not beside a save: its answer moves what the pick is compared with.
+    while (this.running) await this.running;
+    if (!this.closed && !this.conflict()) this.mergePick(latest);
   }
 
   /** A newer answer about the guide, after an action. It does not touch changes that are not saved. */
@@ -410,9 +420,15 @@ export class GuideEditor {
       guide = await this.api.get<Guide>(this.path(), LIMIT);
       if (this.leftBehind()) return;
       if (!same(guide.draft, draft)) {
-        if (!this.wasSent(guide.draft)) throw error;
-        // An earlier one of ours: what was typed since goes on top.
-        this.revision = guide.revision;
+        if (this.wasSent(guide.draft)) {
+          // An earlier one of ours: what was typed since goes on top.
+          this.revision = guide.revision;
+        } else {
+          // The studio saved the pick while this was on its way: that stays, and the rest goes on top.
+          if (!this.mergePick(guide)) throw error;
+          if (!this.draftChanged()) return;
+          draft = this.draft();
+        }
         guide = await this.putDraft(draft);
       }
     }
@@ -421,6 +437,50 @@ export class GuideEditor {
     this.show(guide);
     if (this.draft() === draft) this.draftChanged.set(false);
     if (guide.stage === 'published') void this.current.waiting.reload();
+  }
+
+  /**
+   * Takes the element that the studio saved, and keeps what was typed here. True when the draft now builds on `latest`.
+   * When a teammate saved something else as well and there are changes here, the person chooses, as after any save.
+   */
+  private mergePick(latest: Guide): boolean {
+    const slot = this.awaited();
+    if (!slot || latest.revision <= this.revision) return false;
+    // What the server had when the pick was made: what we last heard, or something we sent since.
+    const known = [this.guide()!.draft, ...this.sent];
+    const element = elementAt(latest.draft, slot);
+    const picked = !!element?.selectors.length && (!same(element, elementAt(this.guide()!.draft, slot)) || known.some((draft) => same(latest.draft, draft)));
+    const mine = this.draft();
+    const merged = withSlot(mine, slot, latest.draft);
+    if (!picked || !merged) return false;
+    this.awaited.set(null);
+    const alone = known.some((draft) => {
+      const only = withSlot(draft, slot, latest.draft);
+      return !!only && same(latest.draft, only);
+    });
+    const undo = () => this.change((draft) => withSlot(draft, slot, mine) ?? draft);
+    if (alone) {
+      this.revision = latest.revision;
+      this.sent = [];
+      this.show(latest);
+      this.draft.set(merged);
+      const unsaved = !same(merged, latest.draft);
+      this.draftChanged.set(unsaved);
+      if (unsaved) this.later();
+      else this.keep();
+      void this.current.waiting.reload();
+      this.toasts.show('Element picked', undo);
+      return true;
+    }
+    if (this.draftChanged()) {
+      clearTimeout(this.timer);
+      this.conflict.set(`${latest.savedBy ?? 'Someone'} saved this guide while you were picking.`);
+      return false;
+    }
+    this.take(latest);
+    this.keep();
+    this.toasts.show('Element picked. You also see what else was changed meanwhile.', undo);
+    return true;
   }
 
   private async putDraft(draft: Draft): Promise<Guide> {

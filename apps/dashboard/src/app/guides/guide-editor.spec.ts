@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import type { Guide } from '@fnara/contracts';
+import type { ElementTarget, Guide } from '@fnara/contracts';
 import { Api } from '../core/api/api';
 import { ApiFailure } from '../core/api/api-failure';
 import { AuthService } from '../core/auth/auth.service';
@@ -620,5 +620,106 @@ describe('GuideEditor', () => {
     expect(title(server.guide.draft)).toBe('Thanks');
     expect(localStorage.length).toBe(0);
     expect(TestBed.inject(Toasts).current()).toBeNull();
+  });
+});
+
+describe('GuideEditor, while the studio is open', () => {
+  const element = (value: string): ElementTarget => ({ selectors: [{ kind: 'css', value }], grade: 'stable' });
+  const nothing: ElementTarget = { selectors: [], grade: 'missing' };
+  const starts = (at: ElementTarget, delaySeconds = 0, thankYou = 'Thanks') =>
+    ({ targeting: { ...targeting, trigger: { type: 'click', element: at }, delaySeconds }, content: { thankYou, questions: [] } }) as unknown as Guide['draft'];
+  const trigger = (value: Guide['draft']) => (value.targeting as { trigger: { element: ElementTarget } }).trigger.element;
+  const wait = (value: Guide['draft']) => value.targeting.delaySeconds;
+  let server: Server;
+  let toasts: Toasts;
+
+  async function open(): Promise<GuideEditor> {
+    TestBed.configureTestingModule({
+      providers: [
+        GuideEditor,
+        { provide: Api, useValue: server },
+        { provide: AuthService, useValue: { account: () => ({ id: 'me' }) } },
+        { provide: CurrentWorkspace, useValue: { apiPath: (path: string) => path, waiting: { reload: () => true } } },
+      ],
+    });
+    toasts = TestBed.inject(Toasts);
+    vi.spyOn(toasts, 'show');
+    const editor = TestBed.inject(GuideEditor);
+    editor.open(await server.get());
+    await vi.advanceTimersByTimeAsync(0);
+    editor.awaited.set({ kind: 'trigger' });
+    return editor;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    server = new Server();
+    server.guide = { ...server.guide, draft: starts(nothing) } as Guide;
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  it('takes the pick, and can undo it', async () => {
+    const editor = await open();
+    server.teammate(starts(element('#new')), 'Me');
+    await editor.takePick(await server.get());
+    expect(trigger(editor.draft())).toEqual(element('#new'));
+    expect(editor.state()).toBe('saved');
+    expect(editor.awaited()).toBeNull();
+    const [, undo] = vi.mocked(toasts.show).mock.lastCall!;
+    undo!();
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(trigger(server.guide.draft)).toEqual(nothing);
+  });
+
+  it('goes on waiting when the newer draft holds no pick', async () => {
+    const editor = await open();
+    server.teammate(starts(nothing, 9));
+    await editor.takePick(await server.get());
+    expect(wait(editor.draft())).toBe(0);
+    expect(editor.awaited()).toEqual({ kind: 'trigger' });
+  });
+
+  it('keeps what was typed and not saved yet', async () => {
+    const editor = await open();
+    editor.change(() => starts(nothing, 5));
+    server.teammate(starts(element('#new')), 'Me');
+    await editor.takePick(await server.get());
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(trigger(server.guide.draft)).toEqual(element('#new'));
+    expect(wait(server.guide.draft)).toBe(5);
+    expect(editor.conflict()).toBe('');
+  });
+
+  it('takes a pick that a save on its way runs into', async () => {
+    const editor = await open();
+    server.teammate(starts(element('#new')), 'Me');
+    // Nobody looked for the pick yet, so this save still builds on the draft without it.
+    editor.change(() => starts(nothing, 5));
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(editor.conflict()).toBe('');
+    expect(trigger(server.guide.draft)).toEqual(element('#new'));
+    expect(wait(server.guide.draft)).toBe(5);
+    expect(editor.state()).toBe('saved');
+  });
+
+  it('asks the person when a teammate changed something else and there are changes here', async () => {
+    const editor = await open();
+    editor.change(() => starts(nothing, 5));
+    server.teammate(starts(element('#new'), 0, 'Theirs'));
+    await editor.takePick(await server.get());
+    expect(editor.conflict()).toContain('Kim saved this guide');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(wait(editor.draft())).toBe(5);
+    expect(server.guide.draft).toEqual(starts(element('#new'), 0, 'Theirs'));
+  });
+
+  it('shows a teammate’s change with the pick when nothing here is unsaved', async () => {
+    const editor = await open();
+    server.teammate(starts(element('#new'), 0, 'Theirs'));
+    await editor.takePick(await server.get());
+    expect(title(editor.draft())).toBe('Theirs');
+    expect(editor.conflict()).toBe('');
+    expect(editor.state()).toBe('saved');
   });
 });

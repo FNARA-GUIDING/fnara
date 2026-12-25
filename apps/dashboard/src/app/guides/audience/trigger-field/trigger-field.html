@@ -85,3 +85,6 @@
     </div>
   </div>
 }
+@if (trigger().type === 'click' || trigger().type === 'element') {
+  <app-studio-pick [slot]="{ kind: 'trigger' }" [target]="$any(trigger()).element" />
+}

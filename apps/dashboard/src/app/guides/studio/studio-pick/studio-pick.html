@@ -1,0 +1,98 @@
+@if (grade(); as grade) {
+  <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-ink-muted">
+    <app-badge [tone]="grade.tone" [dot]="grade.dot">{{ grade.label }}</app-badge>
+    {{ grade.hint }}
+  </p>
+}
+
+<div class="flex flex-wrap items-center gap-3">
+  <!-- `aria-disabled`, so that it keeps the focus and says why. -->
+  <button
+    #opener
+    pButton
+    type="button"
+    size="small"
+    severity="secondary"
+    class="aria-disabled:cursor-default aria-disabled:opacity-60"
+    [attr.aria-disabled]="archived() ? true : null"
+    [attr.aria-describedby]="archived() ? id + '-archived' : null"
+    [attr.aria-expanded]="asking()"
+    (click)="toggle()"
+  >
+    {{ chosen() ? 'Pick again on your site' : 'Pick on your site' }}
+  </button>
+  @if (archived()) {
+    <p class="hint" [id]="id + '-archived'">This guide is archived. Unarchive it to change it.</p>
+  }
+</div>
+
+@if (asking() && !archived()) {
+  <div class="grid gap-3 rounded-md border border-line p-3">
+    @if (!websites.hasValue()) {
+      <app-load-state [of]="websites" />
+    } @else if (!websites.value()!.length) {
+      <p>No website is allowed yet. <a [routerLink]="current.url('settings/websites')">Add the address of your app</a>, then pick here.</p>
+    } @else {
+      <form class="grid gap-3" novalidate (submit)="submit($event)">
+        <div class="flex flex-wrap items-start gap-3">
+          <div class="field flex-[1_1_220px]">
+            <label [for]="id + '-website'">Website</label>
+            <select #first class="select" dir="ltr" [id]="id + '-website'" (change)="set({ website: $any($event.target).value })">
+              @for (website of websites.value(); track website) {
+                <option [value]="website" [selected]="website === choice().website">{{ website }}</option>
+              }
+            </select>
+          </div>
+          @if (choice().website.includes('*')) {
+            <div class="field flex-[1_1_140px]">
+              <label [for]="id + '-subdomain'">Subdomain</label>
+              <input #subdomain pInputText dir="ltr" autocomplete="off" spellcheck="false" placeholder="app" [id]="id + '-subdomain'" [value]="choice().subdomain" (input)="set({ subdomain: subdomain.value })" />
+            </div>
+          }
+          <div class="field flex-[2_1_220px]">
+            <label [for]="id + '-path'">Page</label>
+            <input
+              #path
+              pInputText
+              dir="ltr"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="/trips"
+              [id]="id + '-path'"
+              [value]="choice().path"
+              [attr.aria-describedby]="refused() ? id + '-refused' : null"
+              [attr.aria-invalid]="refused() ? true : null"
+              (input)="set({ path: path.value })"
+            />
+          </div>
+        </div>
+        @if (refused()) {
+          <p class="field-error" role="alert" [id]="id + '-refused'">{{ refused() }}</p>
+        }
+        <div class="flex flex-wrap gap-2">
+          <button pButton type="submit" size="small" class="aria-disabled:cursor-default aria-disabled:opacity-60" [attr.aria-disabled]="opening() ? true : null">
+            {{ opening() ? 'Opening…' : 'Open in a new tab' }}
+          </button>
+          <button pButton type="button" size="small" severity="secondary" [text]="true" (click)="cancel()">Cancel</button>
+        </div>
+      </form>
+    }
+  </div>
+}
+
+<!-- Always there, so that a screen reader hears what comes into it. -->
+<div role="status">
+  @if (waiting()) {
+    <div class="grid gap-2 rounded-md bg-primary-tint p-3">
+      <p class="font-medium">Waiting for your pick.</p>
+      <p>Choose the element in the tab that opened. It shows here when you come back.</p>
+      <p class="text-small">No Fnara bar at the bottom of that page? Then your site lacks the snippet, or has an old one. <a [routerLink]="current.url('settings/keys')">Get the snippet</a></p>
+      @if (studio.unreachable()) {
+        <p class="text-small text-danger-ink">{{ studio.unreachable() }}</p>
+      }
+      <div><button pButton type="button" size="small" severity="secondary" (click)="stop()">Stop waiting</button></div>
+    </div>
+  } @else if (problem()) {
+    <p class="field-error">{{ problem() }}</p>
+  }
+</div>

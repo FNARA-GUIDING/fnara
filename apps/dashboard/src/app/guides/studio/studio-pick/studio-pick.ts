@@ -1,0 +1,129 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, resource, signal, untracked, viewChild } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import type { ElementTarget, StudioSlot, Websites } from '@fnara/contracts';
+import { ButtonModule } from 'primeng/button';
+import { InputTextModule } from 'primeng/inputtext';
+import { Api } from '../../../core/api/api';
+import { CurrentWorkspace } from '../../../core/workspaces/current-workspace';
+import { Badge } from '../../../ui/badge/badge';
+import { GRADES } from '../../../ui/element-field/grades';
+import { LoadState } from '../../../ui/load-state/load-state';
+import { GuideEditor } from '../../guide-editor';
+import { choiceOf, lastPage, pageAddress, type PageChoice, rememberPage } from '../studio-page';
+import { StudioWait } from '../studio-wait';
+
+let count = 0;
+
+/** "Pick on your site" for one element of the guide: asks for the page, opens it, and says that it waits. */
+@Component({
+  selector: 'app-studio-pick',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Badge, ButtonModule, InputTextModule, LoadState, RouterLink],
+  templateUrl: './studio-pick.html',
+  host: { class: 'grid gap-3' },
+})
+export class StudioPick {
+  readonly slot = input.required<StudioSlot>();
+  /** What the draft has there now. */
+  readonly target = input<ElementTarget>();
+
+  private readonly api = inject(Api);
+  private readonly editor = inject(GuideEditor);
+  private readonly injector = inject(Injector);
+  protected readonly current = inject(CurrentWorkspace);
+  protected readonly studio = inject(StudioWait);
+  private readonly opener = viewChild.required<ElementRef<HTMLButtonElement>>('opener');
+  private readonly first = viewChild<ElementRef<HTMLElement>>('first');
+
+  protected readonly id = `studio-pick-${++count}`;
+  protected readonly asking = signal(false);
+  protected readonly chosen = computed(() => !!this.target()?.selectors.length);
+  /** For an element from the page. A typed one is `fragile` with one selector, and nobody has looked at it. */
+  protected readonly grade = computed(() => {
+    const { selectors = [], grade = 'missing' } = this.target() ?? {};
+    const looked = grade === 'stable' || grade === 'usable' || selectors.length > 1 || selectors[0]?.kind === 'role';
+    return selectors.length && looked ? GRADES[grade] : null;
+  });
+  protected readonly archived = computed(() => this.editor.guide()?.stage === 'archived');
+  private readonly mine = computed(() => sameSlot(this.studio.slot(), this.slot()));
+  protected readonly waiting = computed(() => sameSlot(this.editor.awaited(), this.slot()));
+  protected readonly opening = computed(() => this.mine() && this.studio.opening());
+  protected readonly problem = computed(() => (this.mine() ? this.studio.problem() : ''));
+  protected readonly refused = computed(() => this.typed().problem || (this.mine() ? this.studio.refused() : ''));
+
+  /** Asked for when the form opens, so each time: a website can have been added meanwhile. */
+  protected readonly websites = resource({
+    params: () => (this.asking() ? true : undefined),
+    loader: async ({ abortSignal }) => (await this.api.get<Websites>(this.current.apiPath('/websites'), { signal: abortSignal })).allowed.map(({ origin }) => origin),
+  });
+  /** What was changed in the form. Without that, the page of the last time, or the first website. */
+  private readonly changes = signal<Partial<PageChoice>>({});
+  protected readonly choice = computed((): PageChoice => {
+    const websites = this.websites.hasValue() ? this.websites.value()! : [];
+    const before = choiceOf(lastPage(this.current.id), websites);
+    return { website: websites[0] ?? '', subdomain: '', path: '/', ...before, ...this.changes() };
+  });
+  private readonly typed = signal({ problem: '' });
+  private gone = false;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => (this.gone = true));
+    // The focus goes to the first field when the form is there.
+    effect(() => this.first()?.nativeElement.focus());
+    // "Stop waiting" goes with the waiting, which also a pick ends.
+    let waited = false;
+    effect(() => {
+      const waiting = this.waiting();
+      if (waited && !waiting) untracked(() => this.keepFocus());
+      waited = waiting;
+    });
+  }
+
+  protected toggle(): void {
+    if (this.archived()) return;
+    this.asking.update((asking) => !asking);
+    this.typed.set({ problem: '' });
+    this.studio.refused.set('');
+  }
+
+  protected set(change: Partial<PageChoice>): void {
+    this.changes.update((changes) => ({ ...changes, ...change }));
+    this.typed.set({ problem: '' });
+    this.studio.refused.set('');
+  }
+
+  protected submit(event: Event): void {
+    event.preventDefault();
+    const address = pageAddress(this.choice());
+    if ('problem' in address) return this.typed.set(address);
+    rememberPage(this.current.id, address.url);
+    // Before anything else is awaited: the browser opens a tab only in the press itself.
+    void this.studio.open(this.slot(), address.url).then(() => {
+      // Another tab of the guide can be open by now. When it did not work, the form stays, to try again.
+      if (this.gone || this.studio.refused() || this.studio.problem()) return;
+      this.asking.set(false);
+      this.keepFocus();
+    });
+  }
+
+  protected cancel(): void {
+    this.asking.set(false);
+    this.opener().nativeElement.focus();
+  }
+
+  protected stop(): void {
+    this.studio.stop();
+  }
+
+  /** When what had the focus is gone with the next drawing. */
+  private keepFocus(): void {
+    afterNextRender(
+      () => {
+        if (document.activeElement === document.body) this.opener().nativeElement.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+}
+
+const sameSlot = (a: StudioSlot | null, b: StudioSlot) => JSON.stringify(a) === JSON.stringify(b);

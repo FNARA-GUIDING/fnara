@@ -1,15 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
-import type { ElementGrade, ElementTarget, Selector } from '@fnara/contracts';
+import type { ElementTarget, Selector } from '@fnara/contracts';
 import { Badge } from '../badge/badge';
 import { IconTile } from '../icon/icon-tile';
-import type { Tone } from '../tone';
-
-const GRADES: Record<ElementGrade, { label: string; tone: Tone; dot?: 'full'; hint: string }> = {
-  stable: { label: 'Stable', tone: 'success', dot: 'full', hint: 'It should stay easy to find.' },
-  usable: { label: 'OK', tone: 'primary', hint: 'It can get lost when its text or label changes.' },
-  fragile: { label: 'Fragile', tone: 'warning', hint: 'It can get lost when the page changes.' },
-  missing: { label: 'Not found', tone: 'danger', hint: 'Pick it again.' },
-};
+import { GRADES } from './grades';
 
 const describe = (selector: Selector): string => {
   if (selector.kind === 'role' && selector.name) return `“${selector.name}” ${selector.value}`;

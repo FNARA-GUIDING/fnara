@@ -22,6 +22,7 @@ import { GuideEditor } from '../guide-editor';
 import { statusOf } from '../guide-status';
 import { GUIDE_TYPES } from '../guide-types';
 import { ListFilters } from '../list-filters';
+import { StudioWait } from '../studio/studio-wait';
 
 const TABS = [
   { path: '', label: 'Content' },
@@ -39,7 +40,7 @@ const LEAVE_WAIT_MS = 3000;
   selector: 'app-guide-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ButtonModule, Callout, EmptyState, GuideDialogs, Icon, IconTile, LoadState, Menu, RouterLink, RouterLinkActive, RouterOutlet, StatusBadge],
-  providers: [GuideEditor, GuideActions],
+  providers: [GuideEditor, GuideActions, StudioWait],
   templateUrl: './guide-page.html',
   host: {
     class: 'block',

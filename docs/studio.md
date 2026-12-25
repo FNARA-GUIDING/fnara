@@ -18,6 +18,20 @@ end of the fragment and removes it.
   placement `auto`. One that had an element stays centered.
 - An account gets 20 links in 10 minutes.
 
+## In the dashboard
+
+"Pick on your site" at an element asks for the page: an allowed website and a path, the last one remembered in this
+browser. The tab opens in the press itself, without an `opener`, and gets the address when the link is there. Before it
+asks for the link, the dashboard saves the draft, with `{ "selectors": [], "grade": "missing" }` where there was no
+element. The address with the token goes to that tab only.
+
+While it waits, the dashboard reads the guide every 3 seconds and when its window gets the focus: for 65 minutes, until
+the person presses "Stop waiting" or leaves the guide, or until the first pick. It takes the element of the slot into the
+editor and keeps what was typed meanwhile, also when an autosave runs into the pick. When something else was saved too
+and there are unsaved changes, the person chooses, as after any save.
+
+It is at the element of the trigger so far. It works for every slot (`guides/studio`).
+
 ## The session
 
 All are `POST`, with the public key as `projectKey` in the body, from the website of the link.

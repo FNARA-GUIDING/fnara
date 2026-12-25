@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input, output } from '@an
 import type { ElementTarget, EventDefinition, Selector, Trigger } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
+import { StudioPick } from '../../studio/studio-pick/studio-pick';
 import { targetName } from '../target-name';
 
 const KINDS: Record<Trigger['type'], string> = {
@@ -34,7 +35,7 @@ const isSelector = (css: string) => {
 @Component({
   selector: 'app-trigger-field',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonModule, InputTextModule],
+  imports: [ButtonModule, InputTextModule, StudioPick],
   templateUrl: './trigger-field.html',
   host: { class: 'grid gap-4' },
 })
