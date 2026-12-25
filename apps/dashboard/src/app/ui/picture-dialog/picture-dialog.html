@@ -1,0 +1,106 @@
+@if (open()) {
+  <!-- With a file chosen, a press beside the dialog would lose the upload and what was typed. -->
+  <app-dialog heading="Add a picture" [backdropCloses]="stage().at === 'choose'" (closed)="closed()">
+    @let now = stage();
+    <p class="sr-only" role="status">
+      @switch (now.at) {
+        @case ('sending') {
+          Uploading the picture
+        }
+        @case ('checking') {
+          Checking the picture
+        }
+        @case ('describe') {
+          The picture is uploaded
+        }
+      }
+    </p>
+    @switch (now.at) {
+      @case ('choose') {
+        <div class="grid gap-3 px-5 pt-4 pb-5">
+          <!-- Dropping is a second way: the button does the same with a keyboard or a finger. -->
+          <div
+            class="grid justify-items-center gap-3 rounded-md border border-dashed px-4 py-8 text-center"
+            [class]="dragging() ? 'border-primary bg-surface-sunken' : 'border-line-strong'"
+            data-drop
+            (dragover)="$event.preventDefault(); dragging.set(true)"
+            (dragleave)="dragging.set(false)"
+            (drop)="dropped($event)"
+          >
+            <app-icon name="picture" [size]="24" />
+            <p>Drop a picture here, or</p>
+            <button pButton type="button" severity="secondary" autofocus data-focus aria-describedby="picture-limits" (click)="file.click()">Choose a file</button>
+            <input #file type="file" class="hidden" [accept]="accept" (change)="picked(file)" />
+            <p class="hint" id="picture-limits">{{ limits }}</p>
+          </div>
+          @if (now.problem) {
+            <p class="field-error wrap-anywhere" role="alert">{{ now.problem }}</p>
+          }
+        </div>
+        <footer class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">
+          <p-button type="button" severity="secondary" label="Cancel" (onClick)="cancel($event)" />
+        </footer>
+      }
+      @case ('failed') {
+        <div class="grid gap-3 px-5 pt-4 pb-5">
+          <p class="wrap-anywhere"><bdi>{{ now.file.name }}</bdi></p>
+          <p class="field-error" role="alert">{{ now.problem }}</p>
+        </div>
+        <footer class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">
+          <p-button type="button" severity="secondary" label="Cancel" (onClick)="cancel($event)" />
+          <p-button type="button" severity="secondary" label="Choose another file" (onClick)="chooseAnother($event)" />
+          <button pButton type="button" data-focus (click)="retry(now, $event)">Try again</button>
+        </footer>
+      }
+      @case ('describe') {
+        <form novalidate (submit)="submit($event, now.url)">
+          <div class="grid gap-4 px-5 pt-4 pb-5">
+            <img class="max-h-48 max-w-full justify-self-center rounded-sm" [src]="now.url" alt="The picture you uploaded" />
+            <div class="field">
+              <label for="picture-alt">Description for screen readers</label>
+              <input
+                pInputText
+                id="picture-alt"
+                dir="auto"
+                maxlength="200"
+                autocomplete="off"
+                data-focus
+                [value]="alt()"
+                [disabled]="decorative()"
+                [attr.aria-invalid]="undescribed() || null"
+                [attr.aria-describedby]="undescribed() ? 'picture-alt-error picture-alt-hint' : 'picture-alt-hint'"
+                (input)="alt.set($any($event.target).value); undescribed.set(false)"
+              />
+              <p class="hint" id="picture-alt-hint">People who cannot see the picture hear this instead. Say what it shows.</p>
+              @if (undescribed()) {
+                <p class="field-error" id="picture-alt-error" role="alert">Describe the picture, or say that it is only decoration.</p>
+              }
+            </div>
+            <label class="flex items-center gap-2.5">
+              <input type="checkbox" class="size-5 shrink-0 accent-primary" [checked]="decorative()" (change)="decorative.set($any($event.target).checked); undescribed.set(false)" />
+              Only decoration: screen readers skip it
+            </label>
+          </div>
+          <footer class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">
+            <p-button type="button" severity="secondary" label="Cancel" (onClick)="cancel($event)" />
+            <button pButton type="submit">Add picture</button>
+          </footer>
+        </form>
+      }
+      @default {
+        <div class="grid gap-3 px-5 pt-4 pb-5">
+          <p class="wrap-anywhere"><bdi>{{ now.name }}</bdi></p>
+          @if (now.at === 'sending') {
+            <progress class="h-2 w-full accent-primary" max="100" [value]="now.percent" aria-label="Uploading the picture"></progress>
+          } @else {
+            <progress class="h-2 w-full accent-primary" aria-label="Checking the picture"></progress>
+          }
+          <p class="hint" aria-hidden="true">{{ now.at === 'sending' ? 'Uploading…' : 'Checking the picture…' }}</p>
+        </div>
+        <footer class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">
+          <button pButton type="button" severity="secondary" data-focus (click)="cancel($event)">Cancel</button>
+        </footer>
+      }
+    }
+  </app-dialog>
+}
