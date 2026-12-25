@@ -3,7 +3,7 @@
     <span class="field-label">{{ label() }}</span>
     <p class="flex flex-wrap items-center gap-3">
       <span class="wrap-anywhere">{{ picked }}</span>
-      <p-button size="small" severity="secondary" label="Choose another element" (onClick)="forget()" />
+      <p-button size="small" severity="secondary" label="Choose another element" [ariaLabel]="'Choose another element: ' + label()" (onClick)="forget()" />
     </p>
   </div>
 } @else {

@@ -19,8 +19,14 @@ import type { Kept } from './step-settings.types';
 })
 export class StepSettings {
   readonly step = input.required<TourStep>();
+  /** Changes when the draft was replaced, such as by a teammate's newer one. */
+  readonly version = input.required<number>();
   readonly changed = output<StepChange>();
 
   protected readonly problems = computed(() => stepProblems(this.step()));
-  protected readonly kept: Kept = new Map();
+  /** Nothing of a draft that was replaced comes back into the new one. */
+  protected readonly kept = computed((): Kept => {
+    this.version();
+    return new Map();
+  });
 }

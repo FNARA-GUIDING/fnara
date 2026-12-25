@@ -16,12 +16,14 @@
 @if (step().element || step().reveal) {
   <div class="field">
     <label for="step-reveal">Open something first</label>
-    <select class="select" id="step-reveal" aria-describedby="step-reveal-hint" (change)="setReveal($any($event.target).value)">
+    <select class="select" id="step-reveal" [attr.aria-describedby]="revealHint() ? 'step-reveal-hint' : null" (change)="setReveal($any($event.target).value)">
       <option value="none" [selected]="!step().reveal">Nothing</option>
       <option value="hover" [selected]="step().reveal?.action === 'hover'">Point at an element</option>
       <option value="click" [selected]="step().reveal?.action === 'click'">Click an element</option>
     </select>
-    <p class="hint" id="step-reveal-hint">For an element in a closed menu or tab. The tour does this only while the element cannot be seen.</p>
+    @if (revealHint()) {
+      <p class="hint" id="step-reveal-hint">{{ revealHint() }}</p>
+    }
   </div>
 }
 @if (step().reveal; as reveal) {
