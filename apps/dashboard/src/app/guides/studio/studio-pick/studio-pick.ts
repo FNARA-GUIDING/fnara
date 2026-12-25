@@ -34,6 +34,7 @@ export class StudioPick {
   protected readonly studio = inject(StudioWait);
   private readonly opener = viewChild.required<ElementRef<HTMLButtonElement>>('opener');
   private readonly first = viewChild<ElementRef<HTMLElement>>('first');
+  private readonly note = viewChild<ElementRef<HTMLElement>>('note');
 
   protected readonly id = `studio-pick-${++count}`;
   protected readonly asking = signal(false);
@@ -47,9 +48,11 @@ export class StudioPick {
   protected readonly archived = computed(() => this.editor.guide()?.stage === 'archived');
   private readonly mine = computed(() => sameSlot(this.studio.slot(), this.slot()));
   private readonly watched = computed(() => sameSlot(this.editor.awaited(), this.slot()));
-  protected readonly waiting = computed(() => this.watched() && !this.editor.picks());
+  /** No pick is put in while the person has to choose between two versions. */
+  protected readonly held = computed(() => this.watched() && !!this.editor.conflict());
+  protected readonly waiting = computed(() => this.watched() && !this.held() && !this.editor.picks());
   /** A pick arrived, and another one still can. */
-  protected readonly looking = computed(() => this.watched() && !!this.editor.picks());
+  protected readonly looking = computed(() => this.watched() && !this.held() && !!this.editor.picks());
   protected readonly opening = computed(() => this.mine() && this.studio.opening());
   protected readonly problem = computed(() => (this.mine() ? this.studio.problem() : ''));
   protected readonly refused = computed(() => this.typed().problem || (this.mine() ? this.studio.refused() : ''));
@@ -75,11 +78,13 @@ export class StudioPick {
     inject(DestroyRef).onDestroy(() => (this.gone = true));
     // The focus goes to the first field when the form is there.
     effect(() => this.first()?.nativeElement.focus());
-    // "Stop waiting" goes with its block, which also a pick ends.
-    let before = '';
+    // "Stop waiting" goes with its block, and a pick can take away the field that is being typed in.
+    let before = { state: '', picks: 0 };
     effect(() => {
-      const now = this.waiting() ? 'waiting' : this.looking() ? 'looking' : '';
-      if (before && before !== now) untracked(() => this.keepFocus());
+      const now = { state: this.held() ? 'held' : this.waiting() ? 'waiting' : this.looking() ? 'looking' : '', picks: this.watched() ? this.editor.picks() : 0 };
+      // After a pick, to the words about it: a Space or an Enter does nothing there.
+      if (now.picks > before.picks) untracked(() => this.keepFocus(() => this.note()));
+      else if (before.state && before.state !== now.state) untracked(() => this.keepFocus(() => this.opener()));
       before = now;
     });
   }
@@ -109,7 +114,7 @@ export class StudioPick {
       // Another tab of the guide can be open by now. When it did not work, the form stays, to try again.
       if (this.gone || this.studio.refused() || this.studio.problem()) return;
       this.asking.set(false);
-      this.keepFocus();
+      this.keepFocus(() => this.opener());
     });
   }
 
@@ -123,10 +128,10 @@ export class StudioPick {
   }
 
   /** When what had the focus is gone with the next drawing. */
-  private keepFocus(): void {
+  private keepFocus(target: () => ElementRef<HTMLElement> | undefined): void {
     afterNextRender(
       () => {
-        if (document.activeElement === document.body) this.opener().nativeElement.focus();
+        if (document.activeElement === document.body) target()?.nativeElement.focus();
       },
       { injector: this.injector },
     );

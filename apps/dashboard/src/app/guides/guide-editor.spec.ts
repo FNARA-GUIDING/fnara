@@ -633,7 +633,7 @@ describe('GuideEditor, while the studio is open', () => {
   let server: Server;
   let toasts: Toasts;
 
-  async function open(): Promise<GuideEditor> {
+  async function open(watching = true): Promise<GuideEditor> {
     TestBed.configureTestingModule({
       providers: [
         GuideEditor,
@@ -647,7 +647,7 @@ describe('GuideEditor, while the studio is open', () => {
     const editor = TestBed.inject(GuideEditor);
     editor.open(await server.get());
     await vi.advanceTimersByTimeAsync(0);
-    editor.watch({ kind: 'trigger' });
+    if (watching) editor.watch({ kind: 'trigger' });
     return editor;
   }
 
@@ -814,9 +814,9 @@ describe('GuideEditor, while the studio is open', () => {
     await typedAndLost(editor);
     const ours = server.guide.draft;
     server.teammate(withTheirs(ours));
-    await editor.takePick(await server.get());
-    expect(editor.conflict()).not.toBe('');
     editor.change(() => starts(element('#newer')));
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(editor.conflict()).not.toBe('');
     // The teammate takes their change back: the server has just what we sent.
     server.teammate(ours);
     await editor.keepMine();
@@ -849,6 +849,17 @@ describe('GuideEditor, while the studio is open', () => {
     const editor = await inConflict();
     await editor.takeTheirs();
     expect(editor.picks()).toBe(1);
+  });
+
+  it('does not count an element typed here as a pick when their version is loaded', async () => {
+    const editor = await open();
+    editor.change(() => starts(element('#typed')));
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    server.teammate(withTheirs(server.guide.draft));
+    editor.change(() => starts(element('#typed'), 5));
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    await editor.takeTheirs();
+    expect(editor.picks()).toBe(0);
   });
 
   it('takes a pick only after the save that is under way', async () => {
@@ -885,6 +896,104 @@ describe('GuideEditor, while the studio is open', () => {
     expect(editor.conflict()).toBe('');
     expect(editor.picks()).toBe(1);
     expect(trigger(editor.draft())).toEqual(element('#new'));
+  });
+
+  /**
+   * The orders in which a pick, this person, a teammate and the network can meet. One word is one thing that happens.
+   * At the end the server must have what is listed, and only the picks listed may have been announced.
+   */
+  describe('in every order', () => {
+    const TYPED = 'It replaced your change to this element.';
+    const studio = (value: string) => {
+      const draft = structuredClone(server.guide.draft) as unknown as { targeting: { trigger: { element: ElementTarget } } };
+      draft.targeting.trigger.element = element(value);
+      server.teammate(draft as unknown as Guide['draft'], 'Me');
+    };
+    let editor: GuideEditor;
+    let lastUndo: (() => void) | undefined;
+    const act = async (step: string) => {
+      const [what, value = ''] = step.split(':') as [string, string?];
+      const steps: Record<string, () => unknown> = {
+        pick: () => studio(value),
+        team: () => server.teammate(withTheirs(server.guide.draft)),
+        delay: () => editor.change((draft) => ({ ...draft, targeting: { ...draft.targeting, delaySeconds: Number(value) } })),
+        type: () => editor.change((draft) => ({ ...draft, targeting: { ...draft.targeting, trigger: { type: 'click', element: element(value) } } }) as Guide['draft']),
+        save: () => vi.advanceTimersByTimeAsync(SAVE_AFTER_MS),
+        lose: () => (server.loseAnswer = true),
+        look: async () => editor.takePick(await server.get()),
+        rename: async () => {
+          editor.rename('New name');
+          await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+        },
+        action: async () => editor.apply(await server.get()),
+        undo: () => lastUndo!(),
+        stop: () => editor.watch(null),
+        keep: () => editor.keepMine(),
+        theirs: () => editor.takeTheirs(),
+        reload: async () => {
+          vi.clearAllTimers();
+          TestBed.resetTestingModule();
+          editor = await open(false);
+        },
+      };
+      await steps[what]!();
+    };
+
+    interface End {
+      element: string;
+      delay?: number;
+      title?: string;
+      said?: string[];
+    }
+    const picked = 'Element picked';
+    it.each<[string, string, End]>([
+      ['', 'pick:#p look', { element: '#p', said: [picked] }],
+      ['', 'pick:#p look pick:#q look', { element: '#q', said: [picked, 'Element picked again.'] }],
+      ['', 'pick:#p rename look', { element: '#p', said: [picked] }],
+      ['', 'pick:#p action look', { element: '#p', said: [picked] }],
+      ['', 'pick:#p look undo save look', { element: '', said: [picked] }],
+      ['', 'pick:#p delay:5 save', { element: '#p', delay: 5, said: [picked] }],
+      ['', 'delay:5 lose save pick:#p look', { element: '#p', delay: 5, said: [picked] }],
+      ['', 'type:#t save look pick:#p look', { element: '#p', said: [TYPED] }],
+      ['', 'pick:#p type:#t save', { element: '#p', said: [TYPED] }],
+      ['', 'type:#t lose save pick:#p look', { element: '#p', said: [TYPED] }],
+      ['', 'team look', { element: '', title: 'Theirs' }],
+      ['#old', 'delay:5 lose save look', { element: '#old', delay: 5 }],
+      ['#old', 'delay:5 lose save type:#t save look', { element: '#t', delay: 5 }],
+      ['', 'type:#a lose save team type:#ab save keep', { element: '#ab' }],
+      ['', 'type:#a lose save team type:#ab look save keep', { element: '#ab' }],
+      ['#old', 'type:#a lose save team type:#ab save theirs', { element: '#a', title: 'Theirs' }],
+      ['', 'delay:5 team pick:#p look keep', { element: '#p', delay: 5, said: [picked] }],
+      ['', 'delay:5 team pick:#p save keep', { element: '#p', delay: 5, said: [picked] }],
+      ['', 'delay:5 team pick:#p look stop keep', { element: '#p', delay: 5, said: [picked] }],
+      ['', 'delay:5 pick:#p team stop save keep', { element: '#p', delay: 5, said: [picked] }],
+      ['', 'pick:#p stop delay:5 save keep', { element: '#p', delay: 5, said: [picked] }],
+      ['#old', 'delay:5 team pick:#p look reload keep', { element: '#p', delay: 5, said: [picked] }],
+      ['', 'delay:5 team pick:#p look stop reload keep', { element: '#p', delay: 5, said: [picked] }],
+      ['#old', 'delay:5 team look save reload keep', { element: '#old', delay: 5 }],
+      ['', 'delay:5 team pick:#p look theirs', { element: '#p', title: 'Theirs' }],
+      ['', 'delay:5 team pick:#p look stop theirs', { element: '#p', title: 'Theirs' }],
+      ['', 'pick:#p look delay:5 team save keep', { element: '#p', delay: 5, said: [picked] }],
+      ['', 'pick:#p look undo team save keep', { element: '', said: [picked] }],
+      ['#old', 'stop delay:5 team save keep', { element: '#old', delay: 5 }],
+    ])('from “%s”: %s', async (start, order, end) => {
+      if (start) server.guide = { ...server.guide, draft: starts(element(start)) } as Guide;
+      editor = await open();
+      const announced: string[] = [];
+      for (const step of order.split(' ')) {
+        await act(step);
+        const said = vi.mocked(toasts.show).mock.calls.map(([text]) => text).filter((text) => text.startsWith('Element picked'));
+        announced.push(...said.map((text) => (text.includes(TYPED) ? TYPED : text)));
+        if (said.length) lastUndo = vi.mocked(toasts.show).mock.lastCall![1];
+        vi.mocked(toasts.show).mockClear();
+      }
+      await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+      expect(editor.conflict()).toBe('');
+      expect(trigger(server.guide.draft)).toEqual(end.element ? element(end.element) : nothing);
+      expect(wait(server.guide.draft)).toBe(end.delay ?? 0);
+      expect(title(server.guide.draft)).toBe(end.title ?? 'Thanks');
+      expect(announced).toEqual(end.said ?? []);
+    });
   });
 
   it('goes on waiting when the newer draft holds no pick', async () => {

@@ -429,3 +429,30 @@ test('says after a pick too when it cannot look for the next one', async ({ page
   await comeBack(page);
   await expect(page.getByText('We could not reach the server.')).toBeVisible();
 });
+
+test('a pick that takes the typed field away leaves the focus where a key does nothing', async ({ page }) => {
+  const backend = await open(page);
+  await openSite(page);
+  await expect(waiting(page)).toBeVisible();
+  await page.getByLabel('Element', { exact: true }).focus();
+  backend.pick();
+  await comeBack(page);
+  await expect(page.getByText('the “New trip” button', { exact: true })).toBeVisible();
+  await expect(page.locator('app-studio-pick [tabindex="-1"]')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  await expect(page.getByLabel('Website')).toHaveCount(0);
+});
+
+test('while the person has to choose between two versions, it does not say that it waits for the pick', async ({ page }) => {
+  const backend = await open(page);
+  await openSite(page);
+  await expect(waiting(page)).toBeVisible();
+  backend.guides[0]!.revision++;
+  await page.getByLabel('Priority').fill('60');
+  await page.getByLabel('Priority').press('Tab');
+  await expect(page.getByText('A pick is not put in until you choose')).toBeVisible();
+  await expect(waiting(page)).toHaveCount(0);
+  await button(page, 'Keep my changes').click();
+  await expect(waiting(page)).toBeVisible();
+});

@@ -214,6 +214,20 @@ describe('StudioWait', () => {
     expect(studio.problem()).toContain('session is over');
   });
 
+  it('has all its last tries again in a new session', async () => {
+    await opening();
+    api.get.mockRejectedValue(away());
+    await wake();
+    await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS * LAST_TRIES);
+    expect(editor.awaited()).toBeNull();
+    await opening();
+    api.get.mockClear().mockRejectedValueOnce(away()).mockResolvedValue({ stage: 'draft' });
+    editor.takePick.mockClear().mockImplementation(async () => undefined);
+    await wake();
+    await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
+    expect(editor.takePick).toHaveBeenCalledTimes(1);
+  });
+
   it('is not held up for longer than a few minutes, whatever the answer asks', async () => {
     await opening();
     api.get.mockRejectedValueOnce(new ApiFailure({ code: 'too_many_requests', message: 'Busy.', fields: [] }, 86_400)).mockResolvedValue({ stage: 'draft' });

@@ -82,7 +82,12 @@
 
 <!-- Always there, so that a screen reader hears what comes into it. -->
 <div role="status">
-  @if (waiting()) {
+  @if (held()) {
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <p>A pick is not put in until you choose, at the top of this page, which changes to keep.</p>
+      <button pButton type="button" size="small" severity="secondary" [text]="true" (click)="stop()">Stop waiting</button>
+    </div>
+  } @else if (waiting()) {
     <div class="grid gap-2 rounded-md bg-primary-tint p-3">
       <p class="font-medium">Waiting for your pick.</p>
       <p>Choose the element in the tab that opened. It shows here when you come back.</p>
@@ -93,7 +98,7 @@
       <div><button pButton type="button" size="small" severity="secondary" (click)="stop()">Stop waiting</button></div>
     </div>
   } @else if (looking()) {
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <div #note tabindex="-1" class="flex flex-wrap items-center gap-x-3 gap-y-2">
       <p class="hint">You can pick again in the studio: it shows here too.</p>
       <button pButton type="button" size="small" severity="secondary" [text]="true" (click)="stop()">Stop waiting</button>
       @if (studio.unreachable()) {

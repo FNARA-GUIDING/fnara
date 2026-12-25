@@ -41,7 +41,7 @@
   }
 }
 @if (element(); as element) {
-  <app-element-input name="trigger" [target]="element" (targetChange)="setElement($event)" />
+  <app-element-input name="trigger" forgetLabel="Write it by hand" [target]="element" (targetChange)="setElement($event)" />
 }
 @if (trigger().type === 'click' || trigger().type === 'element') {
   <app-studio-pick [slot]="{ kind: 'trigger' }" [target]="$any(trigger()).element" />

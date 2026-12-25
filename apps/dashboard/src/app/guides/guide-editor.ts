@@ -5,7 +5,7 @@ import { ApiFailure, failureMessage } from '../core/api/api-failure';
 import { AuthService } from '../core/auth/auth.service';
 import { CurrentWorkspace } from '../core/workspaces/current-workspace';
 import { Toasts } from '../ui/toasts/toasts';
-import { elementAt, withSlot } from './studio/slots';
+import { elementAt, withElement, withSlot } from './studio/slots';
 
 /** Of whichever type the guide is. */
 export type Draft = Guide['draft'];
@@ -30,6 +30,8 @@ interface Unsaved {
   nameWas?: string;
   /** Like `sent`, for the name. */
   nameSent?: string[];
+  /** The element the studio may have saved since `revision`, and what it was then. */
+  studio?: { slot: StudioSlot; was?: ElementTarget };
 }
 
 /** Where this browser keeps the changes of a guide that the server does not have yet. */
@@ -98,6 +100,11 @@ export class GuideEditor {
   readonly awaited = signal<StudioSlot | null>(null);
   /** How many picks were taken for it. */
   readonly picks = signal(0);
+  /**
+   * The element that the studio may have saved since `revision`. Unlike `awaited` it outlasts the waiting: a conflict
+   * can be settled after that. A new `base` then says what is ours.
+   */
+  private studioSlot: StudioSlot | null = null;
   /** That element as the studio or this page had it when it was last agreed on. Another one here was changed by hand. */
   private agreed?: ElementTarget;
   private readonly nameChanged = signal(false);
@@ -154,6 +161,13 @@ export class GuideEditor {
       // Unless what the server has is our own save, whose answer got lost.
       if (unsaved.revision !== guide.revision && !this.wasSent(guide.draft)) {
         this.revision = unsaved.revision;
+        if (unsaved.studio) {
+          const { slot, was } = unsaved.studio;
+          this.studioSlot = slot;
+          this.agreed = was;
+          // All that is known of the draft at that revision.
+          this.base = (was && withElement(guide.draft, slot, was)) || guide.draft;
+        }
         this.conflict.set(`${guide.savedBy ?? 'Someone'} saved this guide after you made changes that were not saved.`);
       }
     }
@@ -202,8 +216,10 @@ export class GuideEditor {
   /** Takes the picks for this element from now on. `null` ends that. */
   watch(slot: StudioSlot | null): void {
     this.awaited.set(slot);
+    if (!slot) return;
+    this.studioSlot = slot;
     this.picks.set(0);
-    this.agreed = slot ? elementAt(this.draft(), slot) : undefined;
+    this.agreed = elementAt(this.draft(), slot);
   }
 
   /** A newer answer about the guide, while the studio is open: takes the pick from it, when it has one. */
@@ -272,11 +288,10 @@ export class GuideEditor {
     try {
       const latest = await this.api.get<Guide>(this.path());
       // A pick that the studio saved is not one of the things to write over: it goes into this version first.
-      const slot = this.awaited();
-      const element = slot ? elementAt(latest.draft, slot) : undefined;
+      const slot = this.studioSlot;
+      const element = slot ? this.newElement(latest.draft, slot) : undefined;
       const mine = this.draft();
-      const picked = slot && element?.selectors.length && !same(element, elementAt(this.base, slot)) && !this.wasSent(latest.draft);
-      const merged = picked ? withSlot(mine, slot, latest.draft) : undefined;
+      const merged = element ? withSlot(mine, slot!, latest.draft) : undefined;
       this.builtOn(latest);
       this.show(latest);
       this.conflict.set('');
@@ -304,13 +319,16 @@ export class GuideEditor {
       if (!this.conflict()) return;
       // Read after the answer: typing can go on while it is on its way.
       const mine = this.draftChanged() ? this.draft() : undefined;
+      // A pick that is in their version arrives with it. Asked before `take`, which forgets what was ours.
+      const slot = this.awaited();
+      const arrived = slot ? this.newElement(latest.draft, slot) : undefined;
       // Their new name belongs to their version. A name that only this person changed is still saved.
       const myName = this.nameChanged() && latest.name !== this.nameWas ? this.name() : undefined;
       if (myName) this.nameChanged.set(false);
       this.take(latest);
       this.conflict.set('');
       this.keep();
-      this.noteShown();
+      if (arrived) this.took(arrived);
       const undo = () => {
         if (mine) this.change(() => mine);
         if (myName) this.rename(myName);
@@ -370,6 +388,7 @@ export class GuideEditor {
   private builtOn({ revision, draft }: Guide): void {
     this.revision = revision;
     this.base = draft;
+    if (!this.awaited()) this.studioSlot = null;
   }
 
   private replaceDraft(draft: Draft): void {
@@ -484,18 +503,14 @@ export class GuideEditor {
   private mergePick(latest: Guide): boolean {
     const slot = this.awaited();
     if (!slot || latest.revision <= this.revision) return false;
-    // What the server had when the pick was made: what we last heard, or something we sent since.
-    const known = [this.base, ...this.sent];
-    const element = elementAt(latest.draft, slot);
-    // Another element than the server had, and not one that we sent. Before the first pick, also the same one once more.
-    const picked =
-      !!element?.selectors.length &&
-      (same(element, elementAt(this.base, slot)) ? this.picks() === 0 && known.some((draft) => same(latest.draft, draft)) : !this.wasSent(latest.draft));
+    // Before the first pick, also the same element once more: then nothing else is different.
+    const again = this.picks() === 0 && same(latest.draft, this.base);
+    const element = again ? elementAt(latest.draft, slot) : this.newElement(latest.draft, slot);
     const mine = this.draft();
     const merged = withSlot(mine, slot, latest.draft);
-    if (!picked || !merged) return false;
+    if (!element?.selectors.length || !merged) return false;
     const { words, undo } = this.pickNote(slot, mine, element);
-    const alone = known.some((draft) => {
+    const alone = this.known().some((draft) => {
       const only = withSlot(draft, slot, latest.draft);
       return !!only && same(latest.draft, only);
     });
@@ -525,6 +540,17 @@ export class GuideEditor {
     return true;
   }
 
+  /** What the server may have had when the studio saved: what we last heard, or something we sent since. */
+  private known(): Draft[] {
+    return [this.base, ...this.sent];
+  }
+
+  /** The element of the slot in `latest`, when it is one that neither the server had before nor we sent. */
+  private newElement(latest: Draft, slot: StudioSlot): ElementTarget | undefined {
+    const element = elementAt(latest, slot);
+    return element?.selectors.length && !this.known().some((draft) => same(element, elementAt(draft, slot))) ? element : undefined;
+  }
+
   /** What to say about a pick. The newer action wins: the words say what it replaced, and Undo brings it back. */
   private pickNote(slot: StudioSlot, mine: Draft, element: ElementTarget): { words: string; undo: () => void } {
     const here = elementAt(mine, slot);
@@ -538,13 +564,6 @@ export class GuideEditor {
   private took(element: ElementTarget): void {
     this.agreed = element;
     this.picks.update((picks) => picks + 1);
-  }
-
-  /** Their version was loaded: a pick that is in it has arrived. */
-  private noteShown(): void {
-    const slot = this.awaited();
-    const element = slot ? elementAt(this.draft(), slot) : undefined;
-    if (element?.selectors.length && !same(element, this.agreed)) this.took(element);
   }
 
   private async putDraft(draft: Draft): Promise<Guide> {
@@ -602,6 +621,7 @@ export class GuideEditor {
         ? {
             revision: this.revision,
             ...(this.draftChanged() && { draft: this.draft(), sent: this.sent }),
+            ...(this.draftChanged() && this.studioSlot && { studio: { slot: this.studioSlot, was: elementAt(this.base, this.studioSlot) } }),
             ...(this.nameChanged() && { name: this.name(), nameWas: this.nameWas, nameSent: this.nameSent }),
           }
         : undefined;

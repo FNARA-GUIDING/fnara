@@ -174,7 +174,7 @@ test('an element that was picked on the page is kept until another one is chosen
   await expect(says(page)).toContainText('when they click the “New trip” button');
   await page.getByLabel('What starts it').selectOption('When an element appears');
   await expect.poll(() => backend.targeting().trigger).toEqual({ type: 'element', element });
-  await button(page, 'Choose another element: Element').click();
+  await button(page, 'Write it by hand: Element').click();
   await expect(page.getByLabel('Element', { exact: true })).toHaveValue('');
   await expect(page.getByLabel('Element', { exact: true })).toBeFocused();
 });

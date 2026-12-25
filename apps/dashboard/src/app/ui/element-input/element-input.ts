@@ -37,6 +37,8 @@ export class ElementInput {
   /** What the element is called, and the question how to find it. Two on a page need their own words and ids. */
   readonly label = input('Element');
   readonly findLabel = input('Find the element by');
+  /** On the button that lets go of a picked element. "Choose" reads as picking where a button that picks is beside it. */
+  readonly forgetLabel = input('Choose another element');
   /** For the ids of the fields. */
   readonly name = input.required<string>();
 
