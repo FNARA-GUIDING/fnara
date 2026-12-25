@@ -37,16 +37,34 @@
           <option [value]="comparison" [selected]="comparison === row.comparison">{{ labels[comparison] }}</option>
         }
       </select>
-      <div class="contents" (focusin)="row.field && held.set({ index: $index, field: row.field })" (focusout)="leave($index)">
+      <div class="contents" (focusin)="hold($index, $any($event.target))" (focusout)="leave($index)">
         @switch (row.field) {
           @case ('boolean') {
-            <select class="select min-w-0 flex-[1_1_130px]" aria-label="Value" (change)="write($index, $any($event.target).value === 'true')">
+            <select
+              class="select min-w-0 flex-[1_1_130px]"
+              aria-label="Value"
+              [attr.aria-describedby]="row.note ? 'person-rule-note-' + $index : null"
+              (change)="write($index, $any($event.target).value === 'true')"
+            >
+              @if (row.value === '') {
+                <option value="" disabled selected>choose</option>
+              }
               <option value="true" [selected]="row.value === 'true'">yes</option>
               <option value="false" [selected]="row.value === 'false'">no</option>
             </select>
           }
           @case ('number') {
-            <input #number pInputText class="!w-auto min-w-0 flex-[1_1_130px]" aria-label="Value" type="number" step="any" [value]="row.value" (change)="writeExact($index, number, 'number')" />
+            <input
+              #number
+              pInputText
+              class="!w-auto min-w-0 flex-[1_1_130px]"
+              aria-label="Value"
+              type="number"
+              step="any"
+              [value]="row.value"
+              [attr.aria-describedby]="row.note ? 'person-rule-note-' + $index : row.problem ? 'person-rule-hint-' + $index : null"
+              (change)="writeExact($index, number, 'number')"
+            />
           }
           @case ('date') {
             <input
@@ -70,7 +88,7 @@
               autocomplete="off"
               maxlength="500"
               [value]="row.value"
-              [attr.aria-describedby]="row.note ? 'person-rule-note-' + $index : 'person-rule-capitals-' + $index"
+              [attr.aria-describedby]="row.note ? 'person-rule-note-' + $index : 'person-rule-hint-' + $index"
               (input)="write($index, text.value)"
             />
           }
@@ -84,11 +102,11 @@
       <p class="hint" [id]="'person-rule-note-' + $index">{{ row.note }} The guide cannot be published without it.</p>
     } @else {
       @if (row.problem) {
-        <p class="hint" [id]="'person-rule-capitals-' + $index">{{ row.problem }}</p>
+        <p class="hint" [id]="'person-rule-hint-' + $index">{{ row.problem }}</p>
       } @else if (row.field === 'date') {
         <p class="hint" [id]="'person-rule-day-' + $index">{{ row.time ? 'Compared with ' + row.time + '. Choosing another day removes the time.' : 'Compared with the start of that day, in UTC.' }}</p>
       } @else if (row.field === 'text') {
-        <p class="hint" [id]="'person-rule-capitals-' + $index">Capitals count.</p>
+        <p class="hint" [id]="'person-rule-hint-' + $index">Capitals count.</p>
       }
       @if (attributes().length && !row.type) {
         <p class="hint">Your site has not sent {{ row.rule.trait }} yet.</p>

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, input, model, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Injector, afterNextRender, computed, effect, inject, input, model, signal, untracked } from '@angular/core';
 import type { AttributeDefinition, PersonRule, PersonRules } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
@@ -22,12 +22,17 @@ export class PersonRulesField {
 
   protected readonly labels = COMPARISONS;
   protected readonly maxRules = MAX_RULES;
-  /** The value that has the focus keeps its field, also when the type of its attribute arrives. */
-  protected readonly held = signal<{ index: number; field: ValueField } | null>(null);
+  private readonly injector = inject(Injector);
+  /**
+   * The value that has the focus keeps its field, also when the type of its attribute arrives. It is held by the rule
+   * itself: when the rules change from outside, it is let go.
+   */
+  protected readonly held = signal<{ rule: PersonRule; field: ValueField } | null>(null);
   /** The rules with a value from this visit. Only those are changed to fit their type: opening the tab changes nothing. */
   private readonly typed = new WeakSet<PersonRule>();
   protected readonly rows = computed(() =>
-    this.people().rules.map((rule, index) => {
+    this.people().rules.map((rule) => {
+      const held = this.held()?.rule === rule ? this.held() : null;
       const type = this.typeOf(rule.trait);
       const value = 'value' in rule ? rule.value : undefined;
       return {
@@ -35,30 +40,44 @@ export class PersonRulesField {
         type,
         comparison: comparisonOf(rule),
         comparisons: comparisonsFor(rule, type),
-        field: this.held()?.index === index ? this.held()!.field : valueField(rule, type),
+        field: held ? held.field : valueField(rule, type),
         value: String(value ?? ''),
         /** A day that also has a time shows without it. */
         time: typeof value === 'string' && valueField(rule, type) === 'date' && value.length > 10 ? value : '',
-        problem: this.held()?.index === index && this.typed.has(rule) ? '' : valueProblem(rule, type),
-        note: !rule.trait.trim() ? 'Write or choose an attribute.' : value === '' ? 'Write a value.' : '',
+        problem: held && this.typed.has(rule) ? '' : valueProblem(rule, type),
+        note: !rule.trait.trim() ? 'Write or choose an attribute.' : value !== '' ? '' : type === 'number' ? 'Write a number, like 12.' : type === 'boolean' ? 'Choose yes or no.' : 'Write a value.',
       };
     }),
   );
 
   constructor() {
     effect(() => {
-      if (this.attributes().length) untracked(() => this.fit((index) => index !== this.held()?.index));
+      if (this.attributes().length) untracked(() => this.fit((rule) => rule !== this.held()?.rule));
     });
+  }
+
+  /** By the rule as it is now: a click from the attribute gets here before the page shows its new field. */
+  protected hold(index: number, control: HTMLInputElement | HTMLSelectElement): void {
+    const rule = this.people().rules[index]!;
+    const field = valueField(rule, this.typeOf(rule.trait));
+    if (!field) return;
+    this.held.set({ rule, field });
+    // The control that got the focus is about to be swapped for another one, which then gets it.
+    if (field !== (control instanceof HTMLSelectElement ? 'boolean' : control.type)) {
+      const around = control.parentElement!;
+      afterNextRender(() => around.querySelector<HTMLElement>('input, select')?.focus(), { injector: this.injector });
+    }
   }
 
   protected leave(index: number): void {
     this.held.set(null);
-    this.fit((at) => at === index);
+    const left = this.people().rules[index];
+    this.fit((rule) => rule === left);
   }
 
-  private fit(which: (index: number) => boolean): void {
+  private fit(which: (rule: PersonRule) => boolean): void {
     const { rules } = this.people();
-    const fitted = rules.map((rule, index) => (which(index) && this.typed.has(rule) ? fitValue(rule, this.typeOf(rule.trait)) : rule));
+    const fitted = rules.map((rule) => (which(rule) && this.typed.has(rule) ? fitValue(rule, this.typeOf(rule.trait)) : rule));
     if (fitted.some((rule, index) => rule !== rules[index])) this.save(fitted);
   }
 
@@ -93,7 +112,8 @@ export class PersonRulesField {
 
   /** Emptied, or not a number or a day: the last good value comes back. */
   protected writeExact(index: number, field: HTMLInputElement, kind: 'number' | 'date'): void {
-    if (!field.value || !field.validity.valid) field.value = this.rows()[index]!.value.slice(0, kind === 'date' ? 10 : undefined);
+    // A number too long to be kept exactly is not taken either.
+    if (!field.value || !field.validity.valid || (kind === 'number' && Math.abs(Number(field.value)) > Number.MAX_SAFE_INTEGER)) field.value = this.rows()[index]!.value.slice(0, kind === 'date' ? 10 : undefined);
     else this.write(index, kind === 'number' ? Number(field.value) : field.value);
   }
 
@@ -106,7 +126,10 @@ export class PersonRulesField {
   }
 
   private replace(index: number, rule: PersonRule): void {
-    if (this.typed.has(this.people().rules[index]!)) this.typed.add(rule);
+    const before = this.people().rules[index]!;
+    if (this.typed.has(before)) this.typed.add(rule);
+    const held = this.held();
+    if (held?.rule === before) this.held.set({ rule, field: held.field });
     this.save(this.people().rules.map((before, at) => (at === index ? rule : before)));
   }
 

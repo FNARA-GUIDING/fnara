@@ -39,14 +39,20 @@ export function comparisonsFor(rule: PersonRule, type: AttributeType | undefined
 
 export type ValueField = 'text' | 'number' | 'date' | 'boolean';
 
+/** Only a plain decimal number that is kept exactly: `0x10` is not 16, and a longer number would change. */
+export function toNumber(text: string): number | undefined {
+  const number = /^-?(\d+(\.\d+)?|\.\d+)$/.test(text) ? Number(text) : NaN;
+  return Math.abs(number) <= Number.MAX_SAFE_INTEGER ? number : undefined;
+}
+
 /** Which field the value is written in. Undefined: the rule has no value. */
 export function valueField(rule: PersonRule, type: AttributeType | undefined): ValueField | undefined {
   if (!('value' in rule)) return undefined;
   if (rule.op === 'greater_than' || rule.op === 'less_than') return typeof rule.value === 'number' ? 'number' : 'date';
   if (rule.op === 'contains') return 'text';
   // What does not fit the field would look empty in it.
-  if (typeof rule.value === 'boolean' || (type === 'boolean' && /^(true|false)$/.test(String(rule.value)))) return 'boolean';
-  return type === 'number' && !Number.isNaN(Number(rule.value)) ? 'number' : 'text';
+  if (typeof rule.value === 'boolean' || (type === 'boolean' && /^(true|false|)$/.test(String(rule.value)))) return 'boolean';
+  return type === 'number' && (typeof rule.value === 'number' || rule.value === '' || toNumber(String(rule.value)) !== undefined) ? 'number' : 'text';
 }
 
 /**
@@ -57,7 +63,7 @@ export function fitValue(rule: PersonRule, type: AttributeType | undefined): Per
   if ((rule.op !== 'is' && rule.op !== 'is_not') || typeof rule.value !== 'string') return rule;
   const text = rule.value.trim().toLowerCase();
   if (!text) return rule;
-  if (type === 'number') return { ...rule, value: Number.isFinite(Number(text)) ? Number(text) : '' };
+  if (type === 'number') return { ...rule, value: toNumber(text) ?? '' };
   if (type === 'boolean') return { ...rule, value: ['true', 'yes'].includes(text) ? true : ['false', 'no'].includes(text) ? false : '' };
   return rule;
 }
@@ -66,7 +72,7 @@ export function fitValue(rule: PersonRule, type: AttributeType | undefined): Per
 export function valueProblem(rule: PersonRule, type: AttributeType | undefined): string {
   const fitted = fitValue(rule, type);
   if (fitted === rule || !('value' in rule) || !('value' in fitted) || String(fitted.value) === rule.value) return '';
-  if (fitted.value === '') return `“${rule.value}” is not ${type === 'number' ? 'a number' : 'yes or no'}.`;
+  if (fitted.value === '') return `“${rule.value}” is not ${type === 'number' ? 'a number. Write a number, like 12.' : 'yes or no. Write yes or no.'}`;
   return `“${rule.value}” is kept as text, so it may not match. Write it again.`;
 }
 
