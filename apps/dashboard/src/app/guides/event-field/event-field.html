@@ -1,0 +1,28 @@
+<label [for]="name() + '-event'">Name of the event</label>
+<input
+  #field
+  pInputText
+  [id]="name() + '-event'"
+  [attr.list]="name() + '-events'"
+  autocomplete="off"
+  spellcheck="false"
+  maxlength="100"
+  placeholder="trip_saved"
+  [attr.aria-describedby]="name() + '-event-hint'"
+  [value]="event()"
+  (input)="written.emit(field.value)"
+/>
+<datalist [id]="name() + '-events'">
+  @for (known of events(); track known.name) {
+    <option [value]="known.name"></option>
+  }
+</datalist>
+<p class="hint" [id]="name() + '-event-hint'">
+  @if (!event().trim()) {
+    Write or choose a name. The guide cannot be published without it.
+  } @else if (isNew()) {
+    Your site has not sent this event yet. Capitals count.
+  } @else {
+    Exactly as your code sends it. Capitals count.
+  }
+</p>

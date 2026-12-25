@@ -8,36 +8,7 @@
 </div>
 @if (trigger(); as trigger) {
   @if (trigger.type === 'event') {
-    <div class="field max-w-md">
-      <label for="trigger-event">Name of the event</label>
-      <input
-        #event
-        pInputText
-        id="trigger-event"
-        list="known-events"
-        autocomplete="off"
-        spellcheck="false"
-        maxlength="100"
-        placeholder="trip_saved"
-        aria-describedby="trigger-event-hint"
-        [value]="trigger.name"
-        (input)="name(event.value)"
-      />
-      <datalist id="known-events">
-        @for (known of events(); track known.name) {
-          <option [value]="known.name"></option>
-        }
-      </datalist>
-      <p class="hint" id="trigger-event-hint">
-        @if (!trigger.name.trim()) {
-          Write or choose a name. The guide cannot be published without it.
-        } @else if (isNewEvent()) {
-          Your site has not sent this event yet. Capitals count.
-        } @else {
-          Exactly as your code sends it. Capitals count.
-        }
-      </p>
-    </div>
+    <app-event-field class="max-w-md" name="trigger" [event]="trigger.name" [events]="events()" (written)="name($event)" />
   }
 }
 @if (element(); as element) {

@@ -4,21 +4,23 @@ import { Api } from '../core/api/api';
 import { CurrentWorkspace } from '../core/workspaces/current-workspace';
 import { GuideEditor } from './guide-editor';
 
-/** The guides that a button of this one can start. Provided by the editor that needs them, which loads them. */
+/** The other guides, for what links to one. Provided by the editor that needs them, which loads them. */
 @Injectable()
 export class OtherGuides {
   private readonly api = inject(Api);
   private readonly current = inject(CurrentWorkspace);
   private readonly editor = inject(GuideEditor);
-  private readonly all = resource({
+  private readonly loaded = resource({
     loader: ({ abortSignal }) => this.api.get<GuideListItem[]>(this.current.apiPath('/guides'), { signal: abortSignal }),
   });
 
-  /** Empty until there is an answer. */
-  readonly list = computed(() => (this.all.hasValue() ? this.all.value().filter(({ id, stage }) => id !== this.editor.guide()?.id && stage !== 'archived') : []));
-  readonly state = computed(() => (this.all.isLoading() ? 'loading' : this.all.error() ? 'failed' : 'ready'));
+  /** With the archived ones, which an old link can lead to. Empty until there is an answer. */
+  readonly all = computed(() => (this.loaded.hasValue() ? this.loaded.value().filter(({ id }) => id !== this.editor.guide()?.id) : []));
+  /** Those that can be chosen. */
+  readonly list = computed(() => this.all().filter(({ stage }) => stage !== 'archived'));
+  readonly state = computed(() => (this.loaded.isLoading() ? 'loading' : this.loaded.error() ? 'failed' : 'ready'));
 
   retry(): void {
-    this.all.reload();
+    this.loaded.reload();
   }
 }

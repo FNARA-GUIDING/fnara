@@ -1,0 +1,28 @@
+<label [for]="name()">{{ label() }}</label>
+<select #choice class="select" [id]="name()" [attr.aria-describedby]="name() + '-hint'" (change)="chosen.emit(choice.value)">
+  <option value="" [selected]="!flowId()">Choose a guide</option>
+  @if (unlisted(); as unlisted) {
+    <option [value]="flowId()" selected>{{ unlisted }}</option>
+  }
+  @for (guide of guides(); track guide.id) {
+    <option [value]="guide.id" [selected]="guide.id === flowId()">{{ guide.name }}</option>
+  }
+</select>
+<div class="grid justify-items-start gap-1.5 empty:hidden" role="status" [id]="name() + '-hint'">
+  @switch (others.state()) {
+    @case ('loading') {
+      <p class="hint">Loading your guides…</p>
+    }
+    @case ('failed') {
+      <p class="field-error">Your guides could not be loaded.</p>
+      <p-button size="small" severity="secondary" label="Try again" (onClick)="retry()" />
+    }
+    @default {
+      @if (!guides().length && !flowId()) {
+        <p class="hint">There is no other guide to choose yet.</p>
+      } @else if (problem(); as problem) {
+        <p [class]="problem.allowed ? 'hint' : 'field-error'">{{ problem.text }}</p>
+      }
+    }
+  }
+</div>
