@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, output, type ResourceRef } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, type ResourceRef } from '@angular/core';
 import { ButtonModule } from 'primeng/button';
 import { failureMessage } from '../../core/api/api-failure';
 import { Callout } from '../callout/callout';
@@ -13,8 +13,6 @@ import { Callout } from '../callout/callout';
 })
 export class LoadState {
   readonly of = input.required<ResourceRef<unknown>>();
-  /** "Try again" was pressed, and is about to go. */
-  readonly retried = output();
 
   protected readonly problem = computed(() => {
     const error = this.of().error();

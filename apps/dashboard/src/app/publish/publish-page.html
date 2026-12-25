@@ -8,7 +8,7 @@
       <app-callout class="wrap-anywhere" tone="danger">{{ notice() }}</app-callout>
     }
     @if (!data.hasValue()) {
-      <app-panel><app-load-state [of]="data" (retried)="focusTop()" /></app-panel>
+      <app-panel><app-load-state [of]="data" /></app-panel>
     } @else if (!groups().length) {
       <app-panel flush>
         <app-empty-state icon="circleCheck" heading="Nothing waits to be published" text="When you change a guide, an article or an update, it shows up here." />

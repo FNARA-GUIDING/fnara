@@ -557,6 +557,36 @@ test('the focus comes to the list when the link in the top bar that had it goes'
   await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
 });
 
+test('the focus comes to the heading when the list fails after "Check again"', async ({ page }) => {
+  const backend = await open(page, (it) => void (it.unchecked = true));
+  const again = main(page).getByRole('button', { name: 'Check again' });
+  await expect(again).toBeVisible();
+  backend.broken = true;
+  await again.press('Enter');
+  await expect(main(page).getByRole('group', { name: 'Check and publish' })).toHaveCount(0);
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
+});
+
+test('the link in the top bar can get the focus while the count is on its way', async ({ page }) => {
+  let go!: () => void;
+  const held = new Promise<void>((resolve) => (go = resolve));
+  const backend = await open(page);
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  let asked = 0;
+  await page.route(/\/v1\/projects\/[^/]+\/changes$/, async (route) => {
+    asked++;
+    await held;
+    await route.fulfill({ json: { count: backend.waiting } });
+  });
+  await publish(page).press('Enter');
+  await expect(toast(page)).toContainText('published');
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  await page.getByRole('link', { name: 'Review 2 changes' }).focus();
+  go();
+  await expect(page.getByRole('link', { name: 'All changes are live' })).toBeVisible();
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
+});
+
 test('leaving the page answers the question with no, also before it was asked', async ({ page }) => {
   let go!: () => void;
   const backend = await open(page);

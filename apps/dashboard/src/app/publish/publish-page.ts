@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterRenderEffect, computed, inject, linkedSignal, resource, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterEveryRender, computed, inject, linkedSignal, resource, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { Guide, GuideChanges, PublishProblem, PublishResult } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
@@ -122,12 +122,16 @@ export class PublishPage {
   constructor() {
     inject(DestroyRef).onDestroy(() => (this.left = true));
     void this.releases.refresh();
-    // The link in the top bar goes when the new count is there, which is later, and takes the focus with it.
-    let held: Element | null = null;
-    afterRenderEffect(() => {
-      this.current.waiting.isLoading();
-      if (held && !held.isConnected && document.activeElement === document.body) this.focusTop({ preventScroll: true });
-      held = document.activeElement;
+    // An answer can take away what has the focus: a button, a row, the link in the top bar. Then it goes to the heading.
+    let held = document.activeElement;
+    const hold = ({ target }: FocusEvent) => (held = target as Element);
+    document.addEventListener('focusin', hold);
+    inject(DestroyRef).onDestroy(() => document.removeEventListener('focusin', hold));
+    // In `read`, so after the releases panel has kept its own.
+    afterEveryRender({
+      read: () => {
+        if (held && !held.isConnected && document.activeElement === document.body) this.top()?.nativeElement.focus({ preventScroll: true });
+      },
     });
   }
 
@@ -257,8 +261,6 @@ export class PublishPage {
       this.forget([id]);
       this.list.reload();
       this.count.reload();
-      // Nothing to read up there, so the page stays.
-      this.focusTop({ preventScroll: true });
     } catch (error) {
       if (sent && unanswered(error)) {
         this.tell(`We got no answer, so we do not know whether the changes to “${name}” were discarded. Check the list.`);
@@ -292,11 +294,11 @@ export class PublishPage {
     if (error instanceof ApiFailure && (error.code === 'conflict' || error.code === 'not_found')) this.list.reload();
   }
 
-  /** The button that was pressed may be gone. Not when the person has moved on to something outside the list. */
-  protected focusTop(options?: FocusOptions): void {
+  /** To what there is to read. Not when the person has moved on to something outside the list. */
+  private focusTop(): void {
     const top = this.top()?.nativeElement;
     const at = document.activeElement;
-    if (!this.left && (at === document.body || top?.closest('section')?.contains(at))) top?.focus(options);
+    if (!this.left && (at === document.body || top?.closest('section')?.contains(at))) top?.focus();
   }
 
   private async changesOf(item: PublishItem, signal: AbortSignal): Promise<string[] | null> {
