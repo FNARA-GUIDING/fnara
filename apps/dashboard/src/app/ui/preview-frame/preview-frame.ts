@@ -2,18 +2,21 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRe
 import type { PreviewInput } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { Callout } from '../callout/callout';
+import { CROP_LEAST, cropAround, type Crop } from './crop';
 
 /** Without the frame and its file after this long, the preview has failed. */
 export const PREVIEW_TIMEOUT_MS = 15_000;
 
 /** What `fnara-preview.js` puts on the window of the frame. */
-interface PreviewWindow {
+interface PreviewWindow extends Window {
+  ResizeObserver: typeof ResizeObserver;
   FnaraPreview?: { show(input: PreviewInput): void };
 }
 
 /**
  * The live preview: a frame that draws with the SDK's own code, so it shows what visitors see. The frame is a page of
- * its own (`preview.html`), as wide and high as asked for, and made smaller when there is less room than that.
+ * its own (`preview.html`), as wide and high as asked for, and made smaller when there is less room than that. Of its
+ * height, only the part around what is drawn is shown.
  * Every new `input` changes what is there.
  */
 @Component({
@@ -30,11 +33,16 @@ export class PreviewFrame {
   /** Of the page that is drawn into, in CSS pixels. */
   readonly width = input.required<number>();
   readonly height = input.required<number>();
+  /** The most that the frame may take on the screen. It is made smaller to keep to it. */
+  readonly maxHeight = input<number>();
 
+  private readonly region = viewChild.required<ElementRef<HTMLElement>>('region');
   private readonly box = viewChild.required<ElementRef<HTMLElement>>('box');
   private readonly room = signal(0);
+  private readonly drawn = signal<Crop | undefined>(undefined);
+  protected readonly crop = computed((): Crop => this.drawn() ?? { top: 0, height: Math.min(CROP_LEAST, this.height()) });
   /** Never larger than it is. */
-  protected readonly scale = computed(() => Math.min(1, (this.room() || this.width()) / this.width()));
+  protected readonly scale = computed(() => Math.min(1, (this.room() || this.width()) / this.width(), (this.maxHeight() ?? Infinity) / this.crop().height));
 
   protected readonly stage = signal<'loading' | 'ready' | 'failed'>('loading');
   /** The file is there, and this input could not be drawn. */
@@ -44,6 +52,8 @@ export class PreviewFrame {
   private view?: PreviewWindow;
   private timer?: ReturnType<typeof setTimeout>;
   private sizes?: ResizeObserver;
+  /** Of what is drawn in the frame. */
+  private parts?: ResizeObserver;
   private destroyed = false;
 
   constructor() {
@@ -60,10 +70,15 @@ export class PreviewFrame {
       this.destroyed = true;
       clearTimeout(this.timer);
       this.sizes?.disconnect();
+      this.parts?.disconnect();
     });
   }
 
   protected retry(): void {
+    // The button goes away.
+    this.region().nativeElement.focus({ preventScroll: true });
+    this.parts?.disconnect();
+    this.drawn.set(undefined);
     this.view = undefined;
     this.stage.set('loading');
     this.attempt.update((n) => n + 1);
@@ -118,9 +133,30 @@ export class PreviewFrame {
     try {
       this.view.FnaraPreview!.show(input);
       this.undrawn.set(false);
+      this.follow();
     } catch (error) {
       console.error(error);
       this.undrawn.set(true);
     }
+  }
+
+  /**
+   * Keeps the part that is shown around the card and the box for the element. Watched after each drawing, so that the
+   * SDK has placed them again before they are measured: observers are told in the order they were made in.
+   */
+  private follow(): void {
+    this.parts?.disconnect();
+    const view = this.view!;
+    const root = view.document.getElementById('fnara-overlay-root')?.shadowRoot;
+    if (!root) return;
+    const measure = () => {
+      const boxes = [...root.querySelectorAll('.card, .stand-in')].map((part) => part.getBoundingClientRect()).filter((box) => box.height);
+      // Without a size the frame is hidden: what was measured last stays.
+      if (boxes.length) this.drawn.set(cropAround(Math.min(...boxes.map((box) => box.top)), Math.max(...boxes.map((box) => box.bottom)), this.height()));
+      else if (!root.querySelector('.card')) this.drawn.set(undefined);
+    };
+    this.parts = new view.ResizeObserver(measure);
+    for (const part of root.querySelectorAll('.view, .card')) this.parts.observe(part);
+    measure();
   }
 }

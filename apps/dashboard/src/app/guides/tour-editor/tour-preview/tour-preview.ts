@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, inject, input, linkedSignal, signal, viewChild } from '@angular/core';
 import type { TourContent, TourStep } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { languageName } from '../../../settings/languages/language-names';
@@ -16,6 +16,15 @@ import { previewInput } from './preview-input';
 const SIZES = { desktop: { width: 560, height: 448 }, large: { width: 720, height: 576 }, phone: { width: 390, height: 640 } } as const;
 type Device = 'desktop' | 'phone';
 
+/** The top bar of the dashboard, under which the preview stays. */
+const BAR = 60;
+/** What has to stay free below a preview that stays in view: room to edit a block in. */
+const BENEATH = 260;
+/** Lower than this, a preview that stays is too small to tell much. */
+const LEAST_STAGE = 200;
+/** Between the preview and a focused field below it. */
+const GAP = 16;
+
 /**
  * The chosen step as a visitor sees it, in the look and a language of the workspace. Beside the settings it is always
  * there; on a narrow screen it opens with a button.
@@ -26,13 +35,46 @@ type Device = 'desktop' | 'phone';
   imports: [ButtonModule, LoadState, Panel, PreviewFrame],
   providers: [ReleaseSettingsStore],
   templateUrl: './tour-preview.html',
-  host: { class: 'block min-w-0' },
+  host: { class: 'block min-w-0', '[class]': 'stageLimit() ? "@min-[960px]:sticky @min-[960px]:top-15 @min-[960px]:z-5 @min-[960px]:bg-ground" : ""' },
 })
 export class TourPreview {
   readonly guideId = input.required<string>();
   readonly content = input.required<TourContent | undefined>();
   /** The id of the chosen step, or undefined when the tour has none. */
   readonly stepId = input.required<string | undefined>();
+
+  /**
+   * The most the preview's frame may take, when the window is high enough for the preview to stay in view while the
+   * blocks below it are edited. Undefined when it scrolls away with the rest.
+   */
+  protected readonly stageLimit = signal<number | undefined>(undefined);
+  /** How much of the top of the window is taken then. What gets the focus below has to stay under that. */
+  readonly covered = signal<number | undefined>(undefined);
+  private readonly toggle = viewChild.required<ElementRef<HTMLElement>>('toggle');
+
+  constructor() {
+    const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    const destroyed = inject(DestroyRef);
+    afterNextRender(() => {
+      const measure = () => {
+        // The button that opens the preview is only on a narrow screen.
+        const wide = !this.toggle().nativeElement.offsetWidth;
+        const stage = host.querySelector<HTMLElement>('app-preview-frame [data-stage]');
+        const around = stage ? host.offsetHeight - stage.offsetHeight : 0;
+        const most = window.innerHeight - BAR - around - BENEATH;
+        const limit = wide && stage && most >= LEAST_STAGE ? most : undefined;
+        this.stageLimit.set(limit);
+        this.covered.set(limit === undefined ? undefined : BAR + host.offsetHeight + GAP);
+      };
+      const sizes = new ResizeObserver(measure);
+      sizes.observe(host);
+      window.addEventListener('resize', measure);
+      destroyed.onDestroy(() => {
+        sizes.disconnect();
+        window.removeEventListener('resize', measure);
+      });
+    });
+  }
 
   protected readonly settings = inject(ReleaseSettingsStore).settings;
   protected readonly devices: { id: Device; label: string }[] = [

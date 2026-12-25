@@ -35,6 +35,7 @@ const iframe = (page: Page) => page.locator('app-preview-frame iframe');
 const preview = (page: Page) => page.frameLocator('app-preview-frame iframe');
 const card = (page: Page) => preview(page).locator('#fnara-overlay-root .card');
 const part = (frame: FrameLocator, name: string) => frame.locator(`#fnara-overlay-root .${name}`);
+const stage = (page: Page) => page.locator('app-preview-frame [data-stage]');
 const rows = (page: Page) => page.locator('app-tour-editor [data-step]');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const title = async (page: Page) => {
@@ -114,14 +115,93 @@ test('a phone gets a narrow page, where the card is narrower', async ({ page }) 
   expect(await fits()).toBe(true);
 });
 
-test('a smaller card gets a smaller page, so that it is easier to read, and the box keeps its height', async ({ page }) => {
+test('a smaller card gets a smaller page, so that it is easier to read', async ({ page }) => {
   await open(page);
   await expect(card(page)).toBeVisible();
   expect(await card(page).evaluate(() => [innerWidth, innerHeight])).toEqual([560, 448]);
-  const height = (await iframe(page).boundingBox())!.height;
   await page.getByLabel('Size of the card').selectOption('large');
   await expect.poll(() => card(page).evaluate(() => innerWidth)).toBe(720);
-  expect((await iframe(page).boundingBox())!.height).toBeCloseTo(height, 0);
+});
+
+/** How high the stage is, in pixels of the frame's page. */
+const shownHeight = async (page: Page) => {
+  const [box, frame] = [(await stage(page).boundingBox())!, (await iframe(page).boundingBox())!];
+  return Math.round(box.height / (frame.width / (await card(page).evaluate(() => innerWidth))));
+};
+/** All of the card is in the part that is shown. */
+const inStage = async (page: Page) => {
+  const [box, drawn] = [(await stage(page).boundingBox())!, await boxOf(page, 'card')];
+  return drawn.y >= box.y && drawn.y + drawn.height <= box.y + box.height;
+};
+
+test('the stage is only as high as the card needs, and grows in steps', async ({ page }) => {
+  await open(page);
+  await expect(card(page)).toBeVisible();
+  await expect.poll(() => shownHeight(page)).toBe(240);
+  expect(await inStage(page)).toBe(true);
+  const field = await title(page);
+  await field.press('End');
+  await field.pressSequentially(' aboard');
+  await expect(card(page).locator('h2')).toHaveText('Welcome aboard');
+  expect(await shownHeight(page)).toBe(240);
+  await field.fill('WWWW '.repeat(40));
+  await expect.poll(() => shownHeight(page)).toBeGreaterThan(240);
+  expect((await shownHeight(page)) % 80).toBe(0);
+  await expect.poll(() => inStage(page)).toBe(true);
+  for (const side of ['top', 'bottom', 'left', 'right']) {
+    await page.getByLabel('Points at').selectOption('element');
+    await page.getByLabel('Side of the element').selectOption(side);
+    await expect.poll(() => inStage(page)).toBe(true);
+  }
+});
+
+test('the card lies above the dim', async ({ page }) => {
+  await open(page);
+  await expect(card(page)).toBeVisible();
+  const above = () =>
+    card(page).evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return node.contains((node.getRootNode() as ShadowRoot).elementFromPoint(box.x + 8, box.y + 8));
+    });
+  expect(await above()).toBe(true);
+  await rows(page).nth(1).click();
+  await expect(card(page).locator('h2')).toHaveText('Pick a boat');
+  expect(await above()).toBe(true);
+});
+
+const many = (): TourContent => ({
+  ...two(),
+  steps: [step('one', 'Welcome', { blocks: Array.from({ length: 14 }, (_, i) => ({ type: 'heading' as const, id: `h${i}`, text: `Line ${i}` })) })],
+});
+
+for (const [width, height] of [[1280, 800], [1440, 900]] as const) {
+  test(`at ${width}x${height} the preview stays in view while blocks below are edited, and covers no focused one`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, many());
+    await expect(card(page)).toBeVisible();
+    const preview = page.locator('app-tour-preview');
+    const heads = page.locator('app-block-editor li > button');
+    await heads.last().focus();
+    await expect.poll(async () => (await preview.boundingBox())!.y).toBe(60);
+    const clear = async () => {
+      const [box, focused] = [(await preview.boundingBox())!, (await page.locator(':focus').boundingBox())!];
+      return focused.y >= box.y + box.height && focused.y + focused.height <= height;
+    };
+    // Backwards, each focused row comes up from under the preview.
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Shift+Tab');
+      await expect.poll(clear).toBe(true);
+    }
+    await page.screenshot({ path: `test-results/tour-preview-stuck-${width}.png`, animations: 'disabled' });
+  });
+}
+
+test('in a low window the preview scrolls away with the rest', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 620 });
+  await open(page, many());
+  await expect(card(page)).toBeVisible();
+  await page.locator('app-block-editor li > button').last().focus();
+  await expect.poll(async () => (await page.locator('app-tour-preview').boundingBox())!.y).toBeLessThan(0);
 });
 
 test('no step, an empty step and a step without its element each say so', async ({ page }) => {
@@ -214,7 +294,8 @@ for (const [name, address] of [['the file', /fnara-preview\.js/], ['its version'
     await field.fill('Still editing');
     await expect(rows(page).first()).toContainText('Still editing');
     down = false;
-    await button(page, 'Try again').click();
+    await button(page, 'Try again').press('Enter');
+    await expect(page.getByRole('group', { name: 'Preview area' })).toBeFocused();
     await expect(card(page).locator('h2')).toHaveText('Still editing');
     await expect(alert).toHaveCount(0);
   });
@@ -255,17 +336,17 @@ test('on a narrow screen the preview opens with a button', async ({ page }) => {
   // Drawn for the page it is in, not for the no room it had while hidden.
   await expect
     .poll(async () => {
-      const [frame, drawn] = [(await iframe(page).boundingBox())!, await boxOf(page, 'card')];
+      const [frame, drawn] = [(await stage(page).boundingBox())!, await boxOf(page, 'card')];
       return [drawn.x >= frame.x, drawn.x + drawn.width <= frame.x + frame.width, Math.round(drawn.x + drawn.width / 2 - frame.x - frame.width / 2), drawn.height > 40];
     })
     .toEqual([true, true, 0, true]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-  await page.screenshot({ path: 'test-results/tour-preview-390.png', fullPage: true });
+  await page.screenshot({ path: 'test-results/tour-preview-390.png', fullPage: true, animations: 'disabled' });
 });
 
-for (const width of [1280, 1440]) {
+for (const [width, height] of [[1280, 800], [1440, 900]] as const) {
   test(`the preview is in the middle, beside the settings, at ${width} px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 800 });
+    await page.setViewportSize({ width, height });
     await open(page);
     await rows(page).nth(1).click();
     await expect(card(page).locator('h2')).toHaveText('Pick a boat');
@@ -273,6 +354,6 @@ for (const width of [1280, 1440]) {
     const [list, frame, settings] = await Promise.all(['[data-frame-list]', 'app-preview-frame iframe', 'app-step-settings'].map(async (css) => (await page.locator(css).boundingBox())!));
     expect(list!.x + list!.width).toBeLessThan(frame!.x);
     expect(frame!.x + frame!.width).toBeLessThan(settings!.x);
-    await page.screenshot({ path: `test-results/tour-preview-${width}.png` });
+    await page.screenshot({ path: `test-results/tour-preview-${width}.png`, animations: 'disabled' });
   });
 }
