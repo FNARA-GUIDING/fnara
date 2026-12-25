@@ -14,10 +14,10 @@
       (input)="write(choice.id, label.value)"
       (keydown.enter)="next(index, $event)"
     />
-    <p-button [attr.data-up]="choice.id" size="small" severity="secondary" [text]="true" [ariaLabel]="'Move choice ' + (index + 1) + ' up'" [disabled]="index === 0" (onClick)="moveUp(index)">
+    <p-button [attr.data-up]="choice.id" size="small" severity="secondary" [text]="true" [ariaLabel]="'Move choice ' + (index + 1) + ' up'" [disabled]="index === 0" (onClick)="moveUp(index, $event)">
       <app-icon name="arrowUp" [size]="16" />
     </p-button>
-    <p-button size="small" severity="danger" [text]="true" [ariaLabel]="'Remove choice ' + (index + 1)" [disabled]="choices().length <= min" (onClick)="remove(index)">
+    <p-button size="small" severity="danger" [text]="true" [ariaLabel]="'Remove choice ' + (index + 1)" [disabled]="choices().length <= min" (onClick)="remove(index, $event)">
       <app-icon name="trash" [size]="16" />
     </p-button>
   </div>
