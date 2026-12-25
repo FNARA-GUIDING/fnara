@@ -50,7 +50,7 @@ button:focus-visible,.body:focus-visible{outline:2px solid;outline-offset:2px}
 `;
 
 /** Black or white, whichever can be read on this color. One of the two always has a contrast of 4.5 or more. */
-function textOn(color: string): string {
+export function textOn(color: string): string {
   const [r, g, b] = [1, 3, 5].map((i) => {
     const part = parseInt(color.slice(i, i + 2), 16) / 255;
     return part <= 0.03928 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;

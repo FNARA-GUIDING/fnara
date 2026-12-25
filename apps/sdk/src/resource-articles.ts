@@ -1,5 +1,6 @@
 import type { ArticleCollection, ArticleEntry, ArticleFile, ArticleSearchFile, ButtonAction } from '@fnara/contracts';
-import { openPage, renderBlocks } from './blocks.js';
+import { renderBlocks } from './blocks.js';
+import { createChoices, createView, type Detail } from './detail.js';
 import { button, el } from './dom.js';
 import { fetchJson } from './fetch-json.js';
 import type { PlayerContext } from './players.js';
@@ -13,11 +14,11 @@ export const ARTICLE_WORDS = {
 };
 
 export const ARTICLE_CSS = `
-.article .body{gap:12px}
-.article h2{padding:0}
-.article h2:focus{outline:0}
-.article .top{padding:12px 46px 0 12px;padding-inline:12px 46px}
-.article .body>[dir]:first-child{padding:0}
+.detail .body{gap:12px}
+.detail h2{padding:0}
+.detail h2:focus{outline:0}
+.detail .top{padding:12px 46px 0 12px;padding-inline:12px 46px}
+.detail .body>[dir]:first-child{padding:0}
 .text{display:grid;gap:10px;overflow-wrap:anywhere}
 .text>*{margin:0}
 .text :is(h2,h3,h4){font-size:15px;line-height:22px;font-weight:700;margin:6px 0 0;padding:0}
@@ -36,9 +37,9 @@ export const ARTICLE_CSS = `
 .callout{padding:10px 12px;border-radius:8px;border-inline-start:4px solid #1d4ed8;background:rgba(29,78,216,.08)}
 .callout.tip{border-color:#166534;background:rgba(22,101,52,.08)}
 .callout.warning{border-color:#b45309;background:rgba(180,83,9,.1)}
-.helpful{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:12px;border-top:1px solid rgba(30,26,53,.16)}
-.helpful .button{margin:0}
-.helpful [aria-pressed=true]{color:var(--on-accent);background:var(--fnara-color-accent)}
+.choices{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:12px;border-top:1px solid rgba(30,26,53,.16)}
+.choices .button{margin:0}
+.choices [aria-pressed=true]{color:var(--on-accent);background:var(--fnara-color-accent)}
 details{margin-top:4px}
 details details{padding-inline-start:12px}
 summary{padding:8px;font-weight:600;border-radius:8px;cursor:pointer;overflow-wrap:anywhere}
@@ -62,24 +63,16 @@ interface Options {
   context: PlayerContext;
   texts: Texts;
   safe<A extends unknown[]>(action: (...args: A) => void): (...args: A) => void;
-  /** Answers by article id, kept while the page changes. */
-  answers: Map<string, boolean>;
+  answers: Map<string, unknown>;
   back(): void;
-  startFlow(flowId: string): void;
+  act(action: ButtonAction): void;
 }
 
-export type Articles = ReturnType<typeof createArticles>;
-
 /** The list of articles, and the view that shows one. */
-export function createArticles({ context, texts, safe, answers, back, startFlow }: Options) {
+export function createArticles({ context, texts, safe, answers, back, act }: Options) {
   const { articles, languages } = context.release;
   const { reader, words, language, writeAt } = texts;
-  const view = el('div', 'view article');
-  view.hidden = true;
-  const top = el('div', 'top');
-  top.append(button('back', words.back, safe(back)));
-  const body = el('div', 'body');
-  view.append(top, body);
+  const { view, body } = createView(words.back, safe(back));
   let current: string | undefined;
 
   /** Translated files exist only for some articles. */
@@ -126,11 +119,6 @@ export function createArticles({ context, texts, safe, answers, back, startFlow 
     return [...lines(items.filter(({ collectionId }) => collectionId === undefined), open), ...collections.filter(({ parentId }) => parentId === undefined).map(collection)];
   }
 
-  function act(action: ButtonAction): void {
-    if (action.type === 'open_page') openPage(action);
-    else if (action.type === 'start_flow') startFlow(action.flowId);
-  }
-
   function contentOf({ blocks }: ArticleFile, written: typeof language): HTMLElement[] {
     // The file is in one language already, so there is nothing to look up.
     const inFile = { ...reader, main: written, translate: () => null };
@@ -144,33 +132,18 @@ export function createArticles({ context, texts, safe, answers, back, startFlow 
   function question(articleId: string): HTMLElement[] {
     const { rateArticle } = context;
     if (!rateArticle) return [];
-    const element = el('div', 'helpful');
-    element.setAttribute('role', 'group');
-    element.setAttribute('aria-label', words.helpful);
-    const said = el('span');
-    said.setAttribute('role', 'status');
-    const mark = () => choices.forEach(([choice, helpful]) => choice.setAttribute('aria-pressed', `${answers.get(articleId) === helpful}`));
-    const choose = (helpful: boolean) => {
-      const before = answers.get(articleId);
-      if (before === helpful) return;
-      answers.set(articleId, helpful);
-      mark();
-      said.textContent = words.thanks;
-      void rateArticle({ articleId, helpful }).catch(() => false).then(safe((isSaved: boolean) => {
-        // Another answer may be on its way by now.
-        if (isSaved || answers.get(articleId) !== helpful) return;
-        if (before === undefined) answers.delete(articleId);
-        else answers.set(articleId, before);
-        mark();
-        said.textContent = `${words.failed} ${words.again}.`;
-      }));
-    };
-    const choices = ([[words.yes, true], [words.no, false]] as const).map(
-      ([label, helpful]) => [button('button secondary', label, safe(() => choose(helpful))), helpful] as const,
-    );
-    mark();
-    element.append(el('span', '', words.helpful), ...choices.map(([choice]) => choice), said);
-    return [element];
+    return [
+      createChoices({
+        label: words.helpful,
+        choices: [{ value: true, text: words.yes }, { value: false, text: words.no }],
+        answers,
+        key: `articles.${articleId}`,
+        words,
+        safe,
+        // It cannot be taken back, so there is always an answer.
+        send: (helpful) => rateArticle({ articleId, helpful: !!helpful }),
+      }),
+    ];
   }
 
   function show(entry: ArticleEntry, isBack: boolean): Promise<void> {
@@ -217,8 +190,7 @@ export function createArticles({ context, texts, safe, answers, back, startFlow 
       return new Map(items.map((item) => [item.id, item.words]));
     },
     current: () => current,
-    /** `isBack`: it was open before the address changed. It is not one more view, and the focus stays on the page. */
-    async open(id: string, isBack = false): Promise<void> {
+    async open(id, isBack) {
       const entry = articles.items.find((item) => item.id === id);
       if (entry) await show(entry, isBack);
     },
@@ -226,5 +198,5 @@ export function createArticles({ context, texts, safe, answers, back, startFlow 
       current = undefined;
       body.replaceChildren();
     },
-  };
+  } satisfies Detail & Record<string, unknown>;
 }

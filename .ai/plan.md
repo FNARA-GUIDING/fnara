@@ -91,6 +91,7 @@ Each app also gets its own `.env.example` or env notes.
   someone presses it. `guide_shown` means that the panel was opened. A section with nothing to show is left out (`resource-sections.ts`).
   Articles and their search data are static files, loaded when someone opens one or searches. `rich-text.ts` builds their HTML from a list of tags:
   a new tag in `RichTextBlock` needs a line there too.
+  Which updates a person saw is in the same store as the opened hotspots. One older than 30 days never counts as new.
 - Surveys: keep their place the same way tours do, so a reload goes on at the same question. A tour, a message and a survey
   have the class `solo`: one that comes by itself does not start over another (`isTaken` in `apps/sdk/src/layer.ts`).
 - Tours: one on the page at a time. `sessionStorage` holds the steps seen in this tab, so an open tour goes on after a page load,
