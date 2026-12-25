@@ -87,7 +87,8 @@ export class TourPreview {
     if (!field || host.contains(field) || !host.parentElement!.contains(field)) return;
     const box = field.getBoundingClientRect();
     const { bottom } = host.getBoundingClientRect();
-    if (box.top >= bottom) return;
+    // One that was scrolled away, above the window, is left there.
+    if (box.top >= bottom || box.bottom <= BAR) return;
     const by = Math.min(bottom + GAP - box.top, Math.max(0, window.innerHeight - box.bottom));
     window.scrollBy({ top: -by, behavior: 'instant' });
   }

@@ -57,13 +57,11 @@ function isUnfinished(block: Block): boolean {
   return block.type === 'image' && !isPicture(block.url);
 }
 
-/** What each picture was drawn from. */
-const pictures = new WeakMap<Element, string>();
-
 /**
- * `shownPictures` are those in the card now. One drawn from the same address and description stays: a new element
- * would ask for the address again, also before it is on the page, and one that did not load would flicker. A part
- * without an address takes its place here, and `same` says which.
+ * `shownPictures` are those in the card now. One with the same address stays, whatever its description and language:
+ * a new element would ask for the address again, also before it is on the page, and one that did not load would
+ * flicker. It gets what is written on a new one, and `same` says which new one it takes the place of. Pictures with
+ * the same address are taken in their order.
  */
 function drawParts(step: TourStep, path: string, reader: Reader, shownPictures: Element[], same: Map<Element, Element>): HTMLElement[] {
   const parts: HTMLElement[] = [];
@@ -78,17 +76,19 @@ function drawParts(step: TourStep, path: string, reader: Reader, shownPictures: 
       parts.push(el('div', 'placeholder', block.type === 'video' ? reader.words.video : (block as { alt: string }).alt));
     } else if (block.type === 'image') {
       draw();
-      const from = JSON.stringify([block.url, block.alt, reader.translate(`${path}.${block.id}.alt`), reader.language.code]);
-      const at = shownPictures.findIndex((picture) => pictures.get(picture) === from);
-      if (at < 0) {
-        const [picture] = renderBlocks([block], path, reader, nothing);
-        pictures.set(picture!, from);
-        parts.push(picture!);
-      } else {
-        const stand = el('img');
-        same.set(stand, shownPictures.splice(at, 1)[0]!);
-        parts.push(stand);
+      const at = shownPictures.findIndex((picture) => picture.getAttribute('src') === block.url);
+      // Without the address, the new one asks for nothing.
+      const [picture] = renderBlocks([at < 0 ? block : { ...block, url: '' }], path, reader, nothing);
+      if (at >= 0) {
+        const kept = shownPictures.splice(at, 1)[0]!;
+        for (const name of ['alt', 'lang', 'dir']) {
+          const value = picture!.getAttribute(name);
+          if (value === null) kept.removeAttribute(name);
+          else kept.setAttribute(name, value);
+        }
+        same.set(picture!, kept);
       }
+      parts.push(picture!);
     } else run.push(block);
   }
   draw();
@@ -241,7 +241,7 @@ export function show(input: PreviewInput): void {
   const hasElement = !!step.element || step.placement !== 'center';
   const same = new Map<Element, Element>();
   const drawn = drawCard({
-    parts: drawParts(step, `flows.${flow.id}.content.steps.${step.id}.blocks`, reader, [...(shown?.body.querySelectorAll(':scope > img') ?? [])], same),
+    parts: drawParts(step, `flows.${flow.id}.content.steps.${step.id}.blocks`, reader, [...(shown?.body.children ?? [])].filter((part) => part.tagName === 'IMG'), same),
     size: step.size,
     hasElement,
     words: reader.words,

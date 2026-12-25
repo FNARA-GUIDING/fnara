@@ -240,6 +240,41 @@ test('a field being typed into stays in view while the preview grows over where 
   await expect(field).toBeInViewport({ ratio: 1 });
 });
 
+test('a field that was scrolled far away is not pulled back when the preview grows by itself', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  let arrive = () => {};
+  const late = new Promise<void>((resolve) => (arrive = resolve));
+  await page.route('https://files.example/**', async (route) => {
+    await late;
+    await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"/>' });
+  });
+  const blocks: TourStep['blocks'] = [
+    { type: 'text', id: 'words', text: 'Hello' },
+    { type: 'image', id: 'late', url: 'https://files.example/late.svg', alt: '' },
+    ...Array.from({ length: 16 }, (_, i) => ({ type: 'divider' as const, id: `d${i}` })),
+  ];
+  await open(page, { ...two(), steps: [step('one', 'Welcome', { blocks })] });
+  await expect(card(page)).toBeVisible();
+  await page.locator('app-block-editor li > button').first().click();
+  const field = page.getByRole('textbox', { name: 'Text', exact: true });
+  await field.focus();
+  await field.evaluate((node) => scrollBy(0, node.getBoundingClientRect().bottom + 300));
+  const preview = page.locator('app-tour-preview');
+  await expect.poll(async () => (await preview.boundingBox())!.y).toBe(60);
+  const bottom = async () => {
+    const box = (await field.boundingBox())!;
+    return box.y + box.height;
+  };
+  expect(await bottom()).toBeLessThan(0);
+  const before = (await preview.boundingBox())!.height;
+  arrive();
+  await expect.poll(async () => (await preview.boundingBox())!.height).toBeGreaterThan(before + 40);
+  // Time for a scroll that should not come.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await bottom()).toBeLessThan(0);
+  await expect(field).toBeFocused();
+});
+
 test('in a low window the preview scrolls away with the rest', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 620 });
   await open(page, many());
@@ -359,12 +394,8 @@ test('when the look cannot be loaded, the preview says so and Try again works', 
   await expect(card(page).locator('h2')).toHaveText('Welcome');
 });
 
-test('a picture that did not load is not asked for again at each key, and stays where it is', async ({ page }) => {
-  let asked = 0;
-  await page.route('https://files.example/**', (route) => {
-    asked++;
-    return route.fulfill({ status: 404 });
-  });
+test('a picture that did not load is not asked for again at each key, also of its description, and stays where it is', async ({ page }) => {
+  await page.route('https://files.example/**', (route) => route.fulfill({ status: 404 }));
   await open(page, { ...two(), steps: [step('one', 'Welcome', { blocks: [...step('one', 'Welcome').blocks, { type: 'image', id: 'gone', url: 'https://files.example/gone.png', alt: 'A list of boats' }] })] });
   const picture = card(page).locator('img');
   await expect(picture).toHaveClass('broken');
@@ -373,8 +404,14 @@ test('a picture that did not load is not asked for again at each key, and stays 
   await field.press('End');
   await field.pressSequentially(' aboard');
   await expect(card(page).locator('h2')).toHaveText('Welcome aboard');
+  await page.locator('app-block-editor li > button').last().click();
+  const description = page.locator('app-block-editor input[id$="-alt"]');
+  await description.press('End');
+  await description.pressSequentially(' at sea');
+  await expect(picture).toHaveAttribute('alt', 'A list of boats at sea');
   expect(await picture.evaluate((node) => [(node as HTMLElement & { kept?: boolean }).kept, node.className])).toEqual([true, 'broken']);
-  expect(asked).toBe(1);
+  // The editor shows the picture too, so what the frame asked for is counted.
+  expect(await picture.evaluate((node) => node.ownerDocument.defaultView!.performance.getEntriesByName((node as HTMLImageElement).src).length)).toBe(1);
 });
 
 test('a frame that is loaded again draws again', async ({ page }) => {

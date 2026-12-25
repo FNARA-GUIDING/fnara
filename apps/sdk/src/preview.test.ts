@@ -43,6 +43,64 @@ afterEach(() => {
 });
 
 describe('the preview', () => {
+  const picture = (id: string, url: string, alt: string): Block => ({ type: 'image', id, url, alt });
+  const BOATS = 'https://cdn.example.com/boats.png';
+  const SEA = 'https://cdn.example.com/sea.png';
+  const twoLanguages: PreviewInput['languages'] = {
+    main: { code: 'en', direction: 'ltr' },
+    translations: [{ code: 'ar', direction: 'rtl', texts: { 'flows.welcome-tour.content.steps.one.blocks.a.alt': 'قوارب' } }],
+  };
+  const drawn = (blocks: Block[], language = 'en') => input([step({ blocks })], { languages: twoLanguages, language });
+  /** None loads here, so each gets the look of one that does not. */
+  const fail = () => root()!.querySelectorAll('img').forEach((image) => image.dispatchEvent(new Event('error')));
+  const addresses = () => vi.spyOn(HTMLImageElement.prototype, 'src', 'set');
+
+  it('asks for a picture once, whatever is typed as its description', () => {
+    const set = addresses();
+    show(drawn([picture('a', BOATS, '')]));
+    fail();
+    const shown = find('img');
+    for (const alt of ['B', 'Bo', 'Boats']) show(drawn([picture('a', BOATS, alt)]));
+    expect(set.mock.calls.filter(([url]) => url === BOATS)).toHaveLength(1);
+    expect(find('img')).toBe(shown);
+    expect([shown.getAttribute('alt'), shown.className]).toEqual(['Boats', 'broken']);
+  });
+
+  it('asks for no picture again after the language changed, however much is typed then', () => {
+    const set = addresses();
+    show(drawn([picture('b', BOATS, 'Boats')]));
+    const shown = find('img');
+    for (const text of ['A', 'Ab', 'Abc']) show(drawn([heading(text), picture('b', BOATS, 'Boats')], 'ar'));
+    expect(set.mock.calls.filter(([url]) => url === BOATS)).toHaveLength(1);
+    expect(find('img')).toBe(shown);
+  });
+
+  it('keeps pictures the same as a new card has them, after each kind of change', () => {
+    const changes: [string, PreviewInput][] = [
+      ['first', drawn([picture('a', BOATS, 'Boats'), picture('b', BOATS, 'More boats')])],
+      ['a description', drawn([picture('a', BOATS, 'Old boats'), picture('b', BOATS, 'More boats')])],
+      ['the language', drawn([picture('a', BOATS, 'Old boats'), picture('b', BOATS, 'More boats')], 'ar')],
+      ['the order of two with one address', drawn([picture('b', BOATS, 'More boats'), picture('a', BOATS, 'Old boats')], 'ar')],
+      ['no description', drawn([picture('b', BOATS, ''), picture('a', BOATS, 'Old boats')], 'ar')],
+      ['back to the main language', drawn([picture('b', BOATS, ''), picture('a', BOATS, 'Old boats')])],
+      ['an address', drawn([picture('b', SEA, 'The sea'), picture('a', BOATS, 'Old boats')])],
+      ['the order of two addresses', drawn([picture('a', BOATS, 'Old boats'), picture('b', SEA, 'The sea')])],
+    ];
+    const card = () => find('dialog').cloneNode(true) as Element;
+    const changed = changes.map(([name, value]) => {
+      show(value);
+      fail();
+      return [name, value, card()] as const;
+    });
+    for (const [name, value, was] of changed) {
+      show(input([]));
+      show(value);
+      fail();
+      expect(was.outerHTML, name).toContain('class="broken"');
+      expect(was.isEqualNode(card()), `${name}: ${was.outerHTML} against ${card().outerHTML}`).toBe(true);
+    }
+  });
+
   it('takes no focus, opens no modal dialog, waits for nothing, sends nothing and keeps nothing', () => {
     const focus = vi.spyOn(HTMLElement.prototype, 'focus');
     const showModal = vi.fn();
