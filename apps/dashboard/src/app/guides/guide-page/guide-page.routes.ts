@@ -10,7 +10,12 @@ const soon = (path: string, title: string, text: string): Route => ({
 
 /** The tabs of `/w/:workspaceId/guides/:guideId`. */
 export const guidePageRoutes: Routes = [
-  soon('', 'Guide', 'You will edit this guide here.'),
+  {
+    path: '',
+    title: 'Guide · Fnara',
+    data: { text: 'You will edit this guide here.' },
+    loadComponent: () => import('../guide-content/guide-content').then((m) => m.GuideContent),
+  },
   { path: 'audience', title: 'Audience and timing · Fnara', loadComponent: () => import('../audience/audience').then((m) => m.AudienceTab) },
   soon('languages', 'Languages', 'You will translate this guide here.'),
   { path: 'results', title: 'Results · Fnara', loadComponent: () => import('../../results/guide-results/guide-results').then((m) => m.GuideResultsTab) },

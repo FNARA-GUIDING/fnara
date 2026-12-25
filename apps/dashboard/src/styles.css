@@ -1,4 +1,5 @@
-@layer theme, base, primeng, components, utilities;
+/* `cdk-resets` comes from the CDK when something is dragged. Unnamed here it would be the last layer, and beat ours. */
+@layer cdk-resets, theme, base, primeng, components, utilities;
 
 @import 'tailwindcss';
 @import 'tailwindcss-primeui';
