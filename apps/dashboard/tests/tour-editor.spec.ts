@@ -523,6 +523,7 @@ test('in a long tour on a wide screen the list scrolls by itself, and the editor
 });
 
 test('dragging a step to the edge of the list scrolls it', async ({ page }) => {
+  test.slow();
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page, forty());
   const list = page.locator('app-editor-frame [data-frame-list]');
@@ -532,7 +533,8 @@ test('dragging a step to the edge of the list scrolls it', async ({ page }) => {
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await page.mouse.down();
   await page.mouse.move(grip.x + grip.width / 2, Math.min(box.y + box.height, 800) - 10, { steps: 20 });
-  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(300);
+  // The list moves a little in every frame, so a slow machine needs longer for the same way.
+  await expect.poll(() => list.evaluate((el) => el.scrollTop), { timeout: 60_000 }).toBeGreaterThan(300);
   await page.mouse.up();
 });
 
