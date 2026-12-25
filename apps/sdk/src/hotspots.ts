@@ -228,7 +228,8 @@ export const playHotspots: Player<HotspotFlow> = (flow, context) => {
     open = { beacon, card, body, arrow };
     draw();
     if (opened.includes(spot.id)) return;
-    opened = [...opened, spot.id];
+    // With what other tabs opened: together they may have opened all.
+    opened = [...new Set([...opened, ...context.opened, spot.id])];
     context.emit({ type: 'hotspot_opened', hotspotId: spot.id });
     context.saveOpened(opened);
     if (hotspots.every(({ id }) => opened.includes(id))) complete();

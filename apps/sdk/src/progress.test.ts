@@ -41,20 +41,53 @@ describe('tabs that write at the same time', () => {
     expect(tab().read().flows['tour']).toMatchObject({ state: 'dismissed', endedAt: NOW + 5 });
   });
 
-  it('never give a person what another one did, also after an old copy without a name', () => {
+  it.each([
+    ['before', true, false],
+    ['after', false, true],
+    ['before and after', true, true],
+    ['not at all', false, false],
+  ])('never give a person what another one did %s an old copy without a name was written', (_, before, after) => {
     const here = tab();
-    here.visit(NOW);
+    here.record('tips', 'guide_shown', NOW);
+    const act = (flowId: string) => {
+      here.record(flowId, 'guide_completed', NOW);
+      here.tick(flowId, 'invite', true);
+    };
+    otherTabWrites(() => {
+      here.identify('lina');
+      if (before) act('first');
+    });
+    if (after) act('second');
+
+    // True: the SDK then also forgets the opened hotspots, which have no name of their own.
+    expect(tab().identify('sam')).toBe(true);
+    expect(tab().read().flows).toEqual({});
+    expect(tab().items('first')).toEqual({});
+    expect(tab().items('second')).toEqual({});
+    expect(storage.keys(`${KEY}:`)).toEqual([]);
+  });
+
+  it('never give a person what another one did after an old copy with their own name was written', () => {
+    const here = tab();
+    here.identify('sam');
     otherTabWrites(() => {
       here.identify('lina');
       here.record('tour', 'guide_completed', NOW);
-      here.tick('list', 'invite', true);
     });
-    // Nobody is named in what is stored now.
+    expect(tab().identify('sam')).toBe(true);
     expect(tab().read().flows).toEqual({});
-    tab().identify('sam');
-    expect(tab().read().flows).toEqual({});
-    expect(tab().items('list')).toEqual({});
-    expect(storage.keys(`${KEY}:`)).toEqual([]);
+  });
+
+  it('keep what a person did just before signing in', () => {
+    const here = tab();
+    here.record('tour', 'guide_completed', NOW);
+    here.tick('list', 'invite', true);
+    expect(here.identify('lina')).toBe(false);
+    expect(tab().read().flows['tour']).toMatchObject({ state: 'completed' });
+    expect(tab().items('list')).toEqual({ invite: true });
+    here.reset();
+    expect(localStorage.length).toBe(0);
+    expect(tab().identify('sam')).toBe(false);
   });
 
   it('give a person their own back after such a copy', () => {
@@ -66,6 +99,46 @@ describe('tabs that write at the same time', () => {
     });
     tab().identify('lina');
     expect(tab().read().flows['tour']).toMatchObject({ state: 'completed' });
+  });
+
+  it.each([
+    ['this tab wrote', (here: ReturnType<typeof createProgressStore>) => here.visit(NOW + 1)],
+    ['this tab read', (here: ReturnType<typeof createProgressStore>) => here.read()],
+  ])('are noticed by a tab, also when the progress is again what %s last', (_, look) => {
+    const here = tab();
+    here.visit(NOW);
+    look(here);
+    const before = localStorage.getItem(KEY)!;
+    tab().record('tour', 'guide_dismissed', NOW + 2);
+    // Written over with exactly what this tab saw last: only the key tells.
+    localStorage.setItem(KEY, before);
+    expect(here.read().flows['tour']).toMatchObject({ state: 'dismissed' });
+  });
+
+  it('are noticed by a tab that writes over them itself', () => {
+    const here = tab();
+    here.visit(NOW);
+    const before = localStorage.getItem(KEY);
+    const get = Storage.prototype.getItem;
+    tab().record('tour', 'guide_dismissed', NOW + 1);
+    // Its read came before the other tab's write, and its write after it.
+    const stale = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key) {
+      return key === KEY ? before : key.endsWith(':kept') ? null : get.call(this, key);
+    });
+    here.visit(NOW + 2);
+    stale.mockRestore();
+    expect(here.read().flows['tour']).toMatchObject({ state: 'dismissed' });
+  });
+
+  it('do not make a tab go through the storage again while nothing changed', () => {
+    const here = tab();
+    here.record('tour', 'guide_shown', NOW);
+    here.read();
+    const keys = vi.spyOn(storage, 'keys');
+    here.visit(NOW + 1);
+    here.visit(NOW + 2);
+    here.read();
+    expect(keys).not.toHaveBeenCalled();
   });
 
   it('keep a guide that showed for the first time', () => {

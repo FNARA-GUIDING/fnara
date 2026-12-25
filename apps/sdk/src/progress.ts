@@ -61,11 +61,8 @@ function withPrint(stored: string | undefined, traits: Traits): string | undefin
   return [...(prints.some((other) => other.startsWith(names)) ? [] : prints), print].slice(-MAX_PRINTS).join(' ');
 }
 
-/** What one of the keys of `keptName` says, and `fingerprint` of the person it belongs to, if that was known. */
-type Kept = { flowId: string; owner?: string } & (
-  | { itemId: string; told: boolean }
-  | { itemId?: never; state: FlowHistory['state']; shownAt: number; endedAt?: number }
-);
+/** What one of the keys of `keptName` says. */
+type Kept = { flowId: string } & ({ itemId: string; told: boolean } | { itemId?: never; state: FlowHistory['state']; shownAt: number; endedAt?: number });
 
 /** Puts back what another tab wrote over. */
 function restore(progress: Progress, kept: Kept): void {
@@ -93,6 +90,13 @@ export type ProgressStore = ReturnType<typeof createProgressStore>;
 /** What the person already saw, in this browser and, once identified, on the server. Shared by the tabs. */
 export function createProgressStore(projectKey: string) {
   const key = `fnara:${projectKey}:progress`;
+  /**
+   * `fingerprint` of the person who signed in last. Apart from the progress, which a tab can write over with a copy
+   * that names nobody: then the next person would take it for their own.
+   */
+  const ownerKey = `fnara:${projectKey}:owner`;
+  /** A new value after each key that `keep` writes. */
+  const stampKey = `fnara:${projectKey}:kept`;
   const empty = (): Progress => ({ visitAt: 0, seenAt: 0, flows: {} });
   /**
    * Tabs rewrite `key` as a whole, and nothing stops one from writing over what another has just written. So each
@@ -104,6 +108,18 @@ export function createProgressStore(projectKey: string) {
   let memory = empty();
   /** The last write failed: what is in storage is older than `memory`. */
   let unsaved = false;
+  /**
+   * The progress and the stamp as this tab last saw them. While both are the same, `memory` holds all the keys:
+   * going through every name in storage at each read would slow down each event.
+   */
+  let seen: string | null | undefined;
+  let seenStamp: string | null | undefined;
+
+  /** After `write`: who sees the new stamp also finds the key. */
+  function keep(flowId: string, what: FlowHistory['state'] | `item:${string}`, value: object): void {
+    storage.set(keptName(flowId, what), JSON.stringify(value));
+    storage.set(stampKey, `${Math.random()}`);
+  }
 
   function readKept(): (Kept & { name: string })[] {
     return storage.keys(keptPrefix).flatMap<Kept & { name: string }>((name) => {
@@ -126,20 +142,28 @@ export function createProgressStore(projectKey: string) {
   /** From storage each time: another tab may have written. */
   function read(): Progress {
     if (unsaved) return memory;
+    const raw = storage.get(key);
+    // Another tab that adds a key changes the stamp, and one that writes over the progress changes that.
+    const stamp = storage.get(stampKey);
+    if (raw === seen && stamp === seenStamp) return memory;
     try {
-      const stored = JSON.parse(storage.get(key) ?? 'null') as Progress | null;
+      const stored = JSON.parse(raw ?? 'null') as Progress | null;
       if (stored?.flows) memory = stored;
     } catch {
       // Not ours. The next write replaces it.
     }
-    // What has another person's name stays out, also while an old copy without a name is stored.
-    for (const kept of readKept()) if (kept.owner === undefined || kept.owner === memory.owner) restore(memory, kept);
+    for (const kept of readKept()) restore(memory, kept);
+    seen = raw;
+    seenStamp = stamp;
     return memory;
   }
 
   function write(progress: Progress): void {
     memory = progress;
-    unsaved = !storage.set(key, JSON.stringify(progress));
+    const raw = JSON.stringify(progress);
+    unsaved = !storage.set(key, raw);
+    // Not the stamp: what another tab added since the last read is still to be found.
+    if (!unsaved) seen = raw;
   }
 
   /** The progress, with `now` as the last time the person was active. */
@@ -174,22 +198,24 @@ export function createProgressStore(projectKey: string) {
       };
       progress.flows[flowId] = entry;
       write(progress);
-      storage.set(keptName(flowId, next), JSON.stringify({ shownAt: entry.shownAt, endedAt: entry.endedAt, owner: progress.owner }));
+      keep(flowId, next, { shownAt: entry.shownAt, endedAt: entry.endedAt });
     },
     /** Finished items of a checklist, and whether each was reported. */
     items: (flowId: string): Record<string, boolean> => read().items?.[flowId] ?? {},
     tick(flowId: string, itemId: string, told: boolean): void {
       const progress = read();
       write({ ...progress, items: { ...progress.items, [flowId]: { ...progress.items?.[flowId], [itemId]: told } } });
-      storage.set(keptName(flowId, `item:${itemId}`), JSON.stringify({ told, owner: progress.owner }));
+      keep(flowId, `item:${itemId}`, { told });
     },
     /** Keeps what the person did before they signed in, unless it was someone else. Returns true when it was. */
     identify(personId: string): boolean {
       const owner = fingerprint(personId);
       const progress = read();
-      if (progress.owner === owner) return false;
-      const isOther = progress.owner !== undefined;
-      forget((kept) => isOther || (kept.owner !== undefined && kept.owner !== owner));
+      const last = storage.get(ownerKey) ?? progress.owner;
+      const isOther = (last !== undefined && last !== owner) || (progress.owner !== undefined && progress.owner !== owner);
+      storage.set(ownerKey, owner);
+      if (!isOther && progress.owner === owner) return false;
+      if (isOther) forget();
       write({ ...(isOther ? empty() : progress), owner });
       return isOther;
     },
@@ -246,7 +272,10 @@ export function createProgressStore(projectKey: string) {
     reset(): void {
       memory = empty();
       unsaved = false;
+      seen = undefined;
       storage.remove(key);
+      storage.remove(ownerKey);
+      storage.remove(stampKey);
       forget();
     },
   };
