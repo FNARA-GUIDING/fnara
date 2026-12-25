@@ -55,6 +55,8 @@ class PublishBackend extends Backend {
   unlisted = false;
   /** Asking for a release again is refused. */
   refuses = false;
+  /** The check before publishing does not work. */
+  unchecked = false;
   readonly published: string[][] = [];
   readonly discarded: [string, unknown][] = [];
 
@@ -103,6 +105,7 @@ class PublishBackend extends Backend {
       const ids: string[] = request.postDataJSON().itemIds;
       const found = this.items().filter((item) => ids.includes(item.id) && this.problems[item.id]);
       const items = found.map((item) => ({ itemId: item.id, name: 'name' in item ? item.name : item.title, problems: [this.problems[item.id]] }));
+      if (first === 'check' && this.unchecked) return route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Not now.', fields: [] } });
       if (first === 'check' || items.length) return route.fulfill({ json: { items, release: null } });
       this.published.push(ids);
       await this.held;
@@ -444,7 +447,11 @@ test('"Try again" on a failed release keeps the focus when it is refused', async
     it.refuses = true;
   });
   const again = main(page).getByRole('button', { name: 'Try again' });
+  const looked = page.waitForResponse((response) => response.url().endsWith('/releases') && response.request().method() === 'GET');
   await again.press('Enter');
+  await looked;
+  // The page takes the answer in: the reason has to outlast that.
+  await page.waitForTimeout(200);
   await expect(main(page).getByText('Not now.')).toBeVisible();
   await expect(again).toBeFocused();
 });
@@ -462,6 +469,182 @@ test('releases that could not be loaded are loaded with "Try again"', async ({ p
   await again.press('Enter');
   await expect(main(page).getByRole('list', { name: 'Latest releases' })).toBeVisible();
   await expect(main(page).getByRole('heading', { name: 'Releases' })).toBeFocused();
+});
+
+test('an answer that comes later leaves the focus on the sidebar', async ({ page }) => {
+  let go!: () => void;
+  const backend = await open(page, (it) => void (it.held = new Promise((resolve) => (go = resolve))));
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  await publish(page).press('Enter');
+  await expect.poll(() => backend.published.length).toBe(1);
+  const link = page.getByRole('link', { name: 'Overview' });
+  await link.focus();
+  go();
+  await expect(toast(page)).toContainText('published');
+  await expect(box(page, 'Welcome to Tidemark')).toHaveCount(0);
+  await expect(link).toBeFocused();
+});
+
+test('a discard that is refused later leaves the focus on the sidebar', async ({ page }) => {
+  let go!: () => void;
+  const backend = await open(page);
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  backend.slow = new Promise((resolve) => (go = resolve));
+  Object.assign(backend.articles[0]!, { savedAt: before(0) });
+  await main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' }).press('Enter');
+  const link = page.getByRole('link', { name: 'Overview' });
+  await link.focus();
+  go();
+  await expect(main(page).getByRole('alert')).toContainText('Nothing was discarded.');
+  await expect(link).toBeFocused();
+});
+
+test('"Check again" keeps the focus in the list', async ({ page }) => {
+  const backend = await open(page, (it) => void (it.unchecked = true));
+  const again = main(page).getByRole('button', { name: 'Check again' });
+  await expect(again).toBeVisible();
+  backend.unchecked = false;
+  await again.press('Enter');
+  await expect(again).toHaveCount(0);
+  await expect(main(page).getByRole('group', { name: 'Check and publish' })).toBeFocused();
+});
+
+/** More than a screen full of changes. */
+const long = (backend: PublishBackend) => void (backend.articles = Array.from({ length: 11 }, (_, i) => content(100 + i, `Article ${i}`)));
+const scrolled = (page: Page) => page.evaluate(() => scrollY);
+
+test('"Check again" leaves the page where it is, and Tab finds it again', async ({ page }) => {
+  const backend = await open(page, (it) => {
+    long(it);
+    it.unchecked = true;
+  });
+  const again = main(page).getByRole('button', { name: 'Check again' });
+  await again.scrollIntoViewIfNeeded();
+  const before = await scrolled(page);
+  expect(before).toBeGreaterThan(500);
+  const checks = () => backend.calls.filter((call) => call === 'POST publish/check').length;
+  const made = checks();
+  await again.click();
+  await expect.poll(checks).toBeGreaterThan(made);
+  await expect(again).toBeVisible();
+  expect(await scrolled(page)).toBeGreaterThan(before - 250);
+  await page.keyboard.press('Tab');
+  await expect(again).toBeFocused();
+});
+
+test('discarding far down a long list leaves the page there', async ({ page }) => {
+  await open(page, long);
+  const discard = main(page).getByRole('button', { name: 'Discard changes to Article 10' });
+  await discard.click();
+  const before = await scrolled(page);
+  expect(before).toBeGreaterThan(500);
+  await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(discard).toHaveCount(0);
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
+  expect(await scrolled(page)).toBeGreaterThan(before - 300);
+});
+
+test('the focus comes to the list when the link in the top bar that had it goes', async ({ page }) => {
+  let go!: () => void;
+  const backend = await open(page, (it) => void (it.held = new Promise((resolve) => (go = resolve))));
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  await publish(page).press('Enter');
+  await expect.poll(() => backend.published.length).toBe(1);
+  const link = page.getByRole('link', { name: 'Review 2 changes' });
+  await link.focus();
+  go();
+  await expect(page.getByRole('link', { name: 'All changes are live' })).toBeVisible();
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
+});
+
+test('the focus comes to the heading when the list fails after "Check again"', async ({ page }) => {
+  const backend = await open(page, (it) => void (it.unchecked = true));
+  const again = main(page).getByRole('button', { name: 'Check again' });
+  await expect(again).toBeVisible();
+  backend.broken = true;
+  await again.press('Enter');
+  await expect(main(page).getByRole('group', { name: 'Check and publish' })).toHaveCount(0);
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
+});
+
+test('the link in the top bar can get the focus while the count is on its way', async ({ page }) => {
+  let go!: () => void;
+  const held = new Promise<void>((resolve) => (go = resolve));
+  const backend = await open(page);
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  let asked = 0;
+  await page.route(/\/v1\/projects\/[^/]+\/changes$/, async (route) => {
+    asked++;
+    await held;
+    await route.fulfill({ json: { count: backend.waiting } });
+  });
+  await publish(page).press('Enter');
+  await expect(toast(page)).toContainText('published');
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  await page.getByRole('link', { name: 'Review 2 changes' }).focus();
+  go();
+  await expect(page.getByRole('link', { name: 'All changes are live' })).toBeVisible();
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
+});
+
+test('the focus comes to the heading when an answer disables the button that has it', async ({ page }) => {
+  let go!: () => void;
+  const held = new Promise<void>((resolve) => (go = resolve));
+  await open(page);
+  await page.route(/\/articles\/[^/]+\/discard$/, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const discard = main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' });
+  await discard.press('Enter');
+  await dialog(page).getByRole('button', { name: 'Discard changes' }).press('Enter');
+  // The closing dialog gives the focus back. A Tab before that would move inside the dialog.
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(discard).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(publish(page)).toBeFocused();
+  go();
+  await expect(box(page, 'Set up your calendar')).toHaveCount(0);
+  await expect(publish(page)).toHaveText('Publish 1 item');
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
+});
+
+test('the focus comes to the heading when the list moves the row that has it', async ({ page }) => {
+  let go!: () => void;
+  const backend = await open(page, (it) => void it.guides.push(guide(7, 'Second tour', 'tour', { hasUnpublishedChanges: true })));
+  await expect(publish(page)).toHaveText('Publish 3 items');
+  backend.listed = new Promise((resolve) => (go = resolve));
+  backend.guides.reverse();
+  await main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' }).click();
+  await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(toast(page)).toContainText('Changes discarded');
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(box(page, 'Welcome to Tidemark')).toBeEnabled();
+  await box(page, 'Welcome to Tidemark').focus();
+  await expect(box(page, 'Welcome to Tidemark')).toBeFocused();
+  go();
+  await expect(box(page, 'Set up your calendar')).toHaveCount(0);
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
+});
+
+test('a person who clicked beside the list keeps the focus there when an answer comes', async ({ page }) => {
+  let go!: () => void;
+  const backend = await open(page);
+  await expect(publish(page)).toHaveText('Publish 2 items');
+  backend.listed = new Promise((resolve) => (go = resolve));
+  await main(page).getByRole('button', { name: 'Discard changes to Set up your calendar' }).click();
+  await dialog(page).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(toast(page)).toContainText('Changes discarded');
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(box(page, 'Welcome to Tidemark')).toBeEnabled();
+  await box(page, 'Welcome to Tidemark').focus();
+  await expect(box(page, 'Welcome to Tidemark')).toBeFocused();
+  await page.getByText('Edits wait here until you publish them.').click();
+  await expect(box(page, 'Welcome to Tidemark')).not.toBeFocused();
+  go();
+  await expect(box(page, 'Set up your calendar')).toHaveCount(0);
+  await expect(publish(page)).toHaveText('Publish 1 item');
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).not.toBeFocused();
 });
 
 test('leaving the page answers the question with no, also before it was asked', async ({ page }) => {
@@ -526,7 +709,8 @@ test('says what went wrong, and loads again', async ({ page }) => {
   await expect(main(page).getByRole('button', { name: 'Try again' })).toHaveCount(2);
   backend.broken = false;
   // The releases ask again by themselves, so only the list needs the button.
-  await main(page).getByRole('button', { name: 'Try again' }).first().click();
+  await main(page).getByRole('button', { name: 'Try again' }).first().press('Enter');
+  await expect(main(page).getByRole('heading', { name: 'Waiting to be published' })).toBeFocused();
   await expect(box(page, 'Welcome to Tidemark')).toBeVisible();
   await expect(main(page).getByRole('list', { name: 'Latest releases' })).toBeVisible();
 });
