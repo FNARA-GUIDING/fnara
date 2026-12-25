@@ -54,6 +54,13 @@
     </div>
   </app-panel>
 
+  <div frameSide class="grid min-w-0 gap-5">
+    @if (selected(); as step) {
+      <app-step-settings [step]="step" (changed)="editStep(step.id, $event)" />
+    }
+    <app-tour-settings [showProgress]="!!content()?.showProgress" [showBack]="!!content()?.showBack" (changed)="editTour($event)" />
+  </div>
+
   @if (selected(); as step) {
     <app-panel [heading]="'Step ' + (index() + 1) + ' of ' + steps().length">
       <app-block-editor tour [message]="step.id + ' ' + editor.draftReplaced()" [blocks]="blocks()" [guides]="otherGuides()" [guidesState]="guidesState()" (retryGuides)="retryGuides()" (blocksChange)="setBlocks(step.id, $event)" />

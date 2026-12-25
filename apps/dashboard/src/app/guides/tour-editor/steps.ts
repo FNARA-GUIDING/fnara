@@ -26,6 +26,14 @@ export function copyStep(step: TourStep): TourStep {
   return { ...copy, id: newId(), blocks: (copy.blocks ?? []).map((block) => ({ ...block, id: newId() })) };
 }
 
+/** What a control changes in a step, worked out from the step as it is now: the one on the page can be a moment old. */
+export type StepChange = (step: TourStep) => Partial<TourStep>;
+
+/** Every other field of the step, and every other step, stays as it is. */
+export const changeStep = (steps: TourStep[], id: string, change: StepChange): TourStep[] =>
+  // What is `undefined` is left out of the step, as it is in the saved draft.
+  steps.map((step) => (step.id === id ? (Object.fromEntries(Object.entries({ ...step, ...change(step) }).filter(([, value]) => value !== undefined)) as unknown as TourStep) : step));
+
 export const insertStep = (steps: TourStep[], index: number, step: TourStep): TourStep[] => [...steps.slice(0, index), step, ...steps.slice(index)];
 
 export const moveStep = (steps: TourStep[], from: number, to: number): TourStep[] => insertStep(steps.filter((_, index) => index !== from), to, steps[from]!);

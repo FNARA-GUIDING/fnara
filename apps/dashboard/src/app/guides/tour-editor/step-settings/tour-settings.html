@@ -1,0 +1,18 @@
+<app-panel heading="Whole tour">
+  <div class="grid gap-4">
+    <div class="field">
+      <label class="flex min-h-8 items-center gap-2.5">
+        <input type="checkbox" class="size-5 shrink-0 accent-primary" aria-describedby="tour-progress-hint" [checked]="showProgress()" (change)="changed.emit({ showProgress: $any($event.target).checked })" />
+        Show progress
+      </label>
+      <p class="hint" id="tour-progress-hint">A dot for each step, or numbers for more than 8. A tour with one step shows none.</p>
+    </div>
+    <div class="field">
+      <label class="flex min-h-8 items-center gap-2.5">
+        <input type="checkbox" class="size-5 shrink-0 accent-primary" aria-describedby="tour-back-hint" [checked]="showBack()" (change)="changed.emit({ showBack: $any($event.target).checked })" />
+        Back button
+      </label>
+      <p class="hint" id="tour-back-hint">From the second step they see.</p>
+    </div>
+  </div>
+</app-panel>

@@ -1,0 +1,60 @@
+<div class="field">
+  <label for="step-points">Points at</label>
+  <select class="select" id="step-points" [attr.aria-describedby]="problem() ? 'step-points-problem' : 'step-points-hint'" (change)="pointAt($any($event.target).value)">
+    <option value="element" [selected]="!!step().element">An element on the page</option>
+    <option value="nothing" [selected]="!step().element">No element</option>
+  </select>
+  @if (problem()) {
+    <p class="field-error" id="step-points-problem">{{ problem() }}</p>
+  } @else {
+    <p class="hint" id="step-points-hint">
+      @if (step().element) {
+        The card points at it, and it is marked.
+      } @else {
+        The card is in the middle of the window.
+      }
+    </p>
+  }
+</div>
+<!-- By hand. Picking it on the website goes here too. -->
+@if (step().element; as element) {
+  <app-element-input name="step" [target]="element" (targetChange)="setElement($event)" />
+}
+@if (step().element || step().placement !== 'center') {
+  <div class="field">
+    <label for="step-side">Side of the element</label>
+    <select class="select" id="step-side" aria-describedby="step-side-hint" (change)="set({ placement: $any($event.target).value })">
+      @for (side of sides; track side[0]) {
+        <option [value]="side[0]" [selected]="side[0] === step().placement">{{ side[1] }}</option>
+      }
+    </select>
+    <p class="hint" id="step-side-hint">
+      @if (step().placement === 'center') {
+        The element is still marked.
+      } @else {
+        Without room there, the card goes to another side.
+      }
+    </p>
+  </div>
+}
+<div class="field">
+  <label for="step-size">Size of the card</label>
+  <select class="select" id="step-size" (change)="set({ size: $any($event.target).value })">
+    @for (size of sizes; track size[0]) {
+      <option [value]="size[0]" [selected]="size[0] === step().size">{{ size[1] }}</option>
+    }
+  </select>
+</div>
+<div class="field">
+  <label class="flex min-h-8 items-center gap-2.5">
+    <input type="checkbox" class="size-5 shrink-0 accent-primary" aria-describedby="step-dim-hint" [checked]="step().dim" (change)="set({ dim: $any($event.target).checked })" />
+    Dim the page
+  </label>
+  <p class="hint" id="step-dim-hint">
+    @if (step().element) {
+      Everything around the element gets darker.
+    } @else {
+      The page gets darker, and only the card can be used until it is closed.
+    }
+  </p>
+</div>

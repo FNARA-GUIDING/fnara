@@ -644,3 +644,205 @@ for (const width of [390, 1280]) {
     await page.screenshot({ path: `test-results/tour-editor-${width}.png`, fullPage: true });
   });
 }
+
+/** The first step as it was saved. */
+const first = (backend: TourBackend) => backend.steps()[0]!;
+const pick = (page: Page, label: string, option: string) => page.getByLabel(label, { exact: true }).selectOption({ label: option });
+const check = (page: Page, name: string) => page.getByRole('checkbox', { name, exact: true });
+const byId = (page: Page, id: string) => page.locator(`#${id}`);
+const NEEDS_ELEMENT = 'Only a centered step that moves on with a button can do without an element';
+const NEEDS_BUTTON = 'Add a button that goes to the next step or ends the tour';
+
+test('every setting of a step is saved, and nothing else of the tour changes', async ({ page }) => {
+  const backend = await open(page);
+  await pick(page, 'Points at', 'An element on the page');
+  await byId(page, 'step-element').fill('#new-trip');
+  await pick(page, 'Side of the element', 'Below');
+  await pick(page, 'Size of the card', 'Small');
+  await check(page, 'Dim the page').uncheck();
+  await pick(page, 'The tour moves on', 'When they type in the element');
+  await byId(page, 'step-length').fill('4');
+  await pick(page, 'When the element is not there', 'Show the card in the middle');
+  await pick(page, 'Open something first', 'Point at an element');
+  await pick(page, 'Find the element by', 'CSS selector');
+  await byId(page, 'step-reveal-find').selectOption({ label: 'data-testid' });
+  await byId(page, 'step-reveal-element').fill('menu');
+  await pick(page, 'Skip this step', 'If an element is not there');
+  await byId(page, 'step-skip-find').selectOption({ label: 'Text' });
+  await byId(page, 'step-skip-element').fill('Trips');
+
+  const typed = (kind: string, value: string) => ({ selectors: [{ kind, value }], grade: 'fragile' });
+  await expect
+    .poll(() => first(backend))
+    .toEqual({
+      ...plain('step-one', 'Welcome'),
+      element: typed('css', '#new-trip'),
+      placement: 'bottom',
+      size: 'small',
+      dim: false,
+      advance: { type: 'input', minLength: 4 },
+      onMissing: 'center',
+      reveal: { action: 'hover', element: typed('testid', 'menu') },
+      skipWhen: { is: 'absent', element: typed('text', 'Trips') },
+    });
+  savable(backend);
+  expect(finishedGuideSchemas.tour.safeParse(backend.guides[0]!.draft).error?.issues.filter(({ path }) => path[2] === 0) ?? []).toEqual([]);
+  expect(backend.steps().slice(1)).toEqual(three().steps.slice(1));
+
+  await pick(page, 'Open something first', 'Click an element');
+  await pick(page, 'Skip this step', 'If an element is there');
+  await expect.poll(() => first(backend).reveal).toEqual({ action: 'click', element: typed('testid', 'menu') });
+  await expect.poll(() => first(backend).skipWhen).toEqual({ is: 'present', element: typed('text', 'Trips') });
+  for (const [option, type] of [['When they click the element', 'click'], ['When they point at the element', 'hover'], ['With a button of the card', 'button']] as const) {
+    await pick(page, 'The tour moves on', option);
+    await expect.poll(() => first(backend).advance).toEqual({ type });
+  }
+  // The number that was typed comes back.
+  await pick(page, 'The tour moves on', 'When they type in the element');
+  await expect.poll(() => first(backend).advance).toEqual({ type: 'input', minLength: 4 });
+});
+
+test('progress and the Back button are of the whole tour', async ({ page }) => {
+  const backend = await open(page);
+  await expect(check(page, 'Show progress')).not.toBeChecked();
+  await expect(check(page, 'Back button')).toBeChecked();
+  await check(page, 'Show progress').check();
+  await check(page, 'Back button').uncheck();
+  await expect.poll(() => backend.content()).toEqual({ ...three(), showProgress: true, showBack: false });
+});
+
+test('what was switched off comes back when it is switched on again', async ({ page }) => {
+  const backend = await open(page);
+  await choose(rows(page).nth(1));
+  await expect(byId(page, 'step-element')).toHaveValue('new-trip');
+  await pick(page, 'Skip this step', 'Never');
+  await pick(page, 'Open something first', 'Nothing');
+  await expect.poll(() => backend.steps()[1]).not.toHaveProperty('skipWhen');
+  await expect.poll(() => backend.steps()[1]).not.toHaveProperty('reveal');
+  await pick(page, 'Open something first', 'Click an element');
+  await pick(page, 'Skip this step', 'If an element is not there');
+  await expect.poll(() => backend.steps()[1]).toEqual(rich);
+
+  await pick(page, 'Points at', 'No element');
+  await expect.poll(() => backend.steps()[1]).not.toHaveProperty('element');
+  expect(backend.steps()[1]).toMatchObject({ placement: 'center' });
+  expect(backend.steps()[1]).not.toHaveProperty('reveal');
+  // What needs an element is not offered without one.
+  await expect(page.getByLabel('Side of the element')).toHaveCount(0);
+  await expect(page.getByLabel('When the element is not there')).toHaveCount(0);
+  await expect(page.getByLabel('Open something first')).toHaveCount(0);
+  await expect(byId(page, 'step-element')).toHaveCount(0);
+  await pick(page, 'Points at', 'An element on the page');
+  await expect.poll(() => backend.steps()[1]).toEqual(rich);
+});
+
+test('what cannot be published is said in the words of the check, until it is put right', async ({ page }) => {
+  const backend = await open(page);
+  const moves = page.getByLabel('The tour moves on');
+  await expect(page.getByText(NEEDS_ELEMENT)).toHaveCount(0);
+  await pick(page, 'The tour moves on', 'When they click the element');
+  await expect(page.getByText(NEEDS_ELEMENT)).toBeVisible();
+  await expect(moves).toHaveAccessibleDescription(new RegExp(NEEDS_ELEMENT));
+  // It is unfinished, not broken: it is saved.
+  await expect.poll(() => first(backend).advance.type).toBe('click');
+  savable(backend);
+  await pick(page, 'Points at', 'An element on the page');
+  await expect(page.getByText(NEEDS_ELEMENT)).toHaveCount(0);
+
+  await choose(blocks(page).nth(1));
+  await button(page, 'Remove').click();
+  await expect(page.getByText(NEEDS_BUTTON)).toHaveCount(0);
+  await pick(page, 'When the element is not there', 'Show the card in the middle');
+  await expect(page.getByLabel('When the element is not there')).toHaveAccessibleDescription(new RegExp(`${NEEDS_BUTTON}, for when the element is missing`));
+  await pick(page, 'The tour moves on', 'With a button of the card');
+  await expect(page.getByText(NEEDS_BUTTON)).toHaveCount(1);
+  await expect(moves).toHaveAccessibleDescription(new RegExp(NEEDS_BUTTON));
+});
+
+test('a number that cannot be saved stays in its field, and goes to no other step', async ({ page }) => {
+  const backend = await open(page, { ...three(), steps: [{ ...structuredClone(rich), id: 'a' }, { ...structuredClone(rich), id: 'b' }] });
+  const length = byId(page, 'step-length');
+  for (const wrong of ['', '0', '501', '2.5', 'x']) {
+    await length.fill(wrong);
+    await expect(length).toHaveValue(wrong);
+    await expect(length).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByText('Write a whole number from 1 to 500.')).toBeVisible();
+  }
+  expect(first(backend).advance).toEqual({ type: 'input', minLength: 3 });
+  await choose(rows(page).nth(1));
+  await expect(length).toHaveValue('3');
+  await expect(length).not.toHaveAttribute('aria-invalid', 'true');
+  await length.fill('500');
+  await expect.poll(() => backend.steps()[1]!.advance).toEqual({ type: 'input', minLength: 500 });
+  expect(first(backend).advance).toEqual({ type: 'input', minLength: 3 });
+  // Nor is the number of one step brought back in another.
+  await pick(page, 'The tour moves on', 'With a button of the card');
+  await choose(rows(page).first());
+  await pick(page, 'The tour moves on', 'With a button of the card');
+  await pick(page, 'The tour moves on', 'When they type in the element');
+  await expect(length).toHaveValue('3');
+});
+
+test('two changes before the page is drawn are both kept', async ({ page }) => {
+  const backend = await open(page);
+  await pick(page, 'Points at', 'An element on the page');
+  await byId(page, 'step-element').fill('a');
+  await drawn(page);
+  // In one go, as on a busy page.
+  await page.evaluate(() => {
+    const at = <T>(id: string) => document.getElementById(id) as T;
+    const kind = at<HTMLSelectElement>('step-find');
+    kind.value = 'text';
+    kind.dispatchEvent(new Event('change'));
+    const input = at<HTMLInputElement>('step-element');
+    input.value = 'New trip';
+    input.dispatchEvent(new Event('input'));
+    const size = at<HTMLSelectElement>('step-size');
+    size.value = 'large';
+    size.dispatchEvent(new Event('change'));
+    document.querySelector<HTMLInputElement>('[aria-describedby="step-dim-hint"]')!.click();
+  });
+  await expect
+    .poll(() => first(backend))
+    .toMatchObject({ element: { selectors: [{ kind: 'text', value: 'New trip' }] }, size: 'large', dim: false });
+});
+
+test('the settings show a teammate version once it is loaded', async ({ page }) => {
+  const backend = await open(page);
+  await pick(page, 'Points at', 'An element on the page');
+  await expect.poll(() => first(backend).element).toBeTruthy();
+  Object.assign(backend.guides[0]!, { revision: 9, draft: { targeting, content: { ...three(), showProgress: true, steps: [{ ...plain('step-one', 'Welcome'), size: 'large' }] } } });
+  await byId(page, 'step-element').fill('#mine');
+  await page.getByRole('button', { name: 'Load their version' }).click();
+  await expect(page.getByLabel('Size of the card')).toHaveValue('large');
+  await expect(page.getByLabel('Points at')).toHaveValue('nothing');
+  await expect(check(page, 'Show progress')).toBeChecked();
+  await expect(byId(page, 'step-element')).toHaveCount(0);
+});
+
+test('the settings are beside the editor on a wide screen, and under it on a narrow one', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  const settings = page.locator('app-step-settings');
+  const editor = page.locator('app-block-editor');
+  const place = async () => [(await settings.boundingBox())!, (await editor.boundingBox())!] as const;
+  let [side, middle] = await place();
+  expect(side.x).toBeGreaterThan(middle.x + middle.width);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect.poll(async () => (await place())[0].x).toBeLessThan(40);
+  [side, middle] = await place();
+  expect(side.y).toBeGreaterThan(middle.y + middle.height);
+  // The way back to the list stays also over the settings, which are below what it used to stick in.
+  await choose(rows(page).first());
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(page.getByRole('button', { name: 'Back to the steps', exact: true })).toBeInViewport();
+});
+
+test('the text of an element that reads from right to left does so in its field', async ({ page }) => {
+  await open(page);
+  await pick(page, 'Points at', 'An element on the page');
+  await expect(byId(page, 'step-element')).toHaveCSS('direction', 'ltr');
+  await pick(page, 'Find the element by', 'Text');
+  await byId(page, 'step-element').fill('رحلة جديدة');
+  await expect(byId(page, 'step-element')).toHaveCSS('direction', 'rtl');
+});

@@ -8,24 +8,23 @@
   >
     <ng-content select="[frameList]" />
   </div>
-  <div class="flex min-w-0 flex-col gap-5 @min-[640px]:flex-1 @min-[960px]:flex-row @min-[960px]:items-start">
-    <div
-      #content
-      data-frame-content
-      class="min-w-0 scroll-mt-19 rounded-lg @min-[960px]:flex-1"
-      tabindex="-1"
-      [attr.role]="contentName() ? 'group' : null"
-      [attr.aria-label]="contentName()"
-    >
-      @if (contentName()) {
-        <div class="sticky top-15 z-5 bg-ground py-2 @min-[640px]:hidden">
-          <button type="button" class="flex min-h-8 items-center gap-1.5 font-medium text-primary-ink" (click)="showList()">
-            <app-icon name="arrowUp" [size]="16" />Back to the {{ listName() }}
-          </button>
-        </div>
-      }
-      <div class="grid grid-cols-[minmax(0,1fr)] gap-5 [&_:is(input,textarea,select,button)]:scroll-mt-32"><ng-content /></div>
-    </div>
+  <div
+    #content
+    data-frame-content
+    class="flex min-w-0 scroll-mt-19 flex-col gap-5 rounded-lg @min-[640px]:flex-1 @min-[960px]:flex-row @min-[960px]:items-start [&_:is(input,textarea,select,button)]:scroll-mt-32"
+    tabindex="-1"
+    [attr.role]="contentName() ? 'group' : null"
+    [attr.aria-label]="contentName()"
+  >
+    @if (contentName()) {
+      <!-- Outside of what is edited, so that it stays also over what is at the end, which is below it on a narrow screen. -->
+      <div class="sticky top-15 z-5 -mb-5 bg-ground py-2 @min-[640px]:hidden">
+        <button type="button" class="flex min-h-8 items-center gap-1.5 font-medium text-primary-ink" (click)="showList()">
+          <app-icon name="arrowUp" [size]="16" />Back to the {{ listName() }}
+        </button>
+      </div>
+    }
+    <div class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 @min-[960px]:flex-1"><ng-content /></div>
     <div class="min-w-0 empty:hidden @min-[960px]:w-80 @min-[960px]:shrink-0"><ng-content select="[frameSide]" /></div>
   </div>
 </div>
