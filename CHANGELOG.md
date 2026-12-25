@@ -7,6 +7,7 @@ The Release workflow folds Unreleased into a dated version entry.
 
 ### Added
 - Dashboard: “Pick on your site” at the element that starts a guide opens your website with the studio, and takes what you pick there. It keeps what you typed meanwhile. It needs the current snippet; picking in the studio comes with the next step. The link “Open on your site” is now “View your site”.
+- Dashboard: pictures in tours. Choose or drop a file in a picture block, watch it upload, and describe it for screen readers or mark it as only decoration.
 - SDK: ready for the studio. A one-time studio link opens a small bar on your website with the guide, what the element is for, the time left and a button to end. While it runs, the page shows no guides and records nothing, and visitors without a studio link never download it. Nothing makes these links for you yet: the dashboard button and picking the element come later. Paste the snippet again, high in the `head`, so your own scripts do not see the link's token (docs/studio.md).
 - Contracts: shapes and checks for the six guide types, release files and events, with an example release.
 - SDK: loads the published release and keeps the last good one, knows the person, follows page changes in single-page apps, and never lets its own errors reach the site.

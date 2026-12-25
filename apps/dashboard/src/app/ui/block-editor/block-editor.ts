@@ -9,6 +9,7 @@ import { newId } from '../../core/new-id';
 import { Icon } from '../icon/icon';
 import type { IconName } from '../icon/icons';
 import { Menu, type MenuEntry } from '../menu/menu';
+import type { ChosenPicture } from '../picture-dialog/picture-dialog';
 import { Toasts, type Toast } from '../toasts/toasts';
 
 type BlockType = Block['type'];
@@ -57,10 +58,10 @@ export class BlockEditor {
   /** The person asks to load `guides` again. */
   readonly retryGuides = output<void>();
   /**
-   * Asks for a picture and gives its address, or null when the person changes their mind. When it rejects, the block
+   * Asks for a picture and its description, or null when the person changes their mind. When it rejects, the block
    * says that it failed. Without it, no pictures can be added.
    */
-  readonly choosePicture = input<() => Promise<string | null>>();
+  readonly choosePicture = input<() => Promise<ChosenPicture | null>>();
 
   private readonly toasts = inject(Toasts);
   private readonly announcer = inject(LiveAnnouncer);
@@ -140,8 +141,10 @@ export class BlockEditor {
     const isGone = () => this.destroyRef.destroyed || this.message() !== message;
     this.failedPicture.set(null);
     try {
-      const url = await this.choosePicture()?.();
-      if (url && !isGone()) this.edit(block, { url });
+      const picture = await this.choosePicture()?.();
+      if (!picture) return;
+      if (isGone()) this.toasts.show('The picture was not added, because the guide changed meanwhile.');
+      else this.edit(block, picture);
     } catch {
       if (!isGone()) this.failedPicture.set(block.id);
     }
