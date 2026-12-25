@@ -49,6 +49,27 @@ export function valueField(rule: PersonRule, type: AttributeType | undefined): V
   return type === 'number' && !Number.isNaN(Number(rule.value)) ? 'number' : 'text';
 }
 
+/**
+ * A value that was written as text, before the type of the attribute was known, as that type. What does not fit it is
+ * empty: the rule is unfinished.
+ */
+export function fitValue(rule: PersonRule, type: AttributeType | undefined): PersonRule {
+  if ((rule.op !== 'is' && rule.op !== 'is_not') || typeof rule.value !== 'string') return rule;
+  const text = rule.value.trim().toLowerCase();
+  if (!text) return rule;
+  if (type === 'number') return { ...rule, value: Number.isFinite(Number(text)) ? Number(text) : '' };
+  if (type === 'boolean') return { ...rule, value: ['true', 'yes'].includes(text) ? true : ['false', 'no'].includes(text) ? false : '' };
+  return rule;
+}
+
+/** What to say about an older value that was kept as text. Empty: it matches as it is. */
+export function valueProblem(rule: PersonRule, type: AttributeType | undefined): string {
+  const fitted = fitValue(rule, type);
+  if (fitted === rule || !('value' in rule) || !('value' in fitted) || String(fitted.value) === rule.value) return '';
+  if (fitted.value === '') return `“${rule.value}” is not ${type === 'number' ? 'a number' : 'yes or no'}.`;
+  return `“${rule.value}” is kept as text, so it may not match. Write it again.`;
+}
+
 const today = () => new Date().toISOString().slice(0, 10);
 
 /** The rule with another comparison. A value that still fits stays. */

@@ -249,6 +249,81 @@ test('what is typed next does not undo a change that is not drawn yet', async ({
   await expect.poll(() => backend.targeting().trigger).toEqual({ type: 'click', element: { selectors: [{ kind: 'text', value: 'New trip' }], grade: 'fragile' } });
 });
 
+/** The attributes are answered when the test says so. */
+const openWithLateTypes = async (page: Page, rules: PersonRules['rules'] = [], id = tour) => {
+  let answer!: () => void;
+  const answered = new Promise<void>((done) => (answer = done));
+  const backend = await new AudienceBackend().signIn(page);
+  backend.guides = guides().map((entry) => ({ ...entry, draft: { ...entry.draft, targeting: { ...everyone, people: { match: 'all', rules } } } }));
+  await page.route('**/people/attributes', async (route) => {
+    await answered;
+    await route.fulfill({ json: attributes });
+  });
+  await page.goto(at(tidemark, `guides/${id}/audience`));
+  await expect(page.getByTestId('summary')).toBeVisible();
+  return { backend, answer };
+};
+
+for (const [trait, typed, more, saved, type] of [['seats', '1', '2', 12, 'number'], ['beta', 'tru', 'e', true, null]] as const) {
+  test(`the type of ${trait} arrives while its value is typed: the field stays until it is left`, async ({ page }) => {
+    const { backend, answer } = await openWithLateTypes(page);
+    await button(page, 'Add user rule').click();
+    const value = userRule(page, 1).getByLabel('Value');
+    await userRule(page, 1).getByLabel('Attribute').fill(trait);
+    await value.pressSequentially(typed);
+    answer();
+    await expect(page.locator('#known-attributes option')).toHaveCount(attributes.length);
+    await expect(value).toBeFocused();
+    await page.keyboard.type(more);
+    await expect(value).toHaveValue(`${typed}${more}`);
+    await value.blur();
+    await expect.poll(() => backend.targeting().people.rules).toEqual([{ trait, op: 'is', value: saved }]);
+    if (type) await expect(value).toHaveAttribute('type', type);
+    else await expect(value).toHaveValue('true');
+  });
+}
+
+test('a value that was left before its type arrived takes the type then', async ({ page }) => {
+  const { backend, answer } = await openWithLateTypes(page);
+  await button(page, 'Add user rule').click();
+  await userRule(page, 1).getByLabel('Attribute').fill('seats');
+  await userRule(page, 1).getByLabel('Value').fill('3');
+  await userRule(page, 1).getByLabel('Value').blur();
+  answer();
+  await expect.poll(() => backend.targeting().people.rules).toEqual([{ trait: 'seats', op: 'is', value: 3 }]);
+});
+
+test('opening the tab changes no saved rule, and only marks a value that does not fit', async ({ page }) => {
+  const rules: PersonRules['rules'] = [
+    { trait: 'seats', op: 'is', value: '1' },
+    { trait: 'seats', op: 'is_not', value: 'abc' },
+    { trait: 'beta', op: 'is', value: 'maybe' },
+    { trait: 'beta', op: 'is', value: 'true' },
+  ];
+  const published = '00000000-0000-0000-0000-0000000000a2';
+  const saves: string[] = [];
+  page.on('request', (request) => request.method() === 'PUT' && saves.push(request.url()));
+  const { backend, answer } = await openWithLateTypes(page, rules, published);
+  answer();
+  await expect(userRule(page, 2)).toContainText('“abc” is not a number.');
+  await expect(userRule(page, 3)).toContainText('“maybe” is not yes or no.');
+  for (const n of [1, 4]) await expect(userRule(page, n).locator('.hint')).toHaveCount(0);
+  await expect(userRule(page, 2).getByLabel('Value')).toHaveValue('abc');
+  // Going through a field is not typing in it.
+  await userRule(page, 2).getByLabel('Value').focus();
+  await userRule(page, 2).getByLabel('Value').blur();
+  await expect(userRule(page, 2).getByLabel('Value')).toHaveValue('abc');
+  await expect(page.locator('app-guide-page span[role=status]')).toContainText('Saved');
+  await expect(button(page, 'Published')).toBeDisabled();
+  expect(backend.targeting(published).people.rules).toEqual(rules);
+  expect(saves).toEqual([]);
+
+  // Typed now, it is treated like any typed value.
+  await userRule(page, 2).getByLabel('Value').fill('5');
+  await userRule(page, 2).getByLabel('Value').blur();
+  await expect.poll(() => backend.targeting(published).people.rules).toEqual([rules[0], { trait: 'seats', op: 'is_not', value: 5 }, rules[2], rules[3]]);
+});
+
 const full: Partial<Targeting> = {
   pages: [{ op: 'path_is', value: '/a', join: 'and' }, { op: 'path_is', value: '/b', join: 'and' }, { op: 'url_matches', value: '(a+)+', join: 'or' }],
   people: { match: 'all', rules: [{ trait: 'plan', op: 'contains', value: 'pro' }, { trait: 'seats', op: 'less_than', value: 3 }, { trait: 'signedUp', op: 'less_than', value: '2026-01-01T10:00:00Z' }, { trait: 'beta', op: 'is', value: true }, { trait: '', op: 'is_set' }] },
