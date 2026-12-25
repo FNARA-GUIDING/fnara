@@ -15,7 +15,7 @@ export const ARTICLE_WORDS = {
 
 export const ARTICLE_CSS = `
 .detail .body{gap:12px}
-.detail h2{padding:0}
+.detail .body>h2{padding:0}
 .detail h2:focus{outline:0}
 .detail .top{padding:12px 46px 0 12px;padding-inline:12px 46px}
 .detail .body>[dir]:first-child{padding:0}
@@ -27,7 +27,7 @@ export const ARTICLE_CSS = `
 .text ul{list-style:disc}
 .text ol{list-style:decimal}
 .text li{margin:4px 0}
-.text p{padding:0}
+.detail .text p{padding:0}
 .panel .text a{color:inherit;text-decoration:underline}
 .text blockquote{padding-inline-start:12px;border-inline-start:3px solid rgba(30,26,53,.3)}
 .text :is(pre,code){font:13px/20px ui-monospace,monospace;background:rgba(30,26,53,.07);border-radius:4px}

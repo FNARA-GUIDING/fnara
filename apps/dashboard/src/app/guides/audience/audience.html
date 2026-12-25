@@ -7,7 +7,7 @@
 </app-panel>
 
 <app-panel heading="Pages">
-  <app-page-rules [rules]="targeting().pages" (changed)="change({ pages: $event })" />
+  <app-page-rules [rules]="targeting().pages" (rulesChange)="change({ pages: $event })" />
   <div class="grid gap-2" role="status">
     @for (problem of pageProblems(); track problem) {
       <app-callout class="mt-4" tone="warning">{{ problem }}</app-callout>
@@ -16,7 +16,7 @@
 </app-panel>
 
 <app-panel heading="Users">
-  <app-person-rules [people]="targeting().people" [attributes]="attributes()" (changed)="change({ people: $event })" />
+  <app-person-rules [people]="targeting().people" [attributes]="attributes()" (peopleChange)="change({ people: $event })" />
   <div class="mt-4 grid gap-2" role="status">
     @for (problem of personProblems(); track problem) {
       <app-callout tone="warning">{{ problem }}</app-callout>
@@ -35,7 +35,7 @@
 @if (hasTrigger()) {
   <app-panel heading="When it shows">
     <div class="grid gap-5">
-      <app-trigger-field [trigger]="targeting().trigger" [events]="events()" (changed)="change({ trigger: $event })" />
+      <app-trigger-field [trigger]="targeting().trigger" [events]="events()" (triggerChange)="change({ trigger: $event })" />
       @if (startsByItself()) {
         <div class="field max-w-md">
           <label for="repeat">Show it again</label>

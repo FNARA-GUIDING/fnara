@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, afterRenderEffect, comp
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { Icon } from '../icon/icon';
-import { Confirm } from './confirm';
+import { Confirm, type ConfirmQuestion } from './confirm';
 
 /** Once, in `app.html`. The browser's own dialog keeps the focus inside, closes on Escape and gives the focus back. */
 @Component({
@@ -20,10 +20,15 @@ export class ConfirmDialog {
   });
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
 
+  /** The question that the open dialog shows. */
+  private shown: ConfirmQuestion | null = null;
+
   constructor() {
     afterRenderEffect(() => {
       const dialog = this.dialog().nativeElement;
-      if (this.confirm.question()) {
+      const question = this.confirm.question();
+      this.shown = question;
+      if (question) {
         this.typed.set('');
         if (!dialog.open) dialog.showModal();
         // The field if there is one, else Cancel: the safe answer.
@@ -36,6 +41,14 @@ export class ConfirmDialog {
 
   protected agree(): void {
     if (this.ready()) this.confirm.answer(true);
+  }
+
+  /**
+   * Escape closes the dialog by itself. The event comes a moment after the closing, so it can also arrive when the next
+   * question has been asked, and must not answer that one.
+   */
+  protected closed(): void {
+    if (!this.dialog().nativeElement.open && this.confirm.question() === this.shown) this.confirm.answer(false);
   }
 
   /** The dialog has no padding of its own, so only a press beside it lands on the element itself. */

@@ -204,6 +204,21 @@ describe('GuideEditor', () => {
     expect(title(server.guide.draft)).toBe('Mine');
   });
 
+  it('says when the draft is replaced by one that was not made here', async () => {
+    const editor = await open();
+    const times = editor.draftReplaced();
+    type(editor, 'Mine');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(editor.draftReplaced()).toBe(times);
+    server.teammate(draft('Theirs'));
+    type(editor, 'Mine again');
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    await editor.takeTheirs();
+    expect(editor.draftReplaced()).toBe(times + 1);
+    await editor.restore(1);
+    expect(editor.draftReplaced()).toBe(times + 2);
+  });
+
   it('saves at once when the page is left', async () => {
     const editor = await open();
     type(editor, 'Quick');

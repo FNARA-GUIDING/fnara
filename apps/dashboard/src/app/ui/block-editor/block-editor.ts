@@ -1,12 +1,15 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, model, signal } from '@angular/core';
+import { LiveAnnouncer } from '@angular/cdk/a11y';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, booleanAttribute, computed, effect, inject, input, model, output, signal } from '@angular/core';
 import type { Block, ButtonAction, OpenPageAction } from '@fnara/contracts';
 import { linkUrlSchema, youtubeUrlSchema } from '@fnara/contracts/schemas';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { TextareaModule } from 'primeng/textarea';
+import { newId } from '../../core/new-id';
 import { Icon } from '../icon/icon';
 import type { IconName } from '../icon/icons';
 import { Menu, type MenuEntry } from '../menu/menu';
+import type { ChosenPicture } from '../picture-dialog/picture-dialog';
 import { Toasts, type Toast } from '../toasts/toasts';
 
 type BlockType = Block['type'];
@@ -32,9 +35,6 @@ const ACTIONS: { type: ButtonAction['type']; label: string }[] = [
 /** The most that `tourBlocksSchema` takes. */
 const MAX_BLOCKS = 20;
 
-/** Ids are saved with the block and used in translation keys. `crypto.randomUUID` is missing on http pages. */
-const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => byte.toString(16).padStart(2, '0')).join('');
-
 const insertAt = (blocks: Block[], index: number, block: Block) => [...blocks.slice(0, index), block, ...blocks.slice(index)];
 
 /** What a message holds: titles, texts, pictures, videos, buttons and lines, in order. */
@@ -50,16 +50,21 @@ export class BlockEditor {
   /** The id of the message the blocks belong to. Undo and a picture that is still being chosen end when it changes. */
   readonly message = input.required<string>();
   /** Only tours have a next step. */
-  readonly tour = input(false);
+  readonly tour = input(false, { transform: booleanAttribute });
   /** What a button can start. */
   readonly guides = input<{ id: string; name: string }[]>([]);
+  /** Whether `guides` is all there is, still on its way, or could not be loaded. */
+  readonly guidesState = input<'ready' | 'loading' | 'failed'>('ready');
+  /** The person asks to load `guides` again. */
+  readonly retryGuides = output<void>();
   /**
-   * Asks for a picture and gives its address, or null when the person changes their mind. When it rejects, the block
+   * Asks for a picture and its description, or null when the person changes their mind. When it rejects, the block
    * says that it failed. Without it, no pictures can be added.
    */
-  readonly choosePicture = input<() => Promise<string | null>>();
+  readonly choosePicture = input<() => Promise<ChosenPicture | null>>();
 
   private readonly toasts = inject(Toasts);
+  private readonly announcer = inject(LiveAnnouncer);
   private readonly injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
   private readonly host: HTMLElement = inject(ElementRef).nativeElement;
@@ -71,6 +76,7 @@ export class BlockEditor {
   protected readonly failedPicture = signal<string | null>(null);
   /** The last block that was removed, and the toast that can bring it back. */
   private removed?: { id: string; toast: Toast };
+  protected readonly isListed = (flowId: string) => this.guides().some(({ id }) => id === flowId);
   protected readonly actions = computed(() => ACTIONS.filter(({ type }) => type !== 'next' || this.tour()));
   protected readonly menuItems = computed<MenuEntry[][]>(() => [
     (Object.keys(KINDS) as BlockType[])
@@ -118,6 +124,12 @@ export class BlockEditor {
     this.edit(block, { action: { ...(block.action as OpenPageAction), ...changes } });
   }
 
+  protected retry(selectId: string): void {
+    // The button goes while the list loads.
+    this.host.querySelector<HTMLElement>(`#${selectId}`)?.focus();
+    this.retryGuides.emit();
+  }
+
   protected newAction(type: ButtonAction['type']): ButtonAction {
     if (type === 'open_page') return { type, url: '', newTab: false };
     if (type === 'start_flow') return { type, flowId: '' };
@@ -129,27 +141,41 @@ export class BlockEditor {
     const isGone = () => this.destroyRef.destroyed || this.message() !== message;
     this.failedPicture.set(null);
     try {
-      const url = await this.choosePicture()?.();
-      if (url && !isGone()) this.edit(block, { url });
+      const picture = await this.choosePicture()?.();
+      if (!picture) return;
+      if (isGone()) this.toasts.show('The picture was not added, because the guide changed meanwhile.');
+      else this.edit(block, picture);
     } catch {
       if (!isGone()) this.failedPicture.set(block.id);
     }
   }
 
-  protected move(block: Block, by: -1 | 1): void {
+  protected move(block: Block, by: -1 | 1, event: MouseEvent): void {
     const to = this.blocks().findIndex((b) => b.id === block.id) + by;
     this.blocks.update((blocks) => insertAt(blocks.filter((b) => b.id !== block.id), to, block));
     // Moving the element takes the focus away. At the end of the list the other arrow is the one that still works.
     const isAtEnd = by < 0 ? to === 0 : to === this.blocks().length - 1;
     const arrow = by < 0 !== isAtEnd ? 'up' : 'down';
-    this.focus(`#block-${block.id}-${arrow} button`);
+    afterNextRender(
+      () => {
+        const button = this.host.querySelector<HTMLElement>(`#block-${block.id}-${arrow} button`)!;
+        button.focus();
+        // When the neighbour is what moved in the page, the button kept the focus and `focus()` scrolls nothing.
+        if (event.detail === 0) button.scrollIntoView({ block: 'nearest' });
+      },
+      { injector: this.injector },
+    );
+    void this.announcer.announce(`${KINDS[block.type].label} block moved to position ${to + 1} of ${this.blocks().length}`);
   }
 
   protected remove(block: Block): void {
     const index = this.blocks().findIndex((b) => b.id === block.id);
     this.blocks.update((blocks) => blocks.filter((b) => b.id !== block.id));
     this.focus('p-button[aria-haspopup] button');
-    const toast = this.toasts.show('Block removed', () => this.blocks.update((blocks) => insertAt(blocks, index, block)));
+    const toast = this.toasts.show('Block removed', () => {
+      this.blocks.update((blocks) => insertAt(blocks, index, block));
+      this.focus(`#block-${block.id}`);
+    });
     this.removed = { id: block.id, toast };
   }
 

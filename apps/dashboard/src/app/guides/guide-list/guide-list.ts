@@ -20,6 +20,7 @@ import { ago } from '../ago';
 import { Folders } from '../folders/folders';
 import { GuideActions, LateChanges } from '../guide-actions';
 import { GuideDialogs } from '../guide-dialogs/guide-dialogs';
+import { percentage } from '../../results/numbers';
 import { hasUnsaved } from '../guide-editor';
 import { statusOf } from '../guide-status';
 import { GUIDE_TYPES } from '../guide-types';
@@ -129,7 +130,8 @@ export class GuideList {
   }
 
   protected completion(guide: GuideListItem): number {
-    return Math.round((guide.completed / guide.seen) * 100);
+    // More can complete a guide than saw it: a tour whose steps are all skipped completes without counting as seen.
+    return Math.round(percentage(guide.completed, guide.seen) ?? 0);
   }
 
   /** Typing replaces the address, so Back does not go through every letter. */

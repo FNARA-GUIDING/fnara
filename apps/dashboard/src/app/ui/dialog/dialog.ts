@@ -12,6 +12,8 @@ import { Modal } from './modal';
 })
 export class Dialog {
   readonly heading = input.required<string>();
+  /** As in `Modal`. */
+  readonly backdropCloses = input(true);
   readonly closed = output<void>();
   private readonly modal = viewChild.required(Modal);
 

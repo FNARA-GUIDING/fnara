@@ -16,11 +16,11 @@ it('lists what is published, newest first, and counts what is new', () => {
   expect(news(['a']).count()).toBe(1);
 });
 
-it('remembers what was seen, without updates that are gone', () => {
+it('remembers what was seen, without updates that are gone or old', () => {
   const mine = news(['gone', 'a']);
   mine.see();
-  expect(saveOpened).toHaveBeenCalledWith(['b', 'a', 'old']);
+  expect(saveOpened.mock.calls).toEqual([[[]], [['b', 'a']]]);
   expect(mine.count()).toBe(0);
   mine.see();
-  expect(saveOpened).toHaveBeenCalledOnce();
+  expect(saveOpened).toHaveBeenCalledTimes(2);
 });

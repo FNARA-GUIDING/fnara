@@ -1,0 +1,31 @@
+<!-- A draft from elsewhere may open something without pointing at an element. It can be taken out here. -->
+@if (step().element) {
+  <div class="field">
+    <label for="step-missing">When the element is not there</label>
+    <select class="select" id="step-missing" [attr.aria-describedby]="problem() ? 'step-missing-problem step-missing-hint' : 'step-missing-hint'" (change)="setMissing($any($event.target).value)">
+      @for (option of options; track option[0]) {
+        <option [value]="option[0]" [selected]="option[0] === step().onMissing">{{ option[1].label }}</option>
+      }
+    </select>
+    <p class="hint" id="step-missing-hint">{{ hint() }}</p>
+    @if (problem()) {
+      <p class="field-error" id="step-missing-problem">{{ problem() }}</p>
+    }
+  </div>
+}
+@if (step().element || step().reveal) {
+  <div class="field">
+    <label for="step-reveal">Open something first</label>
+    <select class="select" id="step-reveal" [attr.aria-describedby]="revealHint() ? 'step-reveal-hint' : null" (change)="setReveal($any($event.target).value)">
+      <option value="none" [selected]="!step().reveal">Nothing</option>
+      <option value="hover" [selected]="step().reveal?.action === 'hover'">Point at an element</option>
+      <option value="click" [selected]="step().reveal?.action === 'click'">Click an element</option>
+    </select>
+    @if (revealHint()) {
+      <p class="hint" id="step-reveal-hint">{{ revealHint() }}</p>
+    }
+  </div>
+}
+@if (step().reveal; as reveal) {
+  <app-element-input name="step-reveal" label="What to open" findLabel="Find what to open by" [target]="reveal.element" (targetChange)="setRevealElement($event)" />
+}

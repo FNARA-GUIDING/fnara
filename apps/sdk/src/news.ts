@@ -14,7 +14,8 @@ export type News = ReturnType<typeof createNews>;
 export function createNews(context: PlayerContext) {
   const updates = publishedUpdates(context.release);
   const seen = new Set(context.opened);
-  const isNew = ({ id, publishAt }: ProductUpdate) => !seen.has(id) && Date.now() - Date.parse(publishAt) < NEW_FOR_MS;
+  const isRecent = ({ publishAt }: ProductUpdate) => Date.now() - Date.parse(publishAt) < NEW_FOR_MS;
+  const isNew = (update: ProductUpdate) => isRecent(update) && !seen.has(update.id);
   return {
     updates,
     isNew,
@@ -22,10 +23,10 @@ export function createNews(context: PlayerContext) {
     /** The list was on view. */
     see(): void {
       if (!updates.some(isNew)) return;
-      const ids = updates.map(({ id }) => id);
-      for (const id of ids) seen.add(id);
-      // Without those that left the release, so that it does not grow.
-      context.saveOpened(ids);
+      for (const { id } of updates) seen.add(id);
+      // Each id is an entry in the storage of the site. The old ones go: they never count as new again.
+      context.saveOpened([]);
+      context.saveOpened(updates.filter(isRecent).map(({ id }) => id));
     },
   };
 }

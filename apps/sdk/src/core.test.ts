@@ -4,6 +4,7 @@ import fixture from '@fnara/contracts/fixtures/release.json';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { createCore, type Core } from './core.js';
 import { findElement, waitForElement } from './finder.js';
+import { createOpened } from './opened.js';
 import type { Player, PlayerContext } from './players.js';
 import type { ChooseFlows } from './targeting.js';
 import { fakeFetch } from './testing/fake-fetch.js';
@@ -187,6 +188,14 @@ describe('core', () => {
     expect(sessionStorage).toHaveLength(0);
   });
 
+  it('gives a player the hotspots that another tab opened in the meantime', async () => {
+    const core = create();
+    core.start(TOUR);
+    await settle();
+    createOpened('demo').save(TOUR, ['filter']);
+    expect(context().opened).toEqual(['filter']);
+  });
+
   it('remembers opened hotspots over a page load, until someone else signs in or the person is forgotten', async () => {
     const openedNow = async (core: Core) => {
       player.mockClear();
@@ -306,6 +315,21 @@ describe('core', () => {
     await settle();
     expect(player.mock.calls.map(([, { steps }]) => steps)).toEqual(steps ? [steps] : []);
     expect(core.events.entries).toHaveLength(1);
+  });
+
+  it('loads a page that comes back again when this tab has a studio session by now', async () => {
+    const reload = vi.fn();
+    create().start(TOUR);
+    await settle();
+    dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    // A later page of this tab, opened by a studio link.
+    sessionStorage.setItem('fnara:demo:studio', 'secret');
+    vi.stubGlobal('location', { href: location.href, reload });
+    player.mockClear();
+    dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    await settle();
+    expect(reload).toHaveBeenCalledOnce();
+    expect(player).not.toHaveBeenCalled();
   });
 
   it('the first `pageshow` of a page changes nothing', async () => {

@@ -15,7 +15,7 @@
       >
         <app-icon [name]="kinds[block.type].icon" [size]="16" />
         <span class="sr-only">{{ kinds[block.type].label }}:</span>
-        <span class="min-w-0 flex-1 truncate">{{ summary(block) || kinds[block.type].label }}</span>
+        <span class="min-w-0 flex-1 truncate" dir="auto">{{ summary(block) || kinds[block.type].label }}</span>
         <app-icon [name]="open ? 'chevronUp' : 'chevronDown'" [size]="16" />
       </button>
       @if (open) {
@@ -24,13 +24,13 @@
             @case ('heading') {
               <div class="field">
                 <label [for]="id + '-text'">Title</label>
-                <input pInputText [id]="id + '-text'" maxlength="200" [value]="block.text" (input)="edit(block, { text: $any($event.target).value })" />
+                <input pInputText dir="auto" [id]="id + '-text'" maxlength="200" [value]="block.text" (input)="edit(block, { text: $any($event.target).value })" />
               </div>
             }
             @case ('text') {
               <div class="field">
                 <label [for]="id + '-text'">Text</label>
-                <textarea pTextarea class="min-h-21" [id]="id + '-text'" maxlength="4000" [value]="block.text" (input)="edit(block, { text: $any($event.target).value })"></textarea>
+                <textarea pTextarea dir="auto" class="min-h-21" [id]="id + '-text'" maxlength="4000" [value]="block.text" (input)="edit(block, { text: $any($event.target).value })"></textarea>
               </div>
             }
             @case ('image') {
@@ -39,7 +39,7 @@
               }
               <div class="field">
                 <label [for]="id + '-alt'">Description for screen readers</label>
-                <input pInputText [id]="id + '-alt'" maxlength="200" [value]="block.alt" [attr.aria-describedby]="id + '-alt-hint'" (input)="edit(block, { alt: $any($event.target).value })" />
+                <input pInputText dir="auto" [id]="id + '-alt'" maxlength="200" [value]="block.alt" [attr.aria-describedby]="id + '-alt-hint'" (input)="edit(block, { alt: $any($event.target).value })" />
                 <p class="hint" [id]="id + '-alt-hint'">Leave it empty when the picture is only decoration.</p>
               </div>
               @if (choosePicture()) {
@@ -56,13 +56,13 @@
               <div class="field">
                 <label [for]="id + '-url'">YouTube address</label>
                 <input pInputText [id]="id + '-url'" maxlength="500" placeholder="https://www.youtube.com/watch?v=" [value]="block.url" [attr.aria-invalid]="wrong || null" [attr.aria-describedby]="id + '-url-hint'" (input)="edit(block, { url: $any($event.target).value.trim() })" />
-                <p [class]="wrong ? 'field-error' : 'hint'" [id]="id + '-url-hint'">{{ wrong ? 'Only YouTube addresses work here.' : 'Paste the address of a YouTube video.' }}</p>
+                <p [class]="wrong ? 'field-error' : 'hint'" [id]="id + '-url-hint'">{{ wrong ? 'Use the address of a YouTube video that starts with https://' : 'Paste the address of a YouTube video.' }}</p>
               </div>
             }
             @case ('button') {
               <div class="field">
                 <label [for]="id + '-label'">Label</label>
-                <input pInputText [id]="id + '-label'" maxlength="60" [value]="block.label" (input)="edit(block, { label: $any($event.target).value })" />
+                <input pInputText dir="auto" [id]="id + '-label'" maxlength="60" [value]="block.label" (input)="edit(block, { label: $any($event.target).value })" />
               </div>
               <div class="field">
                 <label [for]="id + '-style'">Look</label>
@@ -96,21 +96,40 @@
               @if (block.action.type === 'start_flow') {
                 <div class="field">
                   <label [for]="id + '-guide'">Guide</label>
-                  <select class="select" [id]="id + '-guide'" (change)="edit(block, { action: { type: 'start_flow', flowId: $any($event.target).value } })">
+                  <select class="select" [id]="id + '-guide'" [attr.aria-describedby]="id + '-guide-hint'" (change)="edit(block, { action: { type: 'start_flow', flowId: $any($event.target).value } })">
                     <option value="" [selected]="!block.action.flowId">Choose a guide</option>
+                    @if (block.action.flowId && !isListed(block.action.flowId)) {
+                      <option [value]="block.action.flowId" selected>{{ guidesState() === 'ready' ? 'A guide that is not in this list' : 'The chosen guide' }}</option>
+                    }
                     @for (guide of guides(); track guide.id) {
                       <option [value]="guide.id" [selected]="block.action.flowId === guide.id">{{ guide.name }}</option>
                     }
                   </select>
+                  <div class="grid justify-items-start gap-1.5 empty:hidden" role="status" [id]="id + '-guide-hint'">
+                    @switch (guidesState()) {
+                      @case ('loading') {
+                        <p class="hint">Loading your guides…</p>
+                      }
+                      @case ('failed') {
+                        <p class="field-error">Your guides could not be loaded.</p>
+                        <p-button size="small" severity="secondary" label="Try again" (onClick)="retry(id + '-guide')" />
+                      }
+                      @default {
+                        @if (!guides().length) {
+                          <p class="hint">There is no other guide to start yet.</p>
+                        }
+                      }
+                    }
+                  </div>
                 </div>
               }
             }
           }
           <div class="flex items-center">
-            <p-button [id]="id + '-up'" size="small" severity="secondary" [text]="true" ariaLabel="Move block up" [disabled]="first" (onClick)="move(block, -1)">
+            <p-button [id]="id + '-up'" size="small" severity="secondary" [text]="true" ariaLabel="Move block up" [disabled]="first" (onClick)="move(block, -1, $event)">
               <app-icon name="arrowUp" [size]="16" />
             </p-button>
-            <p-button [id]="id + '-down'" size="small" severity="secondary" [text]="true" ariaLabel="Move block down" [disabled]="last" (onClick)="move(block, 1)">
+            <p-button [id]="id + '-down'" size="small" severity="secondary" [text]="true" ariaLabel="Move block down" [disabled]="last" (onClick)="move(block, 1, $event)">
               <app-icon name="arrowDown" [size]="16" />
             </p-button>
             <p-button class="ms-auto" size="small" severity="danger" [text]="true" (onClick)="remove(block)">
