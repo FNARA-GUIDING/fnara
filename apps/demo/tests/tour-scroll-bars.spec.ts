@@ -8,10 +8,12 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 
 const release = fixture as Release;
 const tour = release.flows.find((flow): flow is TourFlow => flow.type === 'tour')!;
-const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><rect width="400" height="100"/></svg>';
+const svg = (height: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="${height}"><rect width="400" height="${height}"/></svg>`;
 
 const video: Block = { type: 'video', id: 'video', url: 'https://www.youtube.com/watch?v=M7lc1UVf-VE' };
 const picture: Block = { type: 'image', id: 'picture', url: 'https://cdn.example.com/a.svg', alt: '' };
+/** High enough to be held back by `max-height: 40vh` in a short window. */
+const tall: Block = { ...picture, url: 'https://cdn.example.com/tall.svg' };
 const text = (value: string): Block => ({ type: 'text', id: 'text', text: value });
 const sentences = text('This sentence is long enough to wrap onto more lines when the card gets narrower. '.repeat(3));
 
@@ -25,7 +27,7 @@ async function play(baseURL: string, blocks: Block[], width: number, height: num
   await page.route('https://www.youtube-nocookie.com/**', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
   await page.route('https://cdn.example.com/**', async (route) => {
     await wait;
-    await route.fulfill({ contentType: 'image/svg+xml', body: PICTURE });
+    await route.fulfill({ contentType: 'image/svg+xml', body: svg(route.request().url().endsWith('tall.svg') ? 300 : 100) });
   });
   const targeting = { ...tour.targeting, trigger: { type: 'manual' } };
   const steps = [{ id: 'one', blocks, placement: 'center', size: 'medium', dim: true, advance: { type: 'button' }, onMissing: 'wait' }];
@@ -57,13 +59,16 @@ async function settled(page: Page) {
   return before;
 }
 
+const loaded = (page: Page) =>
+  expect.poll(() => page.locator('#fnara-overlay-root img').evaluate((img: HTMLImageElement) => img.complete)).toBe(true);
+
 /** The card looks like one that was drawn now, in a window of this size, and has no scroll bar. */
 async function expectFresh(page: Page, baseURL: string, blocks: Block[]) {
   const changed = await settled(page);
   expect(await barOf(page)).toBe(0);
   const { width, height } = page.viewportSize()!;
   const fresh = await play(baseURL, blocks, width, height);
-  if (blocks.includes(picture)) await expect.poll(() => fresh.locator('#fnara-overlay-root img').evaluate((img: HTMLImageElement) => img.complete)).toBe(true);
+  if (blocks.some((block) => block.type === 'image')) await loaded(fresh);
   expect(changed).toEqual(await settled(fresh));
   await fresh.close();
   await page.close();
@@ -93,6 +98,16 @@ test('a card that gets room again loses its scroll bar', async ({ baseURL }) => 
   expect(await barOf(page)).toBeGreaterThan(0);
   await page.setViewportSize({ width: 600, height: 900 });
   await expectFresh(page, baseURL!, [sentences, video]);
+});
+
+test('a window that gets taller leaves no scroll bar behind, when a picture was held back by its height', async ({ baseURL }) => {
+  const blocks = [tall, text('Line\n'.repeat(20))];
+  const page = await play(baseURL!, blocks, 600, 768);
+  await loaded(page);
+  await settled(page);
+  expect(await barOf(page)).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 600, height: 900 });
+  await expectFresh(page, baseURL!, blocks);
 });
 
 const long = [video, text('Line\n'.repeat(30))];

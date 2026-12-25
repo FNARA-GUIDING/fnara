@@ -74,12 +74,13 @@ export const drawSpot = (dim: boolean): HTMLElement => el('div', `spot ${dim ? '
 const measured = new WeakMap<HTMLElement, { sizes: string; height: number }>();
 
 /**
- * The height that the text needs. Measured only when the card or a part of its text changed size, so scrolling costs
- * nothing. The limit of the last placing is lifted for it: under that, a scroll bar makes a picture or video narrower
- * and so less high, and that lower height would become the next limit, and the bar would stay.
+ * The height that the text needs. Measured only when the window's height (a picture is at most 40vh), the card or a
+ * part of its text changed size, so scrolling costs nothing. The limit of the last placing is lifted for it: under that,
+ * a scroll bar makes a picture or video narrower and so less high, and that lower height would become the next limit,
+ * and the bar would stay.
  */
 export function heightOf(card: HTMLElement, body: HTMLElement): number {
-  const sizes = `${card.offsetWidth} ${Array.from(body.children, (part) => (part as HTMLElement).offsetHeight)}`;
+  const sizes = `${innerHeight} ${card.offsetWidth} ${Array.from(body.children, (part) => (part as HTMLElement).offsetHeight)}`;
   const last = measured.get(body);
   if (last?.sizes === sizes) return last.height;
   const { scrollTop } = body;
