@@ -1,0 +1,61 @@
+<app-panel [heading]="heading()" flush>
+  @if (all().length) {
+    <ol class="grid grid-cols-[minmax(0,1fr)] gap-1.5 p-2" cdkDropList (cdkDropListDropped)="drop($event)">
+      @for (part of all(); track part.id; let number = $index; let first = $first; let last = $last) {
+        @let current = number === parts().index();
+        @let problem = problemOf()(part);
+        <li
+          class="list-none scroll-mt-16 rounded-md border bg-surface [&.cdk-drag-placeholder]:opacity-40 [&.cdk-drag-preview]:shadow-overlay [.cdk-drop-list-dragging_&]:transition-transform"
+          [class]="current ? 'border-primary ring-1 ring-primary ring-inset' : 'border-line-strong'"
+          cdkDrag
+          cdkDragLockAxis="y"
+        >
+          <div class="flex items-center">
+            <span class="flex min-h-10 shrink-0 cursor-grab items-center ps-2 pe-1 text-ink-muted" cdkDragHandle aria-hidden="true" data-grip>
+              <app-icon name="grip" [size]="16" />
+            </span>
+            <button type="button" class="flex min-h-10 min-w-0 flex-1 items-center gap-2 py-1.5 pe-3 text-start" data-part [attr.aria-current]="current ? 'step' : null" (click)="choose(part.id, $event)">
+              <span class="shrink-0 font-semibold" aria-hidden="true">{{ number + 1 }}</span>
+              <span class="sr-only">{{ title() }} {{ number + 1 }}:</span>
+              <span class="grid min-w-0 flex-1">
+                <span class="truncate" dir="auto">{{ nameOf()(part) }}</span>
+                @if (problem) {
+                  <span class="field-error">{{ problem }}</span>
+                }
+              </span>
+            </button>
+          </div>
+          @if (current) {
+            <div class="flex items-center border-t border-line px-1 py-1">
+              <p-button data-move="up" size="small" severity="secondary" [text]="true" [ariaLabel]="'Move ' + noun() + ' up'" [disabled]="first" (onClick)="move(-1, $event)">
+                <app-icon name="arrowUp" [size]="16" />
+              </p-button>
+              <p-button data-move="down" size="small" severity="secondary" [text]="true" [ariaLabel]="'Move ' + noun() + ' down'" [disabled]="last" (onClick)="move(1, $event)">
+                <app-icon name="arrowDown" [size]="16" />
+              </p-button>
+              <p-button class="ms-auto" size="small" severity="secondary" [text]="true" [ariaLabel]="'Duplicate ' + noun()" [disabled]="isFull()" (onClick)="duplicate($event)">
+                <app-icon name="copy" [size]="16" />
+              </p-button>
+              <p-button size="small" severity="danger" [text]="true" [ariaLabel]="'Delete ' + noun()" (onClick)="remove($event)">
+                <app-icon name="trash" [size]="16" />
+              </p-button>
+            </div>
+          }
+        </li>
+      }
+    </ol>
+  }
+  <div class="grid justify-items-start gap-2 p-3" data-add [class.border-t]="all().length" [class.border-line]="all().length">
+    @if (kinds().length > 1) {
+      <p-button size="small" severity="secondary" aria-haspopup="menu" [disabled]="isFull()" (onClick)="menu.toggle($event)"><app-icon name="plus" [size]="16" />Add {{ noun() }}</p-button>
+    } @else {
+      <p-button size="small" severity="secondary" [disabled]="isFull()" (onClick)="add($event)"><app-icon name="plus" [size]="16" />Add {{ noun() }}</p-button>
+    }
+    @if (!all().length) {
+      <p class="field-error">Add at least one {{ noun() }}. The guide cannot be published without it.</p>
+    } @else if (isFull()) {
+      <p class="hint">A guide can have {{ max() }} {{ noun() }}s at most.</p>
+    }
+  </div>
+</app-panel>
+<app-menu #menu [groups]="entries()" />

@@ -416,7 +416,7 @@ test('restore waits for the restore under way, and says when there is nothing to
   await restore.click();
   await expect.poll(() => !!answer).toBe(true);
   await answer!();
-  await expect(toast(page)).toContainText('Version 1 is already your draft');
+  await expect(toast(page)).toContainText('Version 1 already has the content of your draft');
 });
 
 /** Holds back the answers of one method on the folders. */

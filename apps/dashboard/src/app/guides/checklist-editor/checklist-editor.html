@@ -1,0 +1,73 @@
+<app-editor-frame listName="items" [contentName]="contentName()">
+  <app-part-list
+    frameList
+    heading="Items"
+    noun="item"
+    [parts]="parts"
+    [kinds]="kinds"
+    [copy]="copy"
+    [nameOf]="nameOf"
+    [problemOf]="problemOf"
+    [max]="max"
+    [version]="editor.draftReplaced()"
+  />
+
+  @if (parts.selected(); as item) {
+    <app-panel [heading]="contentName()!">
+      <!-- New controls for each item: a key that comes just as another one is picked must not stay in a field of that one. -->
+      @for (id of [item.id]; track id) {
+        <app-item-fields [item]="item" [events]="events()" (changed)="parts.edit(id, $event)" />
+      }
+    </app-panel>
+  }
+
+  <app-panel frameSide heading="Whole checklist">
+    @let noTitle = !content()?.title?.trim();
+    @let noEnd = !content()?.finishedMessage?.trim();
+    <div class="grid gap-4">
+      <div class="field">
+        <label for="checklist-title">Name of the checklist</label>
+        <input
+          #title
+          pInputText
+          id="checklist-title"
+          autocomplete="off"
+          maxlength="200"
+          dir="auto"
+          aria-describedby="checklist-title-hint"
+          [attr.aria-invalid]="noTitle || null"
+          [value]="content()?.title ?? ''"
+          (input)="set({ title: title.value })"
+        />
+        <p [class]="noTitle ? 'field-error' : 'hint'" id="checklist-title-hint">{{ noTitle ? 'Write one. The guide cannot be published without it.' : 'On its button and on top of the list.' }}</p>
+      </div>
+      <div class="field">
+        <label for="checklist-text">Text under it (optional)</label>
+        <textarea #text pTextarea id="checklist-text" rows="2" maxlength="1000" dir="auto" [value]="content()?.text ?? ''" (input)="explain(text.value)"></textarea>
+      </div>
+      <div class="field">
+        <label for="checklist-corner">Corner of the window</label>
+        <select #corner class="select" id="checklist-corner" (change)="set({ corner: $any(corner.value) })">
+          <option value="bottom-right" [selected]="content()?.corner === 'bottom-right'">Bottom right</option>
+          <option value="bottom-left" [selected]="content()?.corner === 'bottom-left'">Bottom left</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="checklist-end">Message at the end</label>
+        <textarea
+          #end
+          pTextarea
+          id="checklist-end"
+          rows="2"
+          maxlength="500"
+          dir="auto"
+          aria-describedby="checklist-end-hint"
+          [attr.aria-invalid]="noEnd || null"
+          [value]="content()?.finishedMessage ?? ''"
+          (input)="set({ finishedMessage: end.value })"
+        ></textarea>
+        <p [class]="noEnd ? 'field-error' : 'hint'" id="checklist-end-hint">{{ noEnd ? 'Write one. The guide cannot be published without it.' : 'When every item is done.' }}</p>
+      </div>
+    </div>
+  </app-panel>
+</app-editor-frame>

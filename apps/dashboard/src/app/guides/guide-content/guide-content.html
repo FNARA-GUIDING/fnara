@@ -5,7 +5,16 @@
   @case ('announcement') {
     <app-announcement-editor />
   }
-  @default {
-    <app-guide-soon />
+  @case ('checklist') {
+    <app-checklist-editor />
+  }
+  @case ('hotspot') {
+    <app-hotspot-editor />
+  }
+  @case ('survey') {
+    <app-survey-editor />
+  }
+  @case ('resource_center') {
+    <app-resource-center-editor />
   }
 }

@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, input, model } from '@angular/core';
 import type { ElementTarget, EventDefinition, Trigger } from '@fnara/contracts';
-import { InputTextModule } from 'primeng/inputtext';
-import { StudioPick } from '../../studio/studio-pick/studio-pick';
 import { ElementInput, noElement } from '../../../ui/element-input/element-input';
+import { EventField } from '../../event-field/event-field';
+import { StudioPick } from '../../studio/studio-pick/studio-pick';
 
 const KINDS: Record<Trigger['type'], string> = {
   page_load: 'When the page opens',
@@ -16,7 +16,7 @@ const KINDS: Record<Trigger['type'], string> = {
 @Component({
   selector: 'app-trigger-field',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ElementInput, InputTextModule, StudioPick],
+  imports: [ElementInput, EventField, StudioPick],
   templateUrl: './trigger-field.html',
   host: { class: 'grid gap-4' },
 })
@@ -27,10 +27,6 @@ export class TriggerField {
   readonly events = input.required<EventDefinition[]>();
 
   protected readonly kinds = Object.entries(KINDS);
-  protected readonly isNewEvent = computed(() => {
-    const trigger = this.trigger();
-    return trigger.type === 'event' && this.events().length > 0 && trigger.name.trim() !== '' && !this.events().some(({ name }) => name === trigger.name);
-  });
   protected readonly element = computed(() => {
     const trigger = this.trigger();
     return 'element' in trigger ? trigger.element : null;

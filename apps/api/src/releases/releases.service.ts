@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { ReleaseInfo, Releases, WaitingChanges } from '@fnara/contracts';
-import { PUBLISHED_REVISION } from '../content/items.js';
+import { WAITS } from '../content/items.js';
 import { Database } from '../database.js';
 import { ApiError } from '../http/api-error.js';
 import { ReleaseFiles } from './release-files.js';
@@ -21,7 +21,7 @@ export class ReleasesService {
   async waiting(projectId: string): Promise<WaitingChanges> {
     const [waiting] = await this.db.query<WaitingChanges>(
       `select count(*)::int as count from content_items i join content_versions v on v.id = i.live_version_id
-       where i.project_id = $1 and i.stage = 'published' and i.draft_revision > ${PUBLISHED_REVISION('v')}`,
+       where i.project_id = $1 and i.stage = 'published' and ${WAITS('v')}`,
       [projectId],
     );
     return waiting!;

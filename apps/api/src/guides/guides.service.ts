@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type {
   CreateGuide,
+  DiscardChanges,
   FlowType,
   Guide,
   GuideChanges,
@@ -8,11 +9,14 @@ import type {
   GuideHistoryEntry,
   GuideListItem,
   GuideStage,
+  GuideTranslations,
   SaveGuideDraft,
+  SaveTranslation,
   UpdateGuide,
 } from '@fnara/contracts';
 import { checkGuideDraft } from '@fnara/contracts/schemas';
 import { changeStage, listVersions, liveNumber, lockItem, markDiscarded, missing, replaceDraft, SAVED, type StageAction, versionBody } from '../content/items.js';
+import { changedLanguages, copyTranslations, IN_USE, loadTranslations, saveLines, type Texts, TRANSLATED } from '../content/translations.js';
 import { Database, type Queryable } from '../database.js';
 import { ApiError } from '../http/api-error.js';
 import { invalidInput } from '../http/input.pipe.js';
@@ -98,7 +102,9 @@ export class GuidesService {
     return this.db.transaction(async (tx) => {
       const { type, name, folderId, draft } = await this.one(projectId, id, tx);
       await checkFolder(tx, projectId, folderId);
-      return this.add(tx, projectId, accountId, { type, name: `${[...name].slice(0, 190).join('')} (copy)`, folderId, draft });
+      const copy = await this.add(tx, projectId, accountId, { type, name: `${[...name].slice(0, 190).join('')} (copy)`, folderId, draft });
+      await copyTranslations(tx, projectId, id, copy.id);
+      return copy;
     });
   }
 
@@ -123,6 +129,21 @@ export class GuidesService {
     });
   }
 
+  async translations(projectId: string, id: string): Promise<GuideTranslations> {
+    await this.one(projectId, id);
+    return loadTranslations(this.db, projectId, id);
+  }
+
+  /** Moves `savedAt`, but not the revision: a teammate can go on with the draft, which still has the name of who saved that. */
+  saveTranslation(projectId: string, id: string, language: string, { lines }: SaveTranslation): Promise<Guide> {
+    return this.db.transaction(async (tx) => {
+      await lock(tx, projectId, id);
+      await saveLines(tx, projectId, 'guide', id, language, lines);
+      await tx.query('update content_items set draft_saved_at = now() where project_id = $1 and id = $2', [projectId, id]);
+      return this.one(projectId, id, tx);
+    });
+  }
+
   restore(projectId: string, accountId: string, id: string, number: number, revision: number): Promise<Guide> {
     return this.db.transaction(async (tx) => {
       await lock(tx, projectId, id);
@@ -131,12 +152,12 @@ export class GuidesService {
   }
 
   /** Puts the live version back into the draft. */
-  discard(projectId: string, accountId: string, id: string, revision: number): Promise<Guide> {
+  discard(projectId: string, accountId: string, id: string, { revision, savedAt }: DiscardChanges): Promise<Guide> {
     return this.db.transaction(async (tx) => {
       await lock(tx, projectId, id);
-      const number = await liveNumber(tx, projectId, 'guide', id);
+      const number = await liveNumber(tx, projectId, 'guide', id, savedAt);
       await this.replaceDraft(tx, projectId, accountId, id, revision, await versionBody(tx, projectId, 'guide', id, number));
-      await markDiscarded(tx, projectId, id);
+      await markDiscarded(tx, projectId, 'guide', id);
       return this.one(projectId, id, tx);
     });
   }
@@ -171,25 +192,28 @@ export class GuidesService {
   }
 
   async changes(projectId: string, id: string): Promise<GuideChanges> {
-    const [guide] = await this.db.query<{ type: FlowType; draft: object; live: object | null }>(
-      `select f.type, i.draft, v.body as live from ${GUIDES} where i.project_id = $1 and i.id = $2`,
+    const [guide] = await this.db.query<{ type: FlowType; draft: object; live: object | null; texts: Texts; liveTexts: Texts }>(
+      `select f.type, i.draft, v.body as live, ${IN_USE(TRANSLATED)} as texts, ${IN_USE('v.translations')} as "liveTexts" from ${GUIDES} where i.project_id = $1 and i.id = $2`,
       [projectId, id],
     );
     if (!guide) throw missing('guide');
-    const { type, draft, live } = guide;
-    return { changes: live ? describeChanges(type, live, draft) : ['Goes live for the first time'] };
+    const { type, draft, live, texts, liveTexts } = guide;
+    return { changes: live ? [...describeChanges(type, live, draft), ...changedLanguages(liveTexts, texts)] : ['Goes live for the first time'] };
   }
 
   /** Newest first. */
   async versions(projectId: string, id: string): Promise<GuideHistoryEntry[]> {
     const versions = await listVersions(this.db, projectId, 'guide', id);
-    const bodies = await this.db.query<{ number: number; type: FlowType; body: object }>(
-      `select v.number, f.type, v.body from content_versions v join flows f on f.project_id = v.project_id and f.id = v.item_id
+    const bodies = await this.db.query<{ number: number; type: FlowType; body: object; translations: Texts }>(
+      `select v.number, f.type, v.body, v.translations from content_versions v join flows f on f.project_id = v.project_id and f.id = v.item_id
        where v.project_id = $1 and v.item_id = $2 order by v.number`,
       [projectId, id],
     );
     const changes = new Map(
-      bodies.map(({ number, type, body }, i) => [number, i === 0 ? ['Published for the first time'] : describeChanges(type, bodies[i - 1]!.body, body)]),
+      bodies.map(({ number, type, body, translations }, i) => {
+        const before = bodies[i - 1];
+        return [number, before ? [...describeChanges(type, before.body, body), ...changedLanguages(before.translations, translations)] : ['Published for the first time']];
+      }),
     );
     return versions.map((version) => ({ ...version, changes: changes.get(version.number) ?? [] }));
   }
