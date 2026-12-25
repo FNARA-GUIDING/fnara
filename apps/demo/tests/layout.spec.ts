@@ -301,26 +301,105 @@ for (const path of ['/projects', '/ar']) {
   }
 }
 
-for (const { on, viewport } of sizes) {
-  for (const path of ['/projects', '/ar']) {
-    for (const guide of written) {
-      test(`a long heading below a first divider of ${guide.name} is not under the close button on ${path}, on ${on}`, async ({ page }) => {
-        await page.setViewportSize(viewport);
-        // One long word, so that the first line is as wide as it can be.
-        const content: Block[] = [{ type: 'divider', id: 'line' }, { type: 'heading', id: 'title', text: 'W'.repeat(60) }];
-        const flow =
-          guide.name === 'a message'
-            ? announcement('page_load', { ...modal, blocks: content })
-            : guide.name === 'a tour'
-              ? ready(flowOf('tour'), 'page_load', { steps: [{ id: 'news', placement: 'center', size: 'medium', dim: true, advance: { type: 'button' }, onMissing: 'wait', blocks: content }] })
-              : ready(flowOf('hotspot'), 'page_load', { hotspots: [{ ...hotspot('page_load').content.hotspots[0]!, blocks: content }] });
-        await open(page, [flow], path);
-        const card = await guide.card(page);
-        await expect(card).toHaveCSS('opacity', '1');
-        await expectClear(card.getByRole('heading'), card.getByRole('button', { name: path === '/ar' ? 'إغلاق' : 'Close' }));
-      });
+/** What can be read or pressed under the close button, named by its text. */
+const covered = (card: Locator) =>
+  card.evaluate((element) => {
+    const close = element.querySelector('.close')!.getBoundingClientRect();
+    const body = element.querySelector('.body')!;
+    const range = document.createRange();
+    const texts = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    const found = [...body.querySelectorAll('button,input,textarea')].map((control) => [control.textContent, control.getBoundingClientRect()] as const);
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      range.selectNodeContents(text);
+      for (const box of range.getClientRects()) found.push([text.textContent!, box]);
     }
-  }
+    // A picture that did not load shows its description, which is not a text node.
+    for (const img of body.querySelectorAll('img')) {
+      if (img.naturalWidth || !img.alt) continue;
+      const { left, right, top, bottom } = img.getBoundingClientRect();
+      const { paddingLeft, paddingRight } = getComputedStyle(img);
+      found.push([img.alt, new DOMRect(left + parseFloat(paddingLeft), top, right - left - parseFloat(paddingLeft) - parseFloat(paddingRight), bottom - top)]);
+    }
+    return found
+      .filter(([, box]) => box.right > close.left && box.left < close.right && box.bottom > close.top && box.top < close.bottom)
+      .map(([text]) => text);
+  });
+
+const NO_PICTURE = 'https://cdn.example.com/gone.png';
+const THIN = 'https://cdn.example.com/thin.svg';
+/** One word, so that its first line is as wide as it can be. */
+const wide: Block = { type: 'heading', id: 'wide', text: 'W'.repeat(60) };
+const press = (id: string, label: string): Block => ({ type: 'button', id, label, style: 'primary', action: { type: 'close' } });
+const picture = (url: string, alt = ''): Block => ({ type: 'image', id: 'picture', url, alt });
+const line: Block = { type: 'divider', id: 'line' };
+
+/** Everything a guide can begin with. A text cannot be empty, also not in a translation. A picture can be missing. */
+const beginnings: { name: string; blocks: Block[] }[] = [
+  { name: 'a heading', blocks: [wide] },
+  { name: 'a text', blocks: [{ type: 'text', id: 'body', text: 'W'.repeat(200) }] },
+  { name: 'a picture', blocks: [picture(PICTURE), wide] },
+  { name: 'a thin picture', blocks: [picture(THIN), wide] },
+  { name: 'a missing picture', blocks: [picture(NO_PICTURE), press('go', 'Go')] },
+  { name: 'a missing picture with a long description', blocks: [picture(NO_PICTURE, 'What the picture shows, in many words. '.repeat(4))] },
+  { name: 'a video', blocks: [{ type: 'video', id: 'video', url: 'https://youtu.be/M7lc1UVf-VE' }, wide] },
+  { name: 'one button', blocks: [press('go', 'Go')] },
+  { name: 'buttons that wrap', blocks: ['Open the settings of your workspace', 'Read what is new in this version', 'Later'].map((label, n) => press(`b${n}`, label)) },
+  { name: 'a divider', blocks: [line, wide] },
+  { name: 'several dividers', blocks: [line, { ...line, id: 'second' }, { ...line, id: 'third' }, press('go', 'Go')] },
+];
+
+/** The text with the page and against it, for both directions of the page. */
+const arabic = (translations: string[]) =>
+  ({ main: { code: 'ar', direction: 'rtl' }, translations: translations.map((code) => ({ code, direction: 'ltr', texts: {} })) }) as Release['languages'];
+const directions = [
+  { path: '/projects', languages: release.languages },
+  { path: '/ar', languages: release.languages },
+  { path: '/ar', languages: arabic([]) },
+  { path: '/projects', languages: arabic(['en']) },
+];
+
+const holders: { name: string; flow: (content: Block[]) => Flow }[] = [
+  { name: 'a message', flow: (content) => announcement('page_load', { ...modal, blocks: content }) },
+  { name: 'a tour', flow: (content) => ready(flowOf('tour'), 'page_load', { steps: [{ id: 'news', placement: 'center', size: 'medium', dim: true, advance: { type: 'button' }, onMissing: 'wait', blocks: content }] }) },
+  { name: 'a tip', flow: (content) => ready(flowOf('hotspot'), 'page_load', { hotspots: [{ ...hotspot('page_load').content.hotspots[0]!, blocks: content }] }) },
+];
+
+/** A survey begins with the title of a question, or with its thank-you. */
+const question = (title: string) => ready(flowOf('survey'), 'page_load', { questions: [{ id: 'q', type: 'text', title, required: false }], thankYou: 'W'.repeat(200) });
+const cases = [
+  ...holders.flatMap((holder) => beginnings.map(({ name, blocks }) => ({ name: `${holder.name} that begins with ${name}`, flow: holder.flow(blocks) }))),
+  { name: 'a survey question', flow: question('W'.repeat(60)) },
+  { name: 'the thank-you of a survey', flow: question('Anything else?') },
+];
+
+for (const { name, flow } of cases) {
+  test(`nothing of ${name} is under the close button`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    // Each round starts as a first visit.
+    await page.addInitScript(() => (localStorage.clear(), sessionStorage.clear()));
+    await page.route(PICTURE, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"/>' }));
+    await page.route(THIN, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="4"/>' }));
+    await page.route(NO_PICTURE, (route) => route.fulfill({ status: 404, body: '' }));
+    await page.route('https://www.youtube-nocookie.com/**', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+    let languages = release.languages;
+    await page.route('**/release.json*', (route) => route.fulfill({ json: { ...release, languages, frequency: {}, flows: [flow] }, headers: { 'access-control-allow-origin': '*' } }));
+    for (const [n, direction] of directions.entries()) {
+      languages = direction.languages;
+      await page.setViewportSize(sizes[0]!.viewport);
+      await page.goto(direction.path);
+      if (flow.type === 'hotspot') await overlay(page).locator('.beacon').click();
+      const card = overlay(page).getByRole('dialog');
+      if (name === 'the thank-you of a survey') await card.locator('button[type=submit]').click();
+      await expect(card.locator('.close')).toBeVisible();
+      await expect.poll(() => card.evaluate((element) => [...element.querySelectorAll('img')].every((img) => img.complete))).toBe(true);
+      // The open card follows the size of the window.
+      for (const { viewport } of sizes) {
+        await page.setViewportSize(viewport);
+        await expect.poll(async () => (await card.boundingBox())!.width).toBeLessThanOrEqual(viewport.width);
+        expect.soft(await covered(card), `${viewport.width}px, direction ${n}`).toEqual([]);
+      }
+    }
+  });
 }
 
 /** The same as above, where a long heading and text take several lines. */
