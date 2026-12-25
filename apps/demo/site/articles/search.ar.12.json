@@ -1,0 +1,14 @@
+{
+  "items": [
+    {
+      "id": "first-project",
+      "title": "أنشئ أول مشروع لك",
+      "words": "قبل أن تبدأ يضم المشروع عمل فريق واحد اضغط على مشروع جديد اختر اسمًا"
+    },
+    {
+      "id": "invite-people",
+      "title": "Invite people",
+      "words": "open team in the settings and press invite a teammate they get an email with link"
+    }
+  ]
+}

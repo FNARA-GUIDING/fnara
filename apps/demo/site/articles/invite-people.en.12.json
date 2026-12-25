@@ -1,0 +1,11 @@
+{
+  "id": "invite-people",
+  "title": "Invite people",
+  "blocks": [
+    {
+      "type": "text",
+      "id": "body",
+      "text": "Open Team in the settings and press Invite a teammate. They get an email with a link."
+    }
+  ]
+}

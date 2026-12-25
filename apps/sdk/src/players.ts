@@ -35,6 +35,10 @@ export interface PlayerContext {
   itemClicked(itemId: string): void;
   /** Resource center only. Loads what its button opens. Undefined when this SDK does not know where the files are. */
   loadPanel(): Promise<typeof createPanel | undefined>;
+  /** Resource center only. An article was opened. */
+  articleViewed(articleId: string): void;
+  /** Resource center only. Tells whether an article helped. False: it did not arrive. Missing: there is no API to tell. */
+  rateArticle?: ((answer: { articleId: string; helpful: boolean }) => Promise<boolean>) | undefined;
   /** The flow ended by itself. The core forgets it and does not call `stop`. */
   ended(): void;
 }

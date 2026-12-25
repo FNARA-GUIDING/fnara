@@ -17,8 +17,10 @@ export function sectionsOf(release: Release, { content }: ResourceCenterFlow): R
         return section.items.length ? [section] : [];
       case 'contact':
         return [section];
+      case 'articles':
+        return release.articles.items.length ? [section] : [];
       default:
-        // Articles and updates are not built yet (#32).
+        // Updates are not built yet (#32).
         return [];
     }
   });
