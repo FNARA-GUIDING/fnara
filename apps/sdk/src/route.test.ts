@@ -2,7 +2,13 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { watchRoute } from './route.js';
 
 const onChange = vi.fn();
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+/**
+ * After the checks that `watchRoute` has queued: timers of the same delay run in the order they were set. A timer with a
+ * longer delay can overtake a check on a busy machine.
+ */
+const settle = () => new Promise((resolve) => setTimeout(resolve));
+/** A hash change and going back tell the page later. `watchRoute` listens first, so its check is queued by then. */
+const heard = (type: 'hashchange' | 'popstate') => new Promise((resolve) => addEventListener(type, resolve, { once: true }));
 
 // Once per page, as in the core: there is no undo.
 beforeAll(() => watchRoute(onChange));
@@ -13,12 +19,19 @@ beforeEach(async () => {
 });
 
 describe('watchRoute', () => {
-  it.each<[string, () => void]>([
+  it.each<[string, () => unknown]>([
     ['pushState', () => history.pushState(null, '', '/a')],
     ['replaceState', () => history.replaceState(null, '', '/b')],
-    ['a hash change', () => void (location.hash = 'c')],
+    [
+      'a hash change',
+      () => {
+        const changed = heard('hashchange');
+        location.hash = 'c';
+        return changed;
+      },
+    ],
   ])('sees %s once', async (_, go) => {
-    go();
+    await go();
     await settle();
     expect(onChange).toHaveBeenCalledOnce();
   });
@@ -26,8 +39,11 @@ describe('watchRoute', () => {
   it('sees the back button', async () => {
     history.pushState(null, '', '/a');
     await settle();
+    const back = heard('popstate');
     history.back();
-    await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+    await back;
+    await settle();
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 
   it('sees the back button when the page froze its history', async () => {
@@ -39,8 +55,11 @@ describe('watchRoute', () => {
     frozen.mockRestore();
     history.pushState(null, '', '/a');
     history.pushState(null, '', '/b');
+    const back = heard('popstate');
     history.back();
-    await vi.waitFor(() => expect(onBack).toHaveBeenCalledOnce());
+    await back;
+    await settle();
+    expect(onBack).toHaveBeenCalledOnce();
   });
 
   it('does not count the same address', async () => {

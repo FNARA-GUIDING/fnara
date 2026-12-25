@@ -9,6 +9,17 @@ const signInByForm = async (page: Page) => {
   await page.keyboard.press('Enter');
 };
 
+/**
+ * The top bar asks for the waiting changes beside the page. Wait for that answer before taking the sign-in or the
+ * access away: a late one would act on it by itself, and the link that the test is about to press would be gone.
+ */
+const changesAnswered = (page: Page) => expect(page.getByRole('link', { name: 'All changes are live' })).toBeVisible();
+/** The same for the Overview, which asks more: the setup steps need its numbers, the guides and the people. */
+const overviewAnswered = async (page: Page) => {
+  await changesAnswered(page);
+  await expect(page.getByRole('heading', { name: 'Set up Fnara' })).toBeVisible();
+};
+
 test('a new account names its first workspace and is in it, by keyboard', async ({ page }) => {
   const backend = await new Backend().signIn(page);
   backend.workspaces = [];
@@ -90,7 +101,7 @@ test('a link to a workspace without access says so, and offers a way on', async 
 test('somebody who is removed from the workspace while it is open is told', async ({ page }) => {
   const backend = await new Backend().signIn(page);
   await page.goto(at(tidemark));
-  await expect(heading(page, 'Overview')).toBeVisible();
+  await overviewAnswered(page);
   backend.workspaces = [staging];
   await page.getByRole('link', { name: 'Guides' }).click();
   await expect(heading(page, 'You have no access to this workspace')).toBeVisible();
@@ -184,7 +195,7 @@ test('sign out, and the next person starts at the beginning', async ({ page }) =
 test('when the sign-in has ended, signing in again leads back', async ({ page }) => {
   const backend = await new Backend().signIn(page);
   await page.goto(at(tidemark));
-  await expect(heading(page, 'Overview')).toBeVisible();
+  await overviewAnswered(page);
   backend.signedOut = true;
   await page.getByRole('link', { name: 'Guides' }).click();
   await expect(page).toHaveURL(/\/signin\?returnUrl=/);
@@ -218,6 +229,7 @@ for (const [how, leave, ended] of [
     const release = await holdSigninPage(page);
     await page.goto(at(tidemark, 'settings'));
     await expect(heading(page, 'Settings')).toBeVisible();
+    await changesAnswered(page);
     backend.signedOut = ended;
     await leave(page);
     await expect(page.getByText('Loading…')).toBeVisible();
