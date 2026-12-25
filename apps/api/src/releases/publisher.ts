@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { FlowType, ItemProblems, PublishResult } from '@fnara/contracts';
 import { type LiveArticle, loadVersions } from '../articles/article-files.js';
-import type { ContentKind } from '../content/items.js';
+import { type ContentKind, PUBLISHED_REVISION } from '../content/items.js';
 import { Database, type Queryable } from '../database.js';
 import { ApiError } from '../http/api-error.js';
 import { Storage } from '../storage.js';
@@ -100,7 +100,7 @@ async function goLive(tx: Queryable, projectId: string, accountId: string, ids: 
        from content_items i left join texts t on t.item_id = i.id left join content_versions live on live.id = i.live_version_id
          left join product_updates p on p.id = i.id
        where i.project_id = $1 and i.id = any($2::uuid[])
-         and (live.draft_revision, live.translations) is distinct from (i.draft_revision, coalesce(t.translations, '{}'))
+         and (live.id is null or (${PUBLISHED_REVISION('live')}, live.translations) is distinct from (i.draft_revision, coalesce(t.translations, '{}')))
        returning id, item_id
      )
      update content_items i set stage = 'published', live_version_id = coalesce((select id from added where item_id = i.id), i.live_version_id)
