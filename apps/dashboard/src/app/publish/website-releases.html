@@ -19,7 +19,7 @@
           <!-- `aria-disabled`, so that it keeps the focus while it asks. -->
           <div class="mt-3">
             <button pButton type="button" size="small" severity="secondary" class="aria-disabled:cursor-default aria-disabled:opacity-60" [attr.aria-disabled]="retrying() ? true : null" (click)="retry()">
-              Try again
+              {{ retrying() ? 'Trying…' : 'Try again' }}
             </button>
           </div>
           @if (retryProblem()) {

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, linkedSignal, signal, viewChild } from '@angular/core';
 import type { ReleaseInfo } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { Api } from '../core/api/api';
@@ -31,10 +31,11 @@ export class WebsiteReleases {
   protected readonly ago = ago;
   protected readonly dateTime = dateTime;
   protected readonly retrying = signal(false);
-  protected readonly retryProblem = signal('');
 
   private readonly all = computed(() => this.watch.releases()?.releases ?? []);
   protected readonly live = computed(() => this.all().find(({ isLive }) => isLive));
+  /** About the last press, so a newer release ends it. */
+  protected readonly retryProblem = linkedSignal({ source: () => this.all()[0]?.number, computation: () => '' });
   /** The newest one, when it is not there yet. */
   protected readonly pending = computed(() => this.newest((state) => state === 'queued' || state === 'building'));
   protected readonly failed = computed(() => this.newest((state) => state === 'failed'));
@@ -53,7 +54,6 @@ export class WebsiteReleases {
     try {
       await this.api.post(this.current.apiPath('/releases'), undefined, { timeout: SAVE_TIMEOUT_MS });
       await this.watch.refresh();
-      this.top()?.nativeElement.focus();
     } catch (error) {
       this.retryProblem.set(failureMessage(error));
       // It may have been asked for all the same.

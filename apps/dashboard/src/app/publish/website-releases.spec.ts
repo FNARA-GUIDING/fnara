@@ -6,9 +6,9 @@ import { CurrentWorkspace } from '../core/workspaces/current-workspace';
 import { ReleaseWatch } from './release-watch';
 import { WebsiteReleases } from './website-releases';
 
-const releases = (state: string) => ({
+const releases = (state: string, number = 1) => ({
   pointerUrl: '',
-  releases: [{ number: 1, state, isLive: false, requestedAt: '2026-01-01T00:00:00Z', requestedBy: null, finishedAt: null, error: null }],
+  releases: [{ number, state, isLive: false, requestedAt: '2026-01-01T00:00:00Z', requestedBy: null, finishedAt: null, error: null }],
 });
 const unreachable = new ApiFailure({ code: 'unreachable', message: 'No answer.', fields: [] });
 
@@ -39,7 +39,7 @@ describe('WebsiteReleases', () => {
     };
     await later();
     const button = (name: string) => [...element.querySelectorAll('button')].find((one) => one.textContent.trim() === name);
-    return { watch, later, button, heading: element.querySelector('h3') };
+    return { watch, later, button, heading: element.querySelector('h3'), text: () => element.textContent };
   }
 
   it('gives "Try again" on a failed release a time limit, and looks again when it fails', async () => {
@@ -51,6 +51,39 @@ describe('WebsiteReleases', () => {
     await later();
     expect(post).toHaveBeenCalledWith('/releases', undefined, { timeout: 15_000 });
     expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that it is trying, and leaves the focus where the person went meanwhile', async () => {
+    get.mockResolvedValue(releases('failed'));
+    let answer = () => {};
+    post.mockReturnValue(new Promise<void>((done) => (answer = done)));
+    const { button, later } = await show();
+    button('Try again')!.focus();
+    button('Try again')!.click();
+    await later();
+    expect(button('Trying…')).toBeDefined();
+    const elsewhere = document.body.appendChild(document.createElement('input'));
+    elsewhere.focus();
+    get.mockResolvedValue(releases('queued', 2));
+    answer();
+    await later();
+    expect(button('Trying…')).toBeUndefined();
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+
+  it('forgets why a press did not work when a newer release arrives', async () => {
+    get.mockResolvedValue(releases('failed'));
+    post.mockRejectedValue(unreachable);
+    const { watch, button, later, text } = await show();
+    button('Try again')!.click();
+    await later();
+    expect(text()).toContain('No answer.');
+    get.mockResolvedValue(releases('failed', 2));
+    await watch.refresh();
+    await later();
+    expect(text()).toContain('Release 2 failed.');
+    expect(text()).not.toContain('No answer.');
   });
 
   it('keeps the focus in the panel when an automatic retry takes the button away', async () => {
