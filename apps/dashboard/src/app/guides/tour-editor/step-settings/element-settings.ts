@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import type { ElementTarget, TourStep } from '@fnara/contracts';
 import { ElementInput, noElement } from '../../../ui/element-input/element-input';
 import type { StepChange } from '../steps';
@@ -30,6 +30,8 @@ export class ElementSettings {
 
   protected readonly sides = Object.entries(SIDES);
   protected readonly sizes = Object.entries(SIZES);
+  /** One side of the element, which may have no room for the card. */
+  protected readonly hasSide = computed(() => !['auto', 'center'].includes(this.step().placement));
 
   protected pointAt(what: 'element' | 'nothing'): void {
     this.changed.emit((step) => {

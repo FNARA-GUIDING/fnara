@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, model } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, input, model } from '@angular/core';
 import type { ElementTarget, Selector } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
@@ -40,6 +40,9 @@ export class ElementInput {
   /** For the ids of the fields. */
   readonly name = input.required<string>();
 
+  private readonly injector = inject(Injector);
+  private readonly host: HTMLElement = inject(ElementRef).nativeElement;
+
   protected readonly findBy = FIND_BY;
   /** An element that was picked on the page has several selectors: it is shown, not taken apart. */
   protected readonly picked = computed(() => {
@@ -63,5 +66,7 @@ export class ElementInput {
 
   protected forget(): void {
     this.target.set(noElement());
+    // The pressed button is gone. The focus goes on to where the other element is written.
+    afterNextRender(() => this.host.querySelector('input')?.focus(), { injector: this.injector });
   }
 }

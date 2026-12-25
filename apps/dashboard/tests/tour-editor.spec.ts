@@ -760,7 +760,7 @@ test('what cannot be published is said in the words of the check, until it is pu
 });
 
 test('a number that cannot be saved stays in its field, and goes to no other step', async ({ page }) => {
-  const backend = await open(page, { ...three(), steps: [{ ...structuredClone(rich), id: 'a' }, { ...structuredClone(rich), id: 'b' }] });
+  const backend = await open(page, { ...three(), steps: [{ ...structuredClone(rich), id: 'a' }, { ...structuredClone(rich), id: 'b' }, plain('c', 'Never typed')] });
   const length = byId(page, 'step-length');
   for (const wrong of ['', '0', '501', '2.5', 'x']) {
     await length.fill(wrong);
@@ -775,12 +775,11 @@ test('a number that cannot be saved stays in its field, and goes to no other ste
   await length.fill('500');
   await expect.poll(() => backend.steps()[1]!.advance).toEqual({ type: 'input', minLength: 500 });
   expect(first(backend).advance).toEqual({ type: 'input', minLength: 3 });
-  // Nor is the number of one step brought back in another.
+  // The 500 of the second step comes back there, and not in a step that never had typing.
   await pick(page, 'The tour moves on', 'With a button of the card');
-  await choose(rows(page).first());
-  await pick(page, 'The tour moves on', 'With a button of the card');
+  await choose(rows(page).nth(2));
   await pick(page, 'The tour moves on', 'When they type in the element');
-  await expect(length).toHaveValue('3');
+  await expect(length).toHaveValue('1');
 });
 
 test('two changes before the page is drawn are both kept', async ({ page }) => {
@@ -800,7 +799,7 @@ test('two changes before the page is drawn are both kept', async ({ page }) => {
     const size = at<HTMLSelectElement>('step-size');
     size.value = 'large';
     size.dispatchEvent(new Event('change'));
-    document.querySelector<HTMLInputElement>('[aria-describedby="step-dim-hint"]')!.click();
+    at<HTMLInputElement>('step-dim').click();
   });
   await expect
     .poll(() => first(backend))
@@ -845,4 +844,55 @@ test('the text of an element that reads from right to left does so in its field'
   await pick(page, 'Find the element by', 'Text');
   await byId(page, 'step-element').fill('رحلة جديدة');
   await expect(byId(page, 'step-element')).toHaveCSS('direction', 'rtl');
+});
+
+test('what was switched off in a replaced draft does not come back into the new one', async ({ page }) => {
+  const backend = await open(page);
+  await choose(rows(page).nth(1));
+  await pick(page, 'Skip this step', 'Never');
+  await pick(page, 'The tour moves on', 'With a button of the card');
+  await pick(page, 'Points at', 'No element');
+  await expect.poll(() => backend.steps()[1]).not.toHaveProperty('element');
+  // A teammate saved the same step without any of it in the meantime.
+  Object.assign(backend.guides[0]!, { revision: 9, draft: { targeting, content: { ...three(), steps: [three().steps[0], plain('step-two', 'Theirs')] } } });
+  await pick(page, 'Size of the card', 'Small');
+  await page.getByRole('button', { name: 'Load their version' }).click();
+  await expect(rows(page)).toHaveCount(2);
+  await choose(rows(page).nth(1));
+
+  await pick(page, 'Points at', 'An element on the page');
+  await expect(byId(page, 'step-element')).toHaveValue('');
+  await expect(page.getByLabel('Side of the element')).toHaveValue('auto');
+  await expect(page.getByLabel('Open something first')).toHaveValue('none');
+  await pick(page, 'The tour moves on', 'When they type in the element');
+  await expect(byId(page, 'step-length')).toHaveValue('1');
+});
+
+test('a side without an element is said once', async ({ page }) => {
+  await open(page, { ...three(), steps: [{ ...plain('a', 'Welcome'), placement: 'top' }] });
+  await expect(page.getByText(NEEDS_ELEMENT)).toHaveCount(1);
+  await expect(page.getByLabel('Points at')).toHaveAccessibleDescription(NEEDS_ELEMENT);
+});
+
+test('progress and Back are outside of the step', async ({ page }) => {
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page);
+    await expect(page.getByRole('group', { name: 'Step 1 of 3' }).getByLabel('Size of the card')).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Step 1 of 3' }).getByRole('checkbox', { name: 'Back button' })).toHaveCount(0);
+    await expect(check(page, 'Back button')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+});
+
+test('another element is chosen by keyboard, and the focus goes to where it is written', async ({ page }) => {
+  const picked = { selectors: [{ kind: 'role' as const, value: 'button', name: 'New trip' }], grade: 'stable' as const };
+  const backend = await open(page, { ...three(), steps: [{ ...plain('a', 'Welcome'), element: picked, reveal: { action: 'click', element: picked } }] });
+  await expect(button(page, 'Choose another element: Element')).toBeVisible();
+  await button(page, 'Choose another element: What to open').press('Enter');
+  await expect(byId(page, 'step-reveal-element')).toBeFocused();
+  await button(page, 'Choose another element: Element').press('Enter');
+  await expect(byId(page, 'step-element')).toBeFocused();
+  await page.keyboard.type('#new');
+  await expect.poll(() => first(backend).element?.selectors).toEqual([{ kind: 'css', value: '#new' }]);
 });

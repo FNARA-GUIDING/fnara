@@ -9,7 +9,7 @@ import type { Kept, StepProblems } from './step-settings.types';
 const WAYS: Record<StepAdvance['type'], { label: string; hint: string }> = {
   button: { label: 'With a button of the card', hint: 'They press a button in the card.' },
   click: { label: 'When they click the element', hint: 'A click or a tap on the element.' },
-  hover: { label: 'When they point at the element', hint: 'The mouse rests on it, or the keyboard goes to it, for half a second. A click or a tap counts too.' },
+  hover: { label: 'When they point at the element', hint: 'The mouse goes over it, or the keyboard moves to it. In the first half second after the card shows, this does not count. A click or a tap counts too.' },
   input: {
     label: 'When they type in the element',
     hint: 'The element is a text field, or has one inside. They go on when they pause, press Enter or leave the field. What they type is not kept.',
@@ -34,7 +34,8 @@ export class AdvanceSettings {
 
   protected readonly ways = Object.entries(WAYS);
   protected readonly hint = computed(() => WAYS[this.step().advance.type].hint);
-  protected readonly problem = computed(() => [this.problems().element, this.step().advance.type === 'button' ? this.problems().blocks : undefined].filter(Boolean));
+  /** With a button, what is wrong about the element is said where the element is chosen. */
+  protected readonly problem = computed(() => (this.step().advance.type === 'button' ? this.problems().blocks : this.problems().element));
   /** As it is in the field, also while it is no number the draft can hold. */
   protected readonly length = linkedSignal(() => {
     const { advance } = this.step();

@@ -7,8 +7,13 @@ import type { Kept } from './step-settings.types';
 /** The words follow what the tour player of the SDK does (`tour.ts`). */
 const MISSING: Record<TourStep['onMissing'], { label: string; hint: string }> = {
   wait: { label: 'Wait, then go to the next step', hint: 'Waits up to 15 seconds. Then the step is passed over. When it is the last one, the tour stops and does not count as completed.' },
-  skip: { label: 'Go to the next step at once', hint: 'Right after a click or a new page it still waits a second.' },
+  skip: { label: 'Go to the next step at once', hint: 'After a click, a new page or opening something, it still waits a second. On the last step the tour stops, not completed.' },
   center: { label: 'Show the card in the middle', hint: 'Waits 3 seconds. Then the card shows in the middle of the window.' },
+};
+
+const REVEAL_HINTS: Record<NonNullable<TourStep['reveal']>['action'], string> = {
+  hover: 'For a closed menu or tab. A menu that opens with CSS :hover alone does not open.',
+  click: 'For a closed menu or tab. Clicked only while the element cannot be seen.',
 };
 
 /** For an element that is not there: what may open it first, and what happens when it does not come. */
@@ -27,6 +32,10 @@ export class MissingSettings {
 
   protected readonly options = Object.entries(MISSING);
   protected readonly hint = computed(() => MISSING[this.step().onMissing].hint);
+  protected readonly revealHint = computed(() => {
+    const { reveal } = this.step();
+    return reveal && REVEAL_HINTS[reveal.action];
+  });
 
   protected setMissing(onMissing: TourStep['onMissing']): void {
     this.changed.emit(() => ({ onMissing }));

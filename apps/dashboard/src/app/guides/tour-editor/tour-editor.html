@@ -54,12 +54,12 @@
     </div>
   </app-panel>
 
-  <div frameSide class="grid min-w-0 gap-5">
-    @if (selected(); as step) {
-      <app-step-settings [step]="step" (changed)="editStep(step.id, $event)" />
-    }
-    <app-tour-settings [showProgress]="!!content()?.showProgress" [showBack]="!!content()?.showBack" (changed)="editTour($event)" />
-  </div>
+  <!-- Under the list: it is not of the step that is chosen. -->
+  <app-tour-settings frameList class="mt-5" [showProgress]="!!content()?.showProgress" [showBack]="!!content()?.showBack" (changed)="editTour($event)" />
+
+  @if (selected(); as step) {
+    <app-step-settings frameSide [step]="step" [version]="editor.draftReplaced()" (changed)="editStep(step.id, $event)" />
+  }
 
   @if (selected(); as step) {
     <app-panel [heading]="'Step ' + (index() + 1) + ' of ' + steps().length">
