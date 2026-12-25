@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, model } from '@angular/core';
 import type { PageRule } from '@fnara/contracts';
 import { pageRuleSchema } from '@fnara/contracts/schemas';
 import { ButtonModule } from 'primeng/button';
@@ -26,8 +26,8 @@ const KINDS: { op: PageRule['op']; label: string; example: string }[] = [
   host: { class: 'grid gap-4' },
 })
 export class PageRules {
-  readonly rules = input.required<PageRule[]>();
-  readonly changed = output<PageRule[]>();
+  /** A model, so that the next event builds on this one also when the page was not drawn in between. */
+  readonly rules = model.required<PageRule[]>();
 
   protected readonly kinds = KINDS;
   protected readonly maxRules = MAX_RULES;
@@ -42,14 +42,14 @@ export class PageRules {
 
   protected add(): void {
     // Another page is what most people mean by a second rule.
-    this.changed.emit([...this.rules(), { op: 'path_starts_with', value: '', join: 'or' }]);
+    this.rules.set([...this.rules(), { op: 'path_starts_with', value: '', join: 'or' }]);
   }
 
   protected change(index: number, change: Partial<PageRule>): void {
-    this.changed.emit(this.rules().map((rule, at) => (at === index ? { ...rule, ...change } : rule)));
+    this.rules.set(this.rules().map((rule, at) => (at === index ? { ...rule, ...change } : rule)));
   }
 
   protected remove(index: number): void {
-    this.changed.emit(this.rules().filter((_, at) => at !== index));
+    this.rules.set(this.rules().filter((_, at) => at !== index));
   }
 }

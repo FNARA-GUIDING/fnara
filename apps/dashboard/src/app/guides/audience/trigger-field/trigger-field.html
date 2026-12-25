@@ -21,7 +21,7 @@
         placeholder="trip_saved"
         aria-describedby="trigger-event-hint"
         [value]="trigger.name"
-        (input)="changed.emit({ type: 'event', name: event.value })"
+        (input)="name(event.value)"
       />
       <datalist id="known-events">
         @for (known of events(); track known.name) {

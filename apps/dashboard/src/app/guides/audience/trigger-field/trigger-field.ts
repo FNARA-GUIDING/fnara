@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, model } from '@angular/core';
 import type { ElementTarget, EventDefinition, Trigger } from '@fnara/contracts';
 import { InputTextModule } from 'primeng/inputtext';
 import { ElementInput, noElement } from '../../../ui/element-input/element-input';
@@ -20,10 +20,10 @@ const KINDS: Record<Trigger['type'], string> = {
   host: { class: 'grid gap-4' },
 })
 export class TriggerField {
-  readonly trigger = input.required<Trigger>();
+  /** A model, so that the next event builds on this one also when the page was not drawn in between. */
+  readonly trigger = model.required<Trigger>();
   /** What the site has sent, to choose from. */
   readonly events = input.required<EventDefinition[]>();
-  readonly changed = output<Trigger>();
 
   protected readonly kinds = Object.entries(KINDS);
   protected readonly isNewEvent = computed(() => {
@@ -36,13 +36,19 @@ export class TriggerField {
   });
 
   protected choose(type: Trigger['type']): void {
-    if (type === 'event') this.changed.emit({ type, name: '' });
-    else if (type === 'click' || type === 'element') this.changed.emit({ type, element: this.element() ?? noElement() });
-    else this.changed.emit({ type });
+    if (type === 'event') this.trigger.set({ type, name: '' });
+    else if (type === 'click' || type === 'element') this.trigger.set({ type, element: this.element() ?? noElement() });
+    else this.trigger.set({ type });
   }
 
+  /** A key can still reach the field of a trigger that was just changed, before the page has removed it. */
+  protected name(name: string): void {
+    if (this.trigger().type === 'event') this.trigger.set({ type: 'event', name });
+  }
+
+  /** On the latest trigger: the element field can belong to one that was just changed. */
   protected setElement(element: ElementTarget): void {
     const { type } = this.trigger();
-    if (type === 'click' || type === 'element') this.changed.emit({ type, element });
+    if (type === 'click' || type === 'element') this.trigger.set({ type, element });
   }
 }

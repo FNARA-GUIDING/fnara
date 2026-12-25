@@ -896,3 +896,46 @@ test('another element is chosen by keyboard, and the focus goes to where it is w
   await page.keyboard.type('#new');
   await expect.poll(() => first(backend).element?.selectors).toEqual([{ kind: 'css', value: '#new' }]);
 });
+
+test('a key into the field of an element that was just taken away, or of another step, changes nothing else', async ({ page }) => {
+  const errors: Error[] = [];
+  page.on('pageerror', (error) => errors.push(error));
+  const backend = await open(page, { ...three(), steps: [{ ...structuredClone(rich), id: 'a' }, plain('b', 'Other')] });
+  /** Changes a list and types into a field in one go, as on a busy page: the field is still there. */
+  const chooseAndType = (list: string, value: string, field: string) =>
+    page.evaluate(
+      ({ list, value, field }) => {
+        const select = document.getElementById(list) as HTMLSelectElement;
+        const input = document.getElementById(field) as HTMLInputElement;
+        select.value = value;
+        select.dispatchEvent(new Event('change'));
+        input.value = 'late';
+        input.dispatchEvent(new Event('input'));
+      },
+      { list, value, field },
+    );
+
+  await chooseAndType('step-skip', 'never', 'step-skip-element');
+  await expect(byId(page, 'step-skip-element')).toHaveCount(0);
+  await chooseAndType('step-reveal', 'none', 'step-reveal-element');
+  await expect(byId(page, 'step-reveal-element')).toHaveCount(0);
+  await chooseAndType('step-points', 'nothing', 'step-element');
+  await expect(byId(page, 'step-element')).toHaveCount(0);
+  await expect.poll(() => first(backend).element).toBeUndefined();
+  expect(first(backend)).not.toHaveProperty('skipWhen');
+  expect(first(backend)).not.toHaveProperty('reveal');
+
+  // Another step is chosen, and the key comes before it is drawn: it was typed into the step that was on the page.
+  await pick(page, 'Points at', 'An element on the page');
+  await page.evaluate(() => {
+    const input = document.getElementById('step-element') as HTMLInputElement;
+    document.querySelectorAll<HTMLElement>('app-tour-editor [data-step]')[1]!.click();
+    input.value = 'late';
+    input.dispatchEvent(new Event('input'));
+  });
+  await expect(rows(page).nth(1)).toHaveAttribute('aria-current', 'step');
+  await expect.poll(() => first(backend).element?.selectors[0]?.value).toBe('late');
+  expect(backend.steps()[1]).toEqual(plain('b', 'Other'));
+  await expect(byId(page, 'step-element')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
