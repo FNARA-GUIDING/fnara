@@ -1,0 +1,80 @@
+<app-editor-frame listName="hotspots" [contentName]="contentName()">
+  <app-part-list
+    frameList
+    heading="Hotspots"
+    noun="hotspot"
+    [parts]="parts"
+    [kinds]="kinds"
+    [copy]="copy"
+    [nameOf]="nameOf"
+    [problemOf]="problemOf"
+    [max]="max"
+    [version]="editor.draftReplaced()"
+  />
+
+  @if (parts.selected(); as spot) {
+    <app-panel frameSide heading="Hotspot settings">
+      <!-- New controls for each hotspot: a key that comes just as another one is picked must not stay in a field of that one. -->
+      @for (id of [spot.id]; track id) {
+        <div class="grid gap-4">
+          <app-element-input name="hotspot" [target]="spot.element" (targetChange)="parts.edit(id, { element: $event })" />
+          <div class="field">
+            <label for="hotspot-side">Side of the element</label>
+            <select #side class="select" id="hotspot-side" (change)="parts.edit(id, { side: $any(side.value) })">
+              @for (entry of sides; track entry[0]) {
+                <option [value]="entry[0]" [selected]="entry[0] === spot.side">{{ entry[1] }}</option>
+              }
+            </select>
+          </div>
+          <div class="field">
+            <label for="hotspot-style">Look</label>
+            <select #look class="select" id="hotspot-style" (change)="parts.edit(id, { style: $any(look.value) })">
+              <option value="dot" [selected]="spot.style === 'dot'">Pulsing dot</option>
+              <option value="icon" [selected]="spot.style === 'icon'">Question mark</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="hotspot-open">Opens on</label>
+            <select #open class="select" id="hotspot-open" aria-describedby="hotspot-open-hint" (change)="parts.edit(id, { openOn: $any(open.value) })">
+              <option value="click" [selected]="spot.openOn === 'click'">Click</option>
+              <option value="hover" [selected]="spot.openOn === 'hover'">Hover</option>
+            </select>
+            <p class="hint" id="hotspot-open-hint">A tap and the keyboard always open it.</p>
+          </div>
+          <div class="field">
+            <label class="flex min-h-8 items-center gap-2.5">
+              <input
+                #keep
+                type="checkbox"
+                class="size-5 shrink-0 accent-primary"
+                aria-describedby="hotspot-keep-hint"
+                [checked]="spot.keepAfterOpen"
+                (change)="parts.edit(id, { keepAfterOpen: keep.checked })"
+              />
+              Keep it after it was opened
+            </label>
+            <p class="hint" id="hotspot-keep-hint">{{ spot.keepAfterOpen ? 'People can open it again.' : 'It goes away when its tip is closed.' }}</p>
+          </div>
+        </div>
+      }
+    </app-panel>
+  }
+
+  @if (parts.selected(); as spot) {
+    <app-panel [heading]="contentName()!">
+      <app-block-editor
+        [message]="spot.id + ' ' + editor.draftReplaced()"
+        [blocks]="blocks()"
+        [guides]="others.list()"
+        [guidesState]="others.state()"
+        (retryGuides)="others.retry()"
+        (blocksChange)="parts.edit(spot.id, { blocks: $event })"
+        [choosePicture]="choosePicture"
+      />
+      @if (!hasTitle()) {
+        <p class="hint mt-3">Add a title too: screen readers use it as the name of this hotspot.</p>
+      }
+    </app-panel>
+  }
+</app-editor-frame>
+<app-picture-dialog />

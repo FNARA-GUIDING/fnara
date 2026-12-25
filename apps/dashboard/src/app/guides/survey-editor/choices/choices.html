@@ -1,0 +1,28 @@
+<span class="field-label" aria-hidden="true">Choices</span>
+@for (choice of choices(); track choice.id; let index = $index) {
+  <div class="flex items-center gap-1">
+    <input
+      #label
+      pInputText
+      class="!w-auto min-w-0 flex-1"
+      [id]="'choice-' + choice.id"
+      autocomplete="off"
+      maxlength="200"
+      dir="auto"
+      [attr.aria-label]="'Choice ' + (index + 1)"
+      [value]="choice.label"
+      (input)="write(choice.id, label.value)"
+      (keydown.enter)="next(index, $event)"
+    />
+    <p-button [attr.data-up]="choice.id" size="small" severity="secondary" [text]="true" [ariaLabel]="'Move choice ' + (index + 1) + ' up'" [disabled]="index === 0" (onClick)="moveUp(index)">
+      <app-icon name="arrowUp" [size]="16" />
+    </p-button>
+    <p-button size="small" severity="danger" [text]="true" [ariaLabel]="'Remove choice ' + (index + 1)" [disabled]="choices().length <= min" (onClick)="remove(index)">
+      <app-icon name="trash" [size]="16" />
+    </p-button>
+  </div>
+}
+<p-button class="justify-self-start" size="small" severity="secondary" [disabled]="choices().length >= max" (onClick)="add()"><app-icon name="plus" [size]="16" />Add choice</p-button>
+@if (choices().length >= max) {
+  <p class="hint">A question can have {{ max }} choices at most.</p>
+}
