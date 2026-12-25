@@ -41,7 +41,7 @@ export function createTools(root: ShadowRoot, container: HTMLElement, act: (acti
   const up = add('parent', PICK.up);
   const cancel = add('cancel', PICK.cancel);
   const move = add('moveBar', PICK.barUp);
-  container.append(hint.element, element.element, grade.element, personal.element, note.element, actions);
+  container.append(hint.element, element.element, grade.element, note.element, personal.element, actions);
 
   const write = ({ element: box, text }: ReturnType<typeof line>, words: string) => {
     box.hidden = !words;

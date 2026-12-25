@@ -1,4 +1,5 @@
 import type { ElementGrade, ElementTarget, Selector } from '@fnara/contracts';
+import { isOwnHost } from './root-ids.js';
 
 /**
  * `grade` belongs to the selector that matched, so it can be lower than the grade saved with the target.
@@ -118,8 +119,7 @@ export function nameOf(el: Element, labels = labelsIn(el.getRootNode() as Root))
 export function searchRoots(root: Root): Root[] {
   const roots = [root];
   for (const el of root.querySelectorAll('*')) {
-    // On a form, `el.id` can be a field with that name.
-    if (String(el.getAttribute('id')).startsWith('fnara-')) continue;
+    if (isOwnHost(el)) continue;
     const inner = el.shadowRoot ?? (el.localName === 'iframe' && (el as HTMLIFrameElement).contentDocument);
     if (inner) roots.push(...searchRoots(inner));
   }

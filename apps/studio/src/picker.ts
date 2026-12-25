@@ -9,10 +9,12 @@ import { createOutline } from './outline.js';
 import type { SaveResult } from './session.js';
 import { describeInWords, gradeText, PICK, SAVE_MESSAGES, textWarning } from './texts.js';
 import { createTools, type Action, type Mode } from './tools.js';
-import { isGone, isOurs, isShown, kids, pointed, sibling, up } from './tree.js';
+import { isGone, isShown, kids, pointed, sibling, up } from './tree.js';
 
 /** Also follows the outlined element while the page moves by itself. */
 const FOLLOW_MS = 100;
+/** How often an equal element is looked for while the chosen one is gone: searching a large page costs. */
+const AGAIN_MS = 500;
 
 /** Stopped before the page hears them. */
 const EVENTS = [
@@ -36,7 +38,6 @@ function keepFromSite(event: Event): void {
   own?.[`on${event.type}`]?.(event);
 }
 
-const fromOurs = (event: Event) => event.composedPath().some((node) => node instanceof Element && isOurs(node));
 const targetOf = (event: Event) => {
   const [target] = event.composedPath();
   return target instanceof Element ? target : (target as Node | undefined)?.parentElement;
@@ -51,6 +52,8 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   let words = '';
   /** `current` is no longer on the page. */
   let gone = false;
+  /** When an equal element was last looked for, without finding one. */
+  let askedAt = 0;
   /** To step back down the way one came up. */
   let below: Element[] = [];
   let target: ElementTarget | undefined;
@@ -63,7 +66,10 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
     current = element;
     words = element ? describeInWords(element) : '';
     gone = false;
+    askedAt = 0;
   }
+  /** On the bar or a cover: by the bar itself, not by an id that the website can have too. */
+  const fromBar = (event: Event) => event.composedPath().includes(bar.root.host);
   /** What one cannot pick inside of. */
   const limit = () => {
     if (current?.localName === 'iframe' || current?.localName === 'frame') return PICK.frame;
@@ -75,19 +81,30 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   const tools = createTools(bar.root, bar.tools, act);
 
   function follow(): void {
-    const left = holdsPage() && !!current && isGone(current);
-    if (holdsPage() && left !== gone) return leftOrBack(left);
+    if (holdsPage() && current && (gone || isGone(current))) {
+      // A page that renders a part anew puts an equal element in its place, at once or a moment later.
+      const again = current.isConnected ? undefined : equal();
+      if (again) current = again;
+      const left = !again && isGone(current);
+      if (left !== gone) {
+        gone = left;
+        render();
+        if (gone) bar.announce(mode === 'pick' ? PICK.gone : PICK.chosenGone);
+        return;
+      }
+    }
     outline.show(holdsPage() ? current : undefined, words);
     outline.shields(holdsPage());
   }
 
-  /** A page that renders a part anew puts an equal element in its place: then that one is the chosen one. */
-  function leftOrBack(left: boolean): void {
-    const again = left && !current!.isConnected && target ? findElement(target).element : null;
-    if (again && !isGone(again)) current = again;
-    else gone = left;
-    render();
-    if (gone) bar.announce(mode === 'pick' ? PICK.gone : PICK.chosenGone);
+  /** What the finder finds for the choice, if it is called the same: a look-alike is not the chosen one. */
+  function equal(): Element | undefined {
+    if (!target || Date.now() - askedAt < AGAIN_MS) return undefined;
+    askedAt = Date.now();
+    const found = findElement(target).element;
+    if (!found || isGone(found) || describeInWords(found) !== words) return undefined;
+    askedAt = 0;
+    return found;
   }
 
   function render(): void {
@@ -123,7 +140,7 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
     mode = 'chosen';
     note = '';
     render();
-    bar.announce([PICK.chosen(words), gradeText(target), textWarning(target), limit()].join(' '));
+    bar.announce([PICK.chosen(words), gradeText(target), limit(), textWarning(target)].join(' '));
   }
 
   function choose(hit: Element): void {
@@ -218,7 +235,7 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
 
   function onPage(event: Event): void {
     if (!event.isTrusted) return;
-    if (fromOurs(event)) return keepFromSite(event);
+    if (fromBar(event)) return keepFromSite(event);
     if (!enabled) return;
     if (!holdsPage()) {
       if (event.type === 'pointermove') lastPointed = targetOf(event);
@@ -229,7 +246,9 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
     const held = event.type === 'touchstart' && hit?.matches(MOVES_BY_TOUCH);
     if ((PREVENTED.has(event.type) || held) && event.cancelable) event.preventDefault();
     if (!hit) return;
-    if (event.type === 'pointermove' || event.type === 'pointerover') point(hit);
+    // Only a pointer that moves outlines. A `pointerover` also comes when the page scrolls or changes under a resting
+    // one, and would take the outline away from where the keys put it.
+    if (event.type === 'pointermove') point(hit);
     else if (event.type === 'click') choose(hit);
     // A disabled button or field gets no click, and neither does what was held by its touch.
     else if (event.type === 'pointerup' && (hit.closest(':disabled') || ((event as PointerEvent).pointerType === 'touch' && hit.matches(MOVES_BY_TOUCH)))) {
@@ -251,7 +270,7 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
 
   function onKey(event: KeyboardEvent): void {
     if (!event.isTrusted) return;
-    const ours = fromOurs(event);
+    const ours = fromBar(event);
     // The keys of the bar are not for the site either. Its buttons still work: that is not stopped by this.
     if (ours) event.stopImmediatePropagation();
     if (!enabled) return;

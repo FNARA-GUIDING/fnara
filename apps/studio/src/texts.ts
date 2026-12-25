@@ -94,11 +94,11 @@ function pageWords({ selectors }: ElementTarget): string[] {
   return [...new Set(words)];
 }
 
-/** Says when a pick would publish words of the page, which can name a person. */
+/** Says which words of the page a pick would publish, as they can name a person. */
 export function textWarning(target: ElementTarget): string {
   const words = pageWords(target).map((word) => `“${short(word)}”`);
   return words.length
-    ? `This choice uses text on the page: ${words.join(', ')}. Anyone can read it once the guide is published, so pick something else if it names a person or is private.`
+    ? `Published with the guide: ${words.join(', ')}. Pick something else if it names a person.`
     : '';
 }
 

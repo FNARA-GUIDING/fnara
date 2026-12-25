@@ -109,12 +109,13 @@ shows guides until its next load. So a link does nothing on a website that only 
 
 **Modes.** At first the page works as usual, to reach another page or open a menu, and the session goes on after a page
 change. "Pick element" or Alt+Shift+P starts picking. The element under the pointer gets an outline with its name in
-words. A click chooses it, and Escape or "Cancel" goes back.
+words, as the pointer moves: a page that scrolls under a resting mouse leaves the outline where it is. A click chooses it, and Escape or "Cancel" goes back.
 
 **The page hears nothing while picking**, until the pick is saved or cancelled: no pointer, mouse, touch or click event,
 no focus by a press, no submit and no plain key. It also does not hear that the mouse left, so a menu that opened on
 hover stays open. A touch moves no slider, and frames and the controls of a video or audio are covered, as the browser
-acts on those by itself. Alt+Shift+P starts picking without moving the mouse or the focus.
+acts on those by itself. One that appears while picking is
+covered within about a second. Alt+Shift+P starts picking without moving the mouse or the focus.
 
 **What still reaches the website:** Tab, shortcuts with Ctrl, Alt or Meta, scrolling, and the events `pointerrawupdate`
 and `gotpointercapture`. A listener that the site's own scripts put on `window` in the capture phase before the studio
@@ -137,11 +138,12 @@ so and the page works as usual again, with "Pick again" and "End session". Nothi
 file of a published guide is public. So the choice says which words of the page it uses, to pick something else when
 they name a person or are private.
 
-**An element that leaves the page** is said, while picking and after the choice. An equal element rendered in its place
-takes over. Otherwise a chosen one can still be saved, as it was found when it was chosen. A large part of the page is
+**An element that leaves the page** is said, while picking and after the choice. An equal element with the same words
+takes over, also when it is rendered a moment later. Otherwise a chosen one can still be saved, as it was found when it
+was chosen. A large part of the page is
 named only by its kind and `aria-label`.
 
-**What cannot be picked.** The elements of the studio and of the SDK (`id` starting with `fnara-`), which the finder also
+**What cannot be picked.** The elements of the studio and of the SDK (their own shadow hosts), which the finder also
 does not count. What is inside a frame: the frame can be picked, as a whole. What a closed shadow root hides: only its
 host can be picked, and the bar says so for a custom element that looks like one. Elements in open shadow roots can. A
 modal dialog is found in open shadow roots too, not in closed ones.

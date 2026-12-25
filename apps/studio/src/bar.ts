@@ -29,7 +29,6 @@ p{margin:0;overflow-wrap:anywhere}
 .tools{flex:1 1 100%;order:1;display:grid;gap:6px}
 .tools .actions{justify-content:flex-start;margin:0}
 .element,.grade{font-weight:600}
-.personal{color:#8a3b00}
 .compact .label,.compact .name,.compact .time:not(.soon){display:none}
 .actions{display:flex;flex-wrap:wrap;gap:8px;order:2;margin-inline-start:auto}
 button{min-height:36px;padding:4px 14px;font:inherit;font-weight:600;color:var(--fnara-color-accent);background:var(--fnara-color-bg);border:1px solid currentColor;border-radius:8px;cursor:pointer}

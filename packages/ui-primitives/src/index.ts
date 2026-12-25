@@ -1,8 +1,9 @@
+import { madeHosts } from './root-ids.js';
 import { addStyles } from './styles.js';
 
 export { addStyles } from './styles.js';
 export { center, place, type Placed, type Rect } from './place.js';
-export { OVERLAY_ROOT_ID, BANNER_ROOT_ID } from './root-ids.js';
+export { OVERLAY_ROOT_ID, BANNER_ROOT_ID, isOwnHost } from './root-ids.js';
 export { findElement, waitForElement, type FoundElement, type WaitOptions } from './find-element.js';
 /** How an element is called, for the studio. */
 export { nameOf, roleOf } from './find-element.js';
@@ -33,5 +34,6 @@ export function ensureShadowRoot(id: string, doc: Document = document): ShadowRo
   }
   const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
   addStyles(root, tokensToCss());
+  madeHosts.add(host);
   return root;
 }

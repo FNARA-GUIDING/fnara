@@ -2,7 +2,7 @@
  * The frame around the outlined element, and the covers that keep a click out of what the page's events do not guard:
  * frames, and the controls that the browser draws on a video or audio.
  */
-import { isOurs } from './tree.js';
+import { isOwnHost } from '@fnara/ui-primitives';
 
 export const OUTLINE_CSS = `
 .outline,.shield{position:fixed;pointer-events:none}
@@ -25,7 +25,7 @@ const SEARCH_MS = 1000;
 /** Also in open shadow roots. */
 function unguardedIn(root: Document | ShadowRoot): Element[] {
   return [...root.querySelectorAll('*')].flatMap((element) => {
-    if (isOurs(element)) return [];
+    if (isOwnHost(element)) return [];
     if (element.shadowRoot) return unguardedIn(element.shadowRoot);
     return element.matches(UNGUARDED) ? [element] : [];
   });
@@ -41,7 +41,7 @@ function takesClicks(element: Element): DOMRect[] {
 
 /** What is really at a point of the window, under our own elements and also in open shadow roots. */
 export function hitTest(x: number, y: number): Element | undefined {
-  let hit = document.elementsFromPoint(x, y).find((element) => !isOurs(element));
+  let hit = document.elementsFromPoint(x, y).find((element) => !isOwnHost(element));
   for (let inner = hit; inner?.shadowRoot; ) {
     inner = inner.shadowRoot.elementsFromPoint(x, y).find((element) => element !== hit && element.getRootNode() === hit!.shadowRoot);
     if (inner) hit = inner;
