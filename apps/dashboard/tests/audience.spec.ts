@@ -334,6 +334,24 @@ test('a newer version of the rules lets go of the field that had the focus', asy
   await expect(value).toHaveValue('pro');
 });
 
+test('a newer version without the rule that was being typed in causes no error', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (message) => message.type() === 'error' && message.text().includes('TypeError') && errors.push(message.text()));
+  page.on('pageerror', (error) => errors.push(error.message));
+  const backend = await open(page, { people: { match: 'all', rules: [{ trait: 'seats', op: 'is', value: 1 }] } });
+  const theirs = backend.guides[0]!;
+  theirs.revision++;
+  theirs.draft = { ...theirs.draft, targeting: everyone };
+  await button(page, 'Add page rule').click();
+  await expect(button(page, 'Load their version')).toBeVisible();
+  const value = userRule(page, 1).getByLabel('Value');
+  // Typed and not left, so the field still owes its `change`, which comes as it is removed.
+  await value.press('5');
+  await button(page, 'Load their version').evaluate((el: HTMLElement) => el.click());
+  await expect(userRule(page, 1)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 /** The attributes are answered when the test says so. */
 const openWithLateTypes = async (page: Page, rules: PersonRules['rules'] = [], id = tour) => {
   let answer!: () => void;

@@ -130,7 +130,9 @@ export class PersonRulesField {
    * would give the rule a value that its type does not take.
    */
   private takes(index: number, kind: ValueField): boolean {
-    const rule = this.people().rules[index]!;
+    const rule = this.people().rules[index];
+    // A field that is removed with its rule still sends `change`.
+    if (!rule) return false;
     const held = this.held();
     return kind === (held?.rule === rule ? held.field : valueField(rule, this.typeOf(rule.trait)));
   }
