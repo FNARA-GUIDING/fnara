@@ -17,7 +17,7 @@
       <!-- New controls for each hotspot: a key that comes just as another one is picked must not stay in a field of that one. -->
       @for (id of [spot.id]; track id) {
         <div class="grid gap-4">
-          <app-element-input name="hotspot" [target]="spot.element" (targetChange)="parts.edit(id, { element: $event })" />
+          <app-element-input name="hotspot" [target]="element()" (targetChange)="parts.edit(id, { element: $event })" />
           <div class="field">
             <label for="hotspot-side">Side of the element</label>
             <select #side class="select" id="hotspot-side" (change)="parts.edit(id, { side: $any(side.value) })">

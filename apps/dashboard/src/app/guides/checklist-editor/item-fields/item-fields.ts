@@ -7,6 +7,7 @@ import { EventField } from '../../event-field/event-field';
 import { GuideLink } from '../../guide-link/guide-link';
 import { OtherGuides } from '../../other-guides';
 import { PageField } from '../../page-field/page-field';
+import { complete } from '../items';
 
 type Action = ChecklistItem['action'];
 type DoneWhen = ChecklistItem['doneWhen'];
@@ -28,7 +29,7 @@ const DONE_WHEN: Record<DoneWhen['type'], string> = {
   host: { class: 'grid gap-4' },
 })
 export class ItemFields {
-  readonly item = input.required<ChecklistItem>();
+  readonly item = input.required<ChecklistItem, ChecklistItem>({ transform: complete });
   readonly events = input.required<EventDefinition[]>();
   readonly changed = output<Partial<ChecklistItem>>();
 
@@ -51,8 +52,12 @@ export class ItemFields {
     const { action } = this.item();
     if (type === 'event') this.changed.emit({ doneWhen: { type, name: '' } });
     else if (type === 'element_clicked') this.changed.emit({ doneWhen: { type, element: noElement() } });
-    // Most often the guide that the item starts.
-    else if (type === 'flow_completed') this.changed.emit({ doneWhen: { type, flowId: action.type === 'start_flow' ? action.flowId : '' } });
+    else if (type === 'flow_completed') {
+      // Most often the guide that the item starts. A resource center can never be finished.
+      const flowId = action.type === 'start_flow' ? action.flowId : '';
+      const endless = this.others.all().some((guide) => guide.id === flowId && guide.type === 'resource_center');
+      this.changed.emit({ doneWhen: { type, flowId: endless ? '' : flowId } });
+    }
     else this.changed.emit({ doneWhen: { type } });
   }
 
