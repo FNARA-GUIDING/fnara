@@ -70,6 +70,31 @@ export function drawCard({ parts, size, hasElement, words, index, total, showPro
 /** The bright part around the element. */
 export const drawSpot = (dim: boolean): HTMLElement => el('div', `spot ${dim ? 'dark' : ''}`);
 
+/** The height the text of a card needs, and the sizes it was measured at. */
+const measured = new WeakMap<HTMLElement, { sizes: string; height: number }>();
+
+/**
+ * The height that the text needs. Measured only when the card or a part of its text changed size, so scrolling costs
+ * nothing. The limit of the last placing is lifted for it: under that, a scroll bar makes a picture or video narrower
+ * and so less high, and that lower height would become the next limit, and the bar would stay.
+ */
+export function heightOf(card: HTMLElement, body: HTMLElement): number {
+  const sizes = `${card.offsetWidth} ${Array.from(body.children, (part) => (part as HTMLElement).offsetHeight)}`;
+  const last = measured.get(body);
+  if (last?.sizes === sizes) return last.height;
+  const { scrollTop } = body;
+  const { maxHeight } = body.style;
+  body.style.maxHeight = '';
+  const height = body.scrollHeight;
+  body.style.maxHeight = maxHeight;
+  body.scrollTop = scrollTop;
+  measured.set(body, { sizes, height });
+  return height;
+}
+
+/** After the text of a card was changed: its parts may have the sizes they had, and need another height. */
+export const measureAgain = (body: HTMLElement) => measured.delete(body);
+
 interface Drawn {
   layer: HTMLElement;
   card: HTMLElement;
@@ -80,7 +105,7 @@ interface Drawn {
 
 /** Puts an open card next to `rect`, which is where the element is, or in the center. */
 export function placeCard({ layer, card, body, arrow, spot }: Drawn, rect: Rect | undefined, placement: TourStep['placement']): void {
-  const box = { width: card.offsetWidth, height: body.scrollHeight };
+  const box = { width: card.offsetWidth, height: heightOf(card, body) };
   const view = viewRect();
   const placed = rect && placement !== 'center' ? place(rect, box, view, placement) : undefined;
   const at = placed ?? center(box, view);

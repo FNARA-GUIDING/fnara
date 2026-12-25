@@ -275,6 +275,17 @@ describe('the preview', () => {
     expect(find('h2').textContent).toBe('Later');
   });
 
+  it('measures the text again after a change, also when no part has another size', () => {
+    // jsdom has no layout: every part is as high as before, and the text needs what is said here.
+    let needed = 100;
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(() => needed);
+    show(input([step()]));
+    expect(find('.body').style.maxHeight).toBe('100px');
+    needed = 140;
+    show(input([step({ blocks: [heading('Changed')] })]));
+    expect(find('.body').style.maxHeight).toBe('140px');
+  });
+
   it('shows nothing for a step that the flow does not have, and comes back', () => {
     show(input([step()]));
     show(input([step()], { stepId: 'gone' }));

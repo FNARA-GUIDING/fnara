@@ -10,7 +10,7 @@ import { el } from './dom.js';
 import { moveTo, rectOf, viewRect } from './geometry.js';
 import { createLayer, mountLayer, removeLayer } from './layer.js';
 import { createReader, type Reader } from './language.js';
-import { drawCard, drawSpot, placeCard } from './tour-card.js';
+import { drawCard, drawSpot, heightOf, measureAgain, placeCard } from './tour-card.js';
 
 /** `.view` is as large as the window, so a change of that size is noticed. */
 const CSS = `
@@ -113,7 +113,7 @@ function update(parent: Element, next: Element[]): void {
  */
 function clearOfCard(view: Rect, card: HTMLElement, body: HTMLElement): Rect {
   // As high as `center` will make it.
-  const above = (view.height - Math.min(body.scrollHeight, view.height - 2 * CARD_MARGIN)) / 2;
+  const above = (view.height - Math.min(heightOf(card, body), view.height - 2 * CARD_MARGIN)) / 2;
   const beside = (view.width - card.offsetWidth) / 2;
   const isAbove = above >= STAND_IN.least + 2 * CLEAR || above >= beside;
   const fit = (room: number, size: number) => Math.max(CLEAR, Math.min(size, room - 2 * CLEAR));
@@ -177,9 +177,6 @@ function hide(): void {
 function place(): void {
   const { standIn, placement, card, body } = shown!;
   let rect: Rect | undefined;
-  // Measured as in a new card: under the limit of the last draw, a scroll bar makes a picture or video smaller, and stays.
-  const { scrollTop } = body;
-  body.style.maxHeight = '';
   if (standIn) {
     const wanted = standInRect(placement, card, body);
     moveTo(standIn, wanted);
@@ -188,7 +185,6 @@ function place(): void {
     rect = rectOf(standIn);
   }
   placeCard(shown!, rect, placement);
-  body.scrollTop = scrollTop;
 }
 
 /** Adds, keeps or removes a part that is behind the card. */
@@ -258,6 +254,7 @@ export function show(input: PreviewInput): void {
     card.style.width = drawn.card.style.width;
     closer.setAttribute('aria-label', reader.words.close);
     update(body, [...drawn.body.children]);
+    measureAgain(body);
     shown.placement = step.placement;
   }
 
