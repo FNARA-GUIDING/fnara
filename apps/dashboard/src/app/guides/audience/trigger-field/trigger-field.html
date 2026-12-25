@@ -40,50 +40,8 @@
     </div>
   }
 }
-@if (picked(); as picked) {
-  <div class="field">
-    <span class="field-label">Element</span>
-    <p class="flex flex-wrap items-center gap-3">
-      <span class="wrap-anywhere">{{ picked }}</span>
-      <p-button size="small" severity="secondary" label="Choose another element" (onClick)="forget()" />
-    </p>
-  </div>
-} @else if (selector(); as selector) {
-  <div class="flex flex-wrap items-start gap-4">
-    <div class="field flex-[1_1_140px]">
-      <label for="trigger-find">Find the element by</label>
-      <select class="select" id="trigger-find" (change)="find($any($event.target).value, value.value)">
-        @for (entry of findBy; track entry.kind) {
-          <option [value]="entry.kind" [selected]="entry.kind === selector.kind">{{ entry.label }}</option>
-        }
-      </select>
-    </div>
-    <div class="field flex-[2_1_220px]">
-      <label for="trigger-element">Element</label>
-      <input
-        #value
-        pInputText
-        id="trigger-element"
-        autocomplete="off"
-        spellcheck="false"
-        maxlength="1000"
-        aria-describedby="trigger-element-hint"
-        [placeholder]="selector.example"
-        [value]="selector.value"
-        [attr.aria-invalid]="selector.wrong ? true : null"
-        (input)="write(value.value)"
-      />
-      <p [class]="selector.wrong ? 'field-error' : 'hint'" id="trigger-element-hint">
-        @if (selector.wrong) {
-          This is not a CSS selector that browsers know.
-        } @else if (!selector.value.trim()) {
-          Write how to find it. The guide cannot be published without it.
-        } @else {
-          It has to fit exactly one element on the page.
-        }
-      </p>
-    </div>
-  </div>
+@if (element(); as element) {
+  <app-element-input name="trigger" [target]="element" (targetChange)="setElement($event)" />
 }
 @if (trigger().type === 'click' || trigger().type === 'element') {
   <app-studio-pick [slot]="{ kind: 'trigger' }" [target]="$any(trigger()).element" />

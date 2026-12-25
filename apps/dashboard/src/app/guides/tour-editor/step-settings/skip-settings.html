@@ -1,0 +1,14 @@
+<div class="field">
+  <label for="step-skip">Skip this step</label>
+  <select class="select" id="step-skip" [attr.aria-describedby]="step().skipWhen ? 'step-skip-hint' : null" (change)="setSkip($any($event.target).value)">
+    <option value="never" [selected]="!step().skipWhen">Never</option>
+    <option value="present" [selected]="step().skipWhen?.is === 'present'">If an element is there</option>
+    <option value="absent" [selected]="step().skipWhen?.is === 'absent'">If an element is not there</option>
+  </select>
+  @if (step().skipWhen) {
+    <p class="hint" id="step-skip-hint">Looked at before the step shows, not when they go back to it. A skipped step counts as done.</p>
+  }
+</div>
+@if (step().skipWhen; as skipWhen) {
+  <app-element-input name="step-skip" label="Element to look for" findLabel="Find the element to look for by" [target]="skipWhen.element" (targetChange)="setElement($event)" />
+}
