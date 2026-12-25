@@ -7,13 +7,13 @@ import { describeElement, findElement } from '@fnara/ui-primitives';
 import type { Bar } from './bar.js';
 import { createOutline } from './outline.js';
 import type { SaveResult } from './session.js';
-import { describeInWords, gradeText, PICK, SAVE_MESSAGES, textWarning } from './texts.js';
+import { describeInWords, gradeText, identity, PICK, SAVE_MESSAGES, textWarning } from './texts.js';
 import { createTools, type Action, type Mode } from './tools.js';
 import { isGone, isShown, kids, pointed, sibling, up } from './tree.js';
 
 /** Also follows the outlined element while the page moves by itself. */
 const FOLLOW_MS = 100;
-/** How often an equal element is looked for while the chosen one is gone: searching a large page costs. */
+/** The least time between two searches for an element equal to the chosen one: searching a large page costs. */
 const AGAIN_MS = 500;
 
 /** Stopped before the page hears them. */
@@ -52,7 +52,9 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   let words = '';
   /** `current` is no longer on the page. */
   let gone = false;
-  /** When an equal element was last looked for, without finding one. */
+  /** What an element must share with the chosen one to take its place. */
+  let chosen: string | undefined;
+  /** When an equal element was last looked for. */
   let askedAt = 0;
   /** To step back down the way one came up. */
   let below: Element[] = [];
@@ -81,7 +83,10 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   const tools = createTools(bar.root, bar.tools, act);
 
   function follow(): void {
-    if (holdsPage() && current && (gone || isGone(current))) {
+    // A removed element is not said to be gone before it was looked for, which may have to wait: a page can replace it
+    // again and again.
+    const waits = !gone && !!target && !!current && !current.isConnected && Date.now() - askedAt < AGAIN_MS;
+    if (holdsPage() && current && !waits && (gone || isGone(current))) {
       // A page that renders a part anew puts an equal element in its place, at once or a moment later.
       const again = current.isConnected ? undefined : equal();
       if (again) current = again;
@@ -97,14 +102,12 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
     outline.shields(holdsPage());
   }
 
-  /** What the finder finds for the choice, if it is called the same: a look-alike is not the chosen one. */
+  /** What the finder finds for the choice, if it is equal to what was chosen. */
   function equal(): Element | undefined {
     if (!target || Date.now() - askedAt < AGAIN_MS) return undefined;
     askedAt = Date.now();
     const found = findElement(target).element;
-    if (!found || isGone(found) || describeInWords(found) !== words) return undefined;
-    askedAt = 0;
-    return found;
+    return found && !isGone(found) && chosen && identity(found) === chosen ? found : undefined;
   }
 
   function render(): void {
@@ -137,6 +140,7 @@ export function createPicker(bar: Bar, save: (element: StudioElement) => Promise
   function take(): void {
     if (!current || isGone(current)) return;
     target = describeElement(current);
+    chosen = identity(current);
     mode = 'chosen';
     note = '';
     render();

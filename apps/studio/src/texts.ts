@@ -132,10 +132,23 @@ const MAX_READ = 100;
 
 const short = (words: string) => (words.length > MAX_NAME ? `${words.slice(0, MAX_NAME)}…` : words);
 
+/** Then its text is not read, as that would hold the page up. */
+const isLarge = (element: Element) => element.getElementsByTagName('*').length > MAX_READ;
+
+/**
+ * What an element rendered in the place of the chosen one must share with it, as a look-alike is not the chosen one:
+ * the kind and the whole name, or for a large or nameless element the marks of its own. Nothing when it has neither,
+ * and then no element is equal to it.
+ */
+export function identity(element: Element): string | undefined {
+  const name = isLarge(element) ? '' : nameOf(element);
+  const marks = name ? [name] : ['aria-label', 'id', 'data-testid'].map((mark) => element.getAttribute(mark));
+  return marks.some(Boolean) ? JSON.stringify([roleOf(element) ?? element.localName, !!name, ...marks]) : undefined;
+}
+
 /** An element in words, such as `Button “New project”`. Its name never holds what a person typed. */
 export function describeInWords(element: Element): string {
   const kind = KINDS[roleOf(element) ?? ''] ?? KINDS[element.localName] ?? 'Element';
-  const large = element.getElementsByTagName('*').length > MAX_READ;
-  const name = large ? element.getAttribute('aria-label') : nameOf(element);
+  const name = isLarge(element) ? element.getAttribute('aria-label') : nameOf(element);
   return name ? `${kind} “${short(name)}”` : kind;
 }

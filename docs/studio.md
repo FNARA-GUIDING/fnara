@@ -102,8 +102,8 @@ the page is loaded again, so it also does when the website asks "Leave site?" an
 an earlier link is still to go on, it says that instead.
 
 **Frames.** The studio runs in the top page only. A frame that has the snippet takes no link, and while a session of
-this tab runs it shows no bar and no guides, and records nothing. A frame that loaded before the start had answered still
-shows guides until its next load. So a link does nothing on a website that only ever runs inside a frame.
+this tab runs it shows no bar and no guides, and records nothing. A frame that loaded before the start had answered
+still shows guides until its next load. So a link does nothing on a website that only ever runs inside a frame.
 
 ## Picking an element
 
@@ -114,8 +114,8 @@ words, as the pointer moves: a page that scrolls under a resting mouse leaves th
 **The page hears nothing while picking**, until the pick is saved or cancelled: no pointer, mouse, touch or click event,
 no focus by a press, no submit and no plain key. It also does not hear that the mouse left, so a menu that opened on
 hover stays open. A touch moves no slider, and frames and the controls of a video or audio are covered, as the browser
-acts on those by itself. One that appears while picking is
-covered within about a second. Alt+Shift+P starts picking without moving the mouse or the focus.
+acts on those by itself. One that appears while picking is covered within about a second. Alt+Shift+P starts picking
+without moving the mouse or the focus.
 
 **What still reaches the website:** Tab, shortcuts with Ctrl, Alt or Meta, scrolling, and the events `pointerrawupdate`
 and `gotpointercapture`. A listener that the site's own scripts put on `window` in the capture phase before the studio
@@ -134,14 +134,15 @@ each step to screen readers. The page scrolls to the outlined element.
 again" and "Up to the parent". A fragile one can be saved. One that cannot be found again cannot. After the save it says
 so and the page works as usual again, with "Pick again" and "End session". Nothing new starts while it saves.
 
-**Words of the page.** Some selectors find an element by its name or text. They are saved with the guide, and the release
-file of a published guide is public. So the choice says which words of the page it uses, to pick something else when
-they name a person or are private.
+**Words of the page.** Some selectors find an element by its name or text. They are saved with the guide, and the
+release file of a published guide is public. So the choice says which words of the page it uses, to pick something else
+when they name a person or are private.
 
-**An element that leaves the page** is said, while picking and after the choice. An equal element with the same words
-takes over, also when it is rendered a moment later. Otherwise a chosen one can still be saved, as it was found when it
-was chosen. A large part of the page is
-named only by its kind and `aria-label`.
+**An element that leaves the page** is said, while picking and after the choice. An equal element rendered in its place
+takes over: one of the same kind with the same whole name. A large part (more than 100 elements inside) and an element
+without a name are equal only by their own `aria-label`, `id` and `data-testid`: at least one of them, and all the same.
+It is looked for at once, and then at most twice a second. A chosen element with no equal can still be saved, as it was
+found when it was chosen. A large part of the page is named only by its kind and `aria-label`.
 
 **What cannot be picked.** The elements of the studio and of the SDK (their own shadow hosts), which the finder also
 does not count. What is inside a frame: the frame can be picked, as a whole. What a closed shadow root hides: only its

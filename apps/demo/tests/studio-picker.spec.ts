@@ -807,6 +807,77 @@ test('a look-alike does not take over the choice, an equal element that comes ba
   await expect(note(page)).toBeHidden();
 });
 
+test('a long name is compared as a whole, and a large part by its own marks', async ({ page, baseURL }) => {
+  await open(page, baseURL!);
+  const outline = page.locator('#fnara-studio-root .outline');
+  const slot = page.locator('article');
+  const put = (html: string) => slot.evaluate((element, markup) => (element.innerHTML = markup), html);
+  await insert(page, '<article></article>');
+  /** Chooses `first`, has `second` rendered in its place, and says whether that one took over. */
+  const takesOver = async (first: string, second: string) => {
+    await put(first);
+    await picking(page);
+    await slot.locator('> *').click({ position: { x: 3, y: 3 } });
+    await expect(button(page, 'Save')).toBeVisible();
+    await put(second);
+    // Lower than before, so that the outline of the one that is gone cannot pass for one of the new one.
+    await slot.evaluate((element) => (element.style.paddingTop = `${parseInt(element.style.paddingTop || '0') + 7}px`));
+    const at = (await slot.locator('> *').boundingBox())!.y;
+    const follows = async () => (await outline.isVisible()) && (await outline.boundingBox())?.y === at;
+    await expect.poll(async () => (await follows()) || (await note(page).isVisible())).toBe(true);
+    const took = await follows();
+    await button(page, 'Cancel').click();
+    return took;
+  };
+  const remove = (version: string) => `<button type="button" data-testid="remove">Delete the project called Alpha version number ${version}</button>`;
+  expect(await takesOver(remove('one'), remove('two'))).toBe(false);
+  expect(await takesOver(remove('one'), remove('one'))).toBe(true);
+
+  const part = (marks: string, word: string) => `<section ${marks} style="padding:8px">${`<p>${word}</p>`.repeat(120)}</section>`;
+  expect(await takesOver(part('', 'Invoice'), part('', 'Delete'))).toBe(false);
+  for (const mark of ['aria-label="Invoices"', 'id="invoices"', 'data-testid="invoices"']) {
+    expect(await takesOver(part(mark, 'Invoice'), part(mark, 'Invoice')), mark).toBe(true);
+  }
+});
+
+test('a page that replaces the chosen element all the time is searched twice a second, and at once after a quiet time', async ({ page, baseURL }) => {
+  await page.clock.install();
+  await open(page, baseURL!);
+  await insert(page, '<div class="slot"><button type="button" data-testid="alpha">Alpha</button></div>');
+  await picking(page);
+  await page.getByTestId('alpha').click();
+  await expect(button(page, 'Save')).toBeVisible();
+  // From here the clock moves only when told to.
+  await page.clock.pauseAt(Date.now() + 10_000);
+  await page.evaluate(() => {
+    const seen = { searches: 0, said: [] as string[] };
+    // The finder asks for this once in each search: the element has a test id.
+    const all = Document.prototype.querySelectorAll;
+    Document.prototype.querySelectorAll = function (this: Document, css: string) {
+      if (css === '[data-testid]') seen.searches++;
+      return all.call(this, css);
+    } as typeof all;
+    const status = document.querySelector('#fnara-studio-root')!.shadowRoot!.querySelector('[role=status]')!;
+    new MutationObserver(() => seen.said.push(status.textContent!)).observe(status, { childList: true, characterData: true, subtree: true });
+    const slot = document.querySelector('.slot')!;
+    Object.assign(window, { seen, replace: () => (slot.innerHTML += '') });
+  });
+  const seen = () => page.evaluate(() => (window as unknown as { seen: { searches: number; said: string[] } }).seen);
+
+  await page.evaluate(() => (window as unknown as { replace(): void }).replace());
+  await page.clock.runFor(100);
+  expect((await seen()).searches).toBe(1);
+  await expect(page.locator('#fnara-studio-root .outline')).toBeVisible();
+
+  await page.evaluate(() => void setInterval((window as unknown as { replace(): void }).replace, 30));
+  await page.clock.runFor(5000);
+  const { searches, said } = await seen();
+  expect(searches).toBeGreaterThan(5);
+  expect(searches).toBeLessThanOrEqual(12);
+  expect(said).toEqual([]);
+  await expect(note(page)).toBeHidden();
+});
+
 test('the files a visitor loads hold no code of the studio', async () => {
   const sdk = fileURLToPath(new URL('.', import.meta.resolve('@fnara/sdk/snippet.html')));
   const read = async (folder: string) =>
