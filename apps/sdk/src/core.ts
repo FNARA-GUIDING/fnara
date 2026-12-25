@@ -190,7 +190,10 @@ export function createCore(options: InitOptions, parts: typeof defaults = defaul
         // Another guide may have its place there by now.
         else if (placeInTour.read()?.flowId === id) placeInTour.clear();
       }),
-      opened: opened.of(id),
+      // Read each time: another tab may have opened one.
+      get opened() {
+        return opened.of(id);
+      },
       saveOpened: ifMine((ids) => opened.save(id, ids)),
       doneItems: (flowId = id) => Object.keys(progress.items(flowId)),
       itemClicked: ifMine((itemId) => checklists?.clicked(id, itemId)),
