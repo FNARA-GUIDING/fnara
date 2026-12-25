@@ -939,3 +939,35 @@ test('a key into the field of an element that was just taken away, or of another
   await expect(byId(page, 'step-element')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('a key that comes just as another step is picked stays out of the fields of that step', async ({ page }) => {
+  const trip = { selectors: [{ kind: 'css' as const, value: '#trip' }], grade: 'fragile' as const };
+  const backend = await open(page, { ...three(), steps: [{ ...plain('a', 'Pick a trip'), element: trip, placement: 'auto', advance: { type: 'input', minLength: 3 } }] });
+  // The copy shows the same in every field.
+  await button(page, 'Duplicate step').click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page).nth(1)).toHaveAttribute('aria-current', 'step');
+  await choose(rows(page).first());
+  await drawn(page);
+  // In one go, as on a busy page: the other step is picked, and the fields are still those of the first.
+  await page.evaluate(() => {
+    const at = <T>(id: string) => document.getElementById(id) as T;
+    document.querySelectorAll<HTMLElement>('app-tour-editor [data-step]')[1]!.click();
+    for (const [id, value, event] of [['step-element', '#first', 'input'], ['step-length', '7', 'input'], ['step-size', 'large', 'change']] as const) {
+      const field = at<HTMLInputElement>(id);
+      field.value = value;
+      field.dispatchEvent(new Event(event));
+    }
+  });
+  await expect(rows(page).nth(1)).toHaveAttribute('aria-current', 'step');
+  await expect(byId(page, 'step-element')).toHaveValue('#trip');
+  await expect(byId(page, 'step-length')).toHaveValue('3');
+  await expect(byId(page, 'step-size')).toHaveValue('medium');
+
+  await byId(page, 'step-element').press('End');
+  await page.keyboard.type('s');
+  await expect.poll(() => backend.steps()[1]?.element?.selectors[0]?.value).toBe('#trips');
+  expect(backend.steps()[1]).toMatchObject({ size: 'medium', advance: { type: 'input', minLength: 3 } });
+  // What was typed is in the step whose fields were on the page.
+  expect(first(backend)).toMatchObject({ element: { selectors: [{ kind: 'css', value: '#first' }] }, size: 'large', advance: { type: 'input', minLength: 7 } });
+});

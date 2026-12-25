@@ -1,8 +1,11 @@
 <app-panel heading="Step settings">
   <div class="grid gap-6">
-    <app-element-settings [step]="step()" [kept]="kept()" [problem]="step().advance.type === 'button' ? problems().element : undefined" (changed)="changed.emit($event)" />
-    <app-advance-settings [step]="step()" [problems]="problems()" [kept]="kept()" (changed)="changed.emit($event)" />
-    <app-missing-settings [step]="step()" [kept]="kept()" [problem]="step().advance.type === 'button' ? undefined : problems().blocks" (changed)="changed.emit($event)" />
-    <app-skip-settings [step]="step()" [kept]="kept()" (changed)="changed.emit($event)" />
+    <!-- New controls for each step: a key that comes just as another step is picked must not stay in a field of that one. -->
+    @for (id of [step().id]; track id) {
+      <app-element-settings [step]="step()" [kept]="kept()" [problem]="step().advance.type === 'button' ? problems().element : undefined" (changed)="changed.emit($event)" />
+      <app-advance-settings [step]="step()" [problems]="problems()" [kept]="kept()" (changed)="changed.emit($event)" />
+      <app-missing-settings [step]="step()" [kept]="kept()" [problem]="step().advance.type === 'button' ? undefined : problems().blocks" (changed)="changed.emit($event)" />
+      <app-skip-settings [step]="step()" [kept]="kept()" (changed)="changed.emit($event)" />
+    }
   </div>
 </app-panel>
