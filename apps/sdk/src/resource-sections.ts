@@ -1,4 +1,5 @@
 import type { ChecklistFlow, Release, ResourceCenterFlow, ResourceSection } from '@fnara/contracts';
+import { publishedUpdates } from './news.js';
 
 export const checklistOf = (release: Release, flowId: string) =>
   release.flows.find((flow): flow is ChecklistFlow => flow.id === flowId && flow.type === 'checklist');
@@ -17,8 +18,12 @@ export function sectionsOf(release: Release, { content }: ResourceCenterFlow): R
         return section.items.length ? [section] : [];
       case 'contact':
         return [section];
+      case 'articles':
+        return release.articles.items.length ? [section] : [];
+      case 'updates':
+        return publishedUpdates(release).length ? [section] : [];
       default:
-        // Articles and updates are not built yet (#32).
+        // From a newer release than this SDK.
         return [];
     }
   });

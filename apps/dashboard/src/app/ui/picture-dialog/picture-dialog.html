@@ -53,7 +53,7 @@
         </footer>
       }
       @case ('describe') {
-        <form novalidate (submit)="submit($event, now.url)">
+        <form novalidate (submit)="submit($event, now)">
           <div class="grid gap-4 px-5 pt-4 pb-5">
             <img class="max-h-48 max-w-full justify-self-center rounded-sm" [src]="now.url" alt="The picture you uploaded" />
             <div class="field">

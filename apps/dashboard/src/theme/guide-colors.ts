@@ -19,3 +19,6 @@ export const textOn = (accent: string) => (contrast(accent, CARD) >= 4.5 ? '#fff
 
 /** Buttons and progress dots lie on a white card. WCAG asks for 3:1 for what is not text. */
 export const isHardToSee = (accent: string) => contrast(accent, CARD) < 3;
+
+/** A new label of an update, until the person picks a color. */
+export const NEW_LABEL_COLOR = '#6746f5';

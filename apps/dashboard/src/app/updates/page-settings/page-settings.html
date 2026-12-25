@@ -1,0 +1,54 @@
+<app-dialog heading="Public page" (closed)="closed.emit()">
+  <form (submit)="save($event)">
+    <div class="grid max-h-[65dvh] gap-5 overflow-y-auto px-5 pt-4 pb-5">
+      <p class="text-ink-muted">A page with all your published updates. Anyone with the address can read it, without signing in.</p>
+      @if (settings.hasValue()) {
+        <label class="flex min-h-8 items-center gap-2.5 font-medium">
+          <input #on type="checkbox" autofocus class="size-5 shrink-0 accent-primary" [checked]="enabled()" (change)="enabled.set(on.checked)" />
+          Show the public page
+        </label>
+        <div class="field">
+          <label for="page-slug">Address</label>
+          <input
+            #address
+            pInputText
+            id="page-slug"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            maxlength="64"
+            [attr.aria-invalid]="!!slugProblem() || null"
+            aria-describedby="page-slug-hint"
+            [value]="slug()"
+            (input)="slug.set(address.value.trim())"
+          />
+          <p [class]="slugProblem() ? 'field-error' : 'hint break-all'" id="page-slug-hint">{{ slugProblem() || base + slug() }}</p>
+        </div>
+        <div class="field">
+          <label for="page-title">Title</label>
+          <input #heading pInputText id="page-title" autocomplete="off" maxlength="120" [value]="title()" (input)="title.set(heading.value)" />
+        </div>
+        @if (breaks()) {
+          <app-callout tone="warning"><p role="status">{{ breaks() }}</p></app-callout>
+        } @else if (live(); as live) {
+          <div class="grid gap-3">
+            <a class="font-medium" [href]="live.page" target="_blank" rel="noopener">Open the public page</a>
+            <div class="field">
+              <span class="field-label">Feed, for feed readers and other tools</span>
+              <app-copy-field label="Feed address" [value]="live.feed" />
+            </div>
+          </div>
+        }
+      } @else {
+        <app-load-state [of]="settings" />
+      }
+      @if (failure()) {
+        <p class="field-error" role="alert">{{ failure() }}</p>
+      }
+    </div>
+    <footer class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">
+      <p-button type="button" severity="secondary" label="Cancel" (onClick)="close()" />
+      <p-button type="submit" label="Save" [loading]="busy()" [disabled]="!settings.hasValue() || !ready()" />
+    </footer>
+  </form>
+</app-dialog>

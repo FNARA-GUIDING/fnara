@@ -124,13 +124,13 @@ describe('BlockEditor', () => {
     expect(added.id).toMatch(/^[\w-]{1,64}$/);
 
     fixture.destroy();
-    await show([title], { choosePicture: async () => ({ url: 'https://files.example/a.png', alt: 'A boat' }) });
+    await show([title], { choosePicture: async () => ({ assetId: 'a', url: 'https://files.example/a.png', alt: 'A boat' }) });
     await menu('Picture');
     expect(editor().blocks()[1]).toMatchObject({ type: 'image', url: 'https://files.example/a.png', alt: 'A boat' });
   });
 
   it('takes the address and the description of the picture that replaces one', async () => {
-    const choosePicture = vi.fn().mockResolvedValue({ url: 'https://files.example/b.png', alt: '' });
+    const choosePicture = vi.fn().mockResolvedValue({ assetId: 'a', url: 'https://files.example/b.png', alt: '' });
     await show([{ type: 'image', id: 'pic', url: 'https://files.example/a.png', alt: 'A boat' }], { choosePicture });
     await open('pic');
     [...el().querySelectorAll('button')].find((b) => b.textContent!.includes('Replace picture'))!.click();
@@ -214,12 +214,12 @@ describe('BlockEditor', () => {
 
     host.step.set(step);
     await fixture.whenStable();
-    choose({ url: 'https://files.example/a.png', alt: 'A boat' });
+    choose({ assetId: 'a', url: 'https://files.example/a.png', alt: 'A boat' });
     await chosen;
     await fixture.whenStable();
     expect(host.steps.a()).toEqual([picture]);
     expect(host.steps.b()).toEqual([picture]);
-    expect(TestBed.inject(Toasts).current()?.text).toBe('The picture was not added, because the guide changed meanwhile.');
+    expect(TestBed.inject(Toasts).current()?.text).toBe('The picture was not added, because the content changed meanwhile.');
   });
 
   it('writes nowhere when the block is removed while its picture is being chosen', async () => {
@@ -230,14 +230,14 @@ describe('BlockEditor', () => {
     [...el().querySelectorAll('button')].find((b) => b.textContent!.includes('Choose picture'))!.click();
     [...el().querySelectorAll('button')].find((b) => b.textContent!.includes('Remove'))!.click();
     await fixture.whenStable();
-    choose({ url: 'https://files.example/a.png', alt: 'A boat' });
+    choose({ assetId: 'a', url: 'https://files.example/a.png', alt: 'A boat' });
     await chosen;
     await fixture.whenStable();
     expect(editor().blocks()).toEqual([title]);
   });
 
   it('says when a picture could not be added, until the next try', async () => {
-    const choosePicture = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ url: 'https://files.example/a.png', alt: '' });
+    const choosePicture = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ assetId: 'a', url: 'https://files.example/a.png', alt: '' });
     await show([], { choosePicture });
     await menu('Picture');
     expect(el().querySelector('[role=alert]')?.textContent).toBe('The picture could not be added. Try again.');

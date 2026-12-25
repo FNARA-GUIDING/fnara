@@ -59,12 +59,14 @@ async function page(path, referrer) {
 
 async function cdnFile(path) {
   if (path === '/pointer.json' || path === '/release.json') {
-    const text = await readFile(resolve('@fnara/contracts/fixtures/release.json'), 'utf8');
+    // The articles of the example are in `site/articles`.
+    const text = (await readFile(resolve('@fnara/contracts/fixtures/release.json'), 'utf8')).replaceAll('https://cdn.example.com/articles/', `${CDN}/articles/`);
     if (path === '/release.json') return text;
     // The SDK keeps a release by its address, so an edited fixture needs a new one.
     const version = createHash('sha256').update(text).digest('hex').slice(0, 12);
     return JSON.stringify({ release: JSON.parse(text).number, url: `${CDN}/release.json?v=${version}` });
   }
+  if (/^\/articles\/[\w.-]+\.json$/.test(path)) return readFile(siteFile(path.slice(1))).catch(() => undefined);
   // The studio is served from the same folder as the files of the SDK.
   if (path === '/fnara-studio.js') return readFile(resolve('@fnara/studio/dist/fnara-studio.js'));
   if (/^\/fnara[\w-]*\.js$/.test(path)) return readFile(resolve(`@fnara/sdk/dist${path}`));
@@ -78,7 +80,7 @@ async function cdnFile(path) {
 async function api(request, path) {
   const json = { 'content-type': 'application/json' };
   if (path === '/received') return { headers: { ...json, 'access-control-allow-origin': '*' }, body: JSON.stringify(received) };
-  if (request.method !== 'POST' || (path !== '/sdk/events' && path !== '/sdk/identify')) return;
+  if (request.method !== 'POST' || !['/sdk/events', '/sdk/identify', '/sdk/article-feedback', '/sdk/update-reaction'].includes(path)) return;
   // Without CORS headers, as the API answers a website that it does not know.
   if (request.headers.origin !== SITE) return { status: 403, headers: json, body: '{}' };
   const headers = { ...json, 'access-control-allow-origin': SITE };
@@ -87,6 +89,7 @@ async function api(request, path) {
   const body = JSON.parse(text);
   received.push({ path, type: request.headers['content-type'], body });
   received.splice(0, received.length - MAX_RECEIVED);
+  if (path === '/sdk/article-feedback' || path === '/sdk/update-reaction') return { status: 204, headers };
   if (path === '/sdk/identify') return { headers, body: JSON.stringify({ progress: [] }) };
   return { status: 202, headers, body: JSON.stringify({ accepted: body.events.length, refused: 0 }) };
 }

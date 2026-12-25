@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, resource, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { GuideChanges, GuideSummary, ItemProblems, PublishResult } from '@fnara/contracts';
+import type { FlowType, GuideChanges, GuideSummary, ItemProblems, PublishResult } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { Api } from '../../core/api/api';
 import { failureMessage } from '../../core/api/api-failure';
@@ -11,10 +11,17 @@ import { Dialog } from '../../ui/dialog/dialog';
 import { IconTile } from '../../ui/icon/icon-tile';
 import { LoadState } from '../../ui/load-state/load-state';
 import { Toasts } from '../../ui/toasts/toasts';
+import { dateAndZone } from '../audience/local-time';
 import { statusOf } from '../guide-status';
 import { GUIDE_TYPES } from '../guide-types';
 
-/** Says what publishing this guide would change, and what stands in the way, before it does it. */
+/** A guide or an update, as the dialog shows it. */
+export interface ToPublish extends Pick<GuideSummary, 'id' | 'name' | 'stage' | 'startsAt' | 'hasUnpublishedChanges'> {
+  /** Only guides have one. */
+  type?: FlowType;
+}
+
+/** Says what publishing this guide or update would change, and what stands in the way, before it does it. */
 @Component({
   selector: 'app-publish-guide',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -22,7 +29,7 @@ import { GUIDE_TYPES } from '../guide-types';
   templateUrl: './publish-guide.html',
 })
 export class PublishGuide {
-  readonly guide = input.required<GuideSummary>();
+  readonly guide = input.required<ToPublish>();
   readonly closed = output<void>();
   readonly published = output<void>();
 
@@ -31,9 +38,10 @@ export class PublishGuide {
   protected readonly current = inject(CurrentWorkspace);
   private readonly dialog = viewChild.required(Dialog);
 
-  protected readonly types = GUIDE_TYPES;
+  protected readonly kind = computed(() => (this.guide().type ? 'guide' : 'update'));
+  protected readonly icon = computed(() => GUIDE_TYPES[this.guide().type!]?.icon ?? 'megaphone');
   protected readonly status = computed(() => statusOf(this.guide()));
-  protected readonly action = computed(() => (this.guide().stage === 'draft' ? 'Publish guide' : 'Publish changes'));
+  protected readonly action = computed(() => (this.guide().stage === 'draft' ? `Publish ${this.kind()}` : 'Publish changes'));
   protected readonly busy = signal(false);
   protected readonly failure = signal('');
   /** What the last try to publish found, which can be more than the check did. */
@@ -43,7 +51,7 @@ export class PublishGuide {
     params: () => this.guide().id,
     loader: async ({ params: id, abortSignal }) => {
       const [{ changes }, check] = await Promise.all([
-        this.api.get<GuideChanges>(this.current.apiPath(`/guides/${id}/changes`), { signal: abortSignal }),
+        this.api.get<GuideChanges>(this.current.apiPath(`/${this.kind()}s/${id}/changes`), { signal: abortSignal }),
         this.api.post<PublishResult>(this.current.apiPath('/publish/check'), { itemIds: [id] }),
       ]);
       return { changes, problems: check.items };
@@ -65,7 +73,9 @@ export class PublishGuide {
       this.close();
       this.current.waiting.reload();
       this.published.emit();
-      this.toasts.show('Guide published. It reaches your site within a minute.');
+      const { startsAt } = this.guide();
+      const isLater = this.kind() === 'update' && !!startsAt && Date.parse(startsAt) > Date.now();
+      this.toasts.show(this.kind() === 'guide' ? 'Guide published. It reaches your site within a minute.' : `Update published. People see it ${isLater ? `on ${dateAndZone(startsAt)}` : 'within a minute'}.`);
     } catch (error) {
       this.failure.set(failureMessage(error));
     } finally {

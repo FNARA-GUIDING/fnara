@@ -7,7 +7,6 @@ import { Api } from '../../core/api/api';
 import { ApiFailure, failureMessage } from '../../core/api/api-failure';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
 import { StatusBadge } from '../../ui/badge/status-badge';
-import { Callout } from '../../ui/callout/callout';
 import { Confirm } from '../../ui/confirm/confirm';
 import { EmptyState } from '../../ui/empty-state/empty-state';
 import { Icon } from '../../ui/icon/icon';
@@ -21,7 +20,9 @@ import { GuideDialogs } from '../guide-dialogs/guide-dialogs';
 import { GuideEditor } from '../guide-editor';
 import { statusOf } from '../guide-status';
 import { GUIDE_TYPES } from '../guide-types';
+import { canLeaveDraft, losesChanges } from '../leave-draft';
 import { ListFilters } from '../list-filters';
+import { SaveProblems } from '../save-problems/save-problems';
 
 const TABS = [
   { path: '', label: 'Content' },
@@ -31,14 +32,11 @@ const TABS = [
   { path: 'history', label: 'History' },
 ];
 
-/** How long leaving waits for a save that is the only copy. */
-const LEAVE_WAIT_MS = 3000;
-
 /** The frame around one guide: its name, status and save state, the tabs, and what can be done with it. */
 @Component({
   selector: 'app-guide-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonModule, Callout, EmptyState, GuideDialogs, Icon, IconTile, LoadState, Menu, RouterLink, RouterLinkActive, RouterOutlet, StatusBadge],
+  imports: [ButtonModule, EmptyState, GuideDialogs, Icon, IconTile, LoadState, Menu, RouterLink, RouterLinkActive, RouterOutlet, SaveProblems, StatusBadge],
   providers: [GuideEditor, GuideActions],
   templateUrl: './guide-page.html',
   host: {
@@ -126,16 +124,8 @@ export class GuidePage {
   }
 
   /** The route asks this. Only when the browser could not keep a copy: otherwise nothing is lost by leaving. */
-  async canLeave(): Promise<boolean> {
-    if (!this.editor.keepFailed() || this.editor.state() === 'saved') return true;
-    const waited = new Promise<false>((resolve) => setTimeout(resolve, LEAVE_WAIT_MS, false));
-    if (await Promise.race([this.editor.flush(), waited])) return true;
-    return this.confirm.ask({
-      title: 'Leave without saving?',
-      text: 'Your changes are not saved, and this browser cannot keep them. If you leave, they are lost.',
-      action: 'Leave page',
-      danger: true,
-    });
+  canLeave(): Promise<boolean> {
+    return canLeaveDraft(this.editor, this.confirm);
   }
 
   protected publish(): void {
@@ -144,7 +134,7 @@ export class GuidePage {
 
   /** Like `canLeave`, for closing and reloading. */
   protected warn(event: Event): void {
-    if (this.editor.keepFailed() && this.editor.state() !== 'saved') event.preventDefault();
+    if (losesChanges(this.editor)) event.preventDefault();
   }
 
   private async refresh(): Promise<void> {
