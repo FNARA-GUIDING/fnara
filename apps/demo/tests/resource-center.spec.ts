@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import fixture from '@fnara/contracts/fixtures/release.json' with { type: 'json' };
-import type { ChecklistFlow, Release, ResourceCenterFlow, ResourceSection } from '@fnara/contracts';
+import type { ChecklistFlow, ProductUpdate, Release, ResourceCenterFlow, ResourceSection } from '@fnara/contracts';
 import { expect, test, type Page } from '@playwright/test';
 
 const release = fixture as Release;
@@ -18,12 +18,20 @@ const panelFileRan = (page: Page) => page.evaluate(() => 'resource_panel' in ((w
 
 const input = (page: Page) => panel(page).getByRole('searchbox', { name: 'Search' });
 const heading = (page: Page, name: string) => panel(page).getByRole('heading', { name, exact: true });
+/** Published so many days ago. The dates in the example do not move with the clock. */
+const update = (id: string, daysAgo: number, more: Partial<ProductUpdate> = {}): ProductUpdate => ({
+  ...release.updates[0]!,
+  id,
+  title: `Update ${id}`,
+  publishAt: new Date(Date.now() - daysAgo * 24 * 3_600_000).toISOString(),
+  ...more,
+});
 /** What the stand-in API got. */
 const received = async (page: Page, baseURL: string, path: string) =>
   ((await (await page.request.get(`${baseURL.replace('localhost', '127.0.0.1')}/received`)).json()) as { path: string; body: Record<string, unknown> & { person: { id: string }; events?: { type: string; articleId?: string }[] } }[]).filter((one) => one.path === path);
 
 /** The example resource center. The tour and the checklist only start when something asks for them. */
-async function open(page: Page, { path = '/projects', content = {}, checklist = 'manual' }: { path?: string; content?: Partial<ResourceCenterFlow['content']>; checklist?: 'manual' | 'page_load' } = {}) {
+async function open(page: Page, { path = '/projects', content = {}, checklist = 'manual', updates = [] }: { path?: string; updates?: ProductUpdate[]; content?: Partial<ResourceCenterFlow['content']>; checklist?: 'manual' | 'page_load' } = {}) {
   const flows = [
     { ...tour, targeting: { ...tour.targeting, trigger: { type: 'manual' } } },
     { ...list, targeting: { ...list.targeting, trigger: { type: checklist } } },
@@ -31,9 +39,13 @@ async function open(page: Page, { path = '/projects', content = {}, checklist = 
   ];
   await page.route('**/release.json*', (route) => {
     // The example names a server that is not there. `server.mjs` has these files.
-    const body = JSON.stringify({ ...release, flows }).replaceAll('https://cdn.example.com/articles/', `${new URL(route.request().url()).origin}/articles/`);
+    const body = JSON.stringify({ ...release, flows, updates }).replaceAll('https://cdn.example.com/articles/', `${new URL(route.request().url()).origin}/articles/`);
     return route.fulfill({ body, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' } });
   });
+  // The picture of the example is not on a real server either.
+  await page.route('https://cdn.example.com/assets/**', (route) =>
+    route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="320"><rect width="640" height="320" fill="#223"/></svg>' }),
+  );
   await page.goto(path);
 }
 
@@ -278,7 +290,7 @@ test('keeps the article, how far it was read, and the search while a single-page
   await input(page).fill('project');
   await panel(page).getByRole('button', { name: 'Create your first project' }).click();
   await expect(heading(page, 'Before you start')).toBeVisible();
-  const body = panel(page).locator('.article .body');
+  const body = panel(page).locator('.detail:not([hidden]) .body');
   await body.evaluate((element) => (element.scrollTop = 60));
   await page.getByRole('link', { name: 'Calendar', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Calendar');
@@ -385,6 +397,74 @@ test('the site hears nothing of what is typed', async ({ page }) => {
   await expect(page).not.toHaveTitle(/Heard/);
 });
 
+test("the button counts the updates that are new, until the person sees the list", async ({ page }) => {
+  await open(page, { updates: [update('old', 40), update('a', 3), update('b', 1), update('later', -2)] });
+  const launcher = overlay(page).getByRole('button', { name: /^Help/ });
+  await expect(launcher).toHaveAccessibleName('Help 2 new');
+  await launcher.click();
+  // On another tab nobody saw them yet.
+  await expect(launcher).toHaveAccessibleName('Help 2 new');
+  await tab(page, "What's new").click();
+  await expect(launcher).toHaveAccessibleName('Help');
+  // Newest first, and nothing from the future.
+  const lines = panel(page).getByRole('listitem');
+  await expect(lines).toHaveText([/^Not seen yet.*Update b/, /^Not seen yet.*Update a/, /^Update old/]);
+  await launcher.click();
+  await launcher.click();
+  await expect(lines).toHaveText([/^Update b/, /^Update a/, /^Update old/]);
+  await page.reload();
+  await expect(launcher).toHaveAccessibleName('Help');
+  // Somebody else did not see them.
+  await page.evaluate(() => (window as unknown as { Fnara: { identify(id: string): void } }).Fnara.identify('first'));
+  await page.evaluate(() => (window as unknown as { Fnara: { identify(id: string): void } }).Fnara.identify('second'));
+  await expect(launcher).toHaveAccessibleName('Help 2 new');
+});
+
+test('without tabs, opening the panel is enough to have seen them', async ({ page }) => {
+  await open(page, { content: { tabs: false }, updates: [update('a', 1)] });
+  const launcher = overlay(page).getByRole('button', { name: /^Help/ });
+  await expect(launcher).toHaveAccessibleName('Help 1 new');
+  await launcher.click();
+  await expect(launcher).toHaveAccessibleName('Help');
+});
+
+test('an update opens in the panel, takes a reaction, and takes it back', async ({ page, baseURL }) => {
+  await open(page, { path: '/home', updates: [update('a', 1, { title: 'Dark mode is here' })] });
+  const me = `reader-${Math.random()}`;
+  await page.evaluate((id) => (window as unknown as { Fnara: { identify(id: string): void } }).Fnara.identify(id), me);
+  await overlay(page).getByRole('button', { name: /^Help/ }).click();
+  await tab(page, "What's new").click();
+  await panel(page).getByRole('button', { name: /Dark mode is here/ }).click();
+  await expect(heading(page, 'Dark mode is here')).toBeFocused();
+  await expect(panel(page)).toContainText('Open your settings and pick Dark.');
+  await expect(panel(page).getByRole('img', { name: 'The dashboard in dark colors' })).toBeAttached();
+  const face = (name: string) => panel(page).getByRole('group', { name: 'What do you think?' }).getByRole('button', { name });
+  const sent = async () => (await received(page, baseURL!, '/sdk/update-reaction')).filter(({ body }) => body.person.id === me).map(({ body }) => [body['updateId'], body['reaction']]);
+  await face('Love it').click();
+  await expect(face('Love it')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(sent).toEqual([['a', 'love']]);
+  await face('Love it').click();
+  await expect(face('Love it')).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(sent).toEqual([['a', 'love'], ['a', null]]);
+  await face('It is okay').click();
+  await expect.poll(sent).toHaveLength(3);
+  // One that does not arrive goes back to the last one that did.
+  await page.route('**/sdk/update-reaction', (route) => route.abort());
+  await face('Not for me').click();
+  await expect(panel(page)).toContainText('That did not work. Try again.');
+  await expect(face('It is okay')).toHaveAttribute('aria-pressed', 'true');
+  // Also after the address changed.
+  await page.getByRole('link', { name: 'Calendar', exact: true }).click();
+  await page.waitForTimeout(400);
+  await expect(heading(page, 'Dark mode is here')).toBeVisible();
+  await expect(face('It is okay')).toHaveAttribute('aria-pressed', 'true');
+  await panel(page).getByRole('button', { name: 'Back' }).click();
+  await expect(tab(page, "What's new")).toHaveAttribute('aria-selected', 'true');
+  await page.goto('about:blank');
+  const mine = async () => (await received(page, baseURL!, '/sdk/events')).filter(({ body }) => body.person.id === me).flatMap(({ body }) => body.events as unknown as { type: string; itemId?: string }[]).filter(({ type }) => type === 'resource_clicked').map(({ itemId }) => itemId);
+  await expect.poll(mine).toEqual(['a']);
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 320, height: 568 } });
 
@@ -421,10 +501,10 @@ for (const path of ['/projects', '/ar', '/strict']) {
       const problems: string[] = [];
       page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
       page.on('pageerror', (error) => problems.push(error.message));
-      await open(page, { path, content: { tabs } });
+      await open(page, { path, content: { tabs }, updates: [update('a', 1, { labels: [{ id: 'new', text: 'Fresh', color: '#16a34a' }, { id: 'pale', text: 'Pale', color: '#fef08a' }] }), update('dark-mode', 50)] });
       const axe = async () =>
         (await new AxeBuilder({ page }).include('#fnara-overlay-root').analyze()).violations.map((found) => [found.id, ...found.nodes.map((node) => node.html)]);
-      await help(page).click();
+      await overlay(page).getByRole('button', { name: /^Help/ }).click();
       await expect(panel(page)).toHaveCSS('opacity', '1');
       expect(await axe()).toEqual([]);
       if (tabs) {
@@ -433,11 +513,16 @@ for (const path of ['/projects', '/ar', '/strict']) {
           await expect(each).toHaveAttribute('aria-selected', 'true');
           expect(await axe()).toEqual([]);
         }
+        await tab(page, "What's new").click();
+        await panel(page).getByRole('listitem').getByRole('button').first().click();
+        await expect(panel(page).getByRole('group').last()).toBeVisible();
+        expect(await axe()).toEqual([]);
+        await panel(page).locator('.detail:not([hidden]) .back').click();
         await tab(page, 'Articles').click();
         await panel(page).locator('.everything').getByRole('listitem').getByRole('button').last().click();
-        await expect(panel(page).getByRole('group')).toBeVisible();
+        await expect(panel(page).getByRole('group').last()).toBeVisible();
         expect(await axe()).toEqual([]);
-        await panel(page).locator('.back').click();
+        await panel(page).locator('.detail:not([hidden]) .back').click();
         for (const text of ['project', 'zebra']) {
           await panel(page).getByRole('searchbox').fill(text);
           await expect(panel(page).locator('.everything:not([hidden])').getByText(text === 'zebra' ? /zebra/ : /.*/).first()).toBeVisible();

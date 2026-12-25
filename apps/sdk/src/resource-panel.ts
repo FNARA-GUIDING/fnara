@@ -1,18 +1,21 @@
-import type { ArticleEntry, ContactAction, ResourceCenterFlow, ResourceSection } from '@fnara/contracts';
+import type { ArticleEntry, ButtonAction, ContactAction, ResourceCenterFlow, ResourceSection } from '@fnara/contracts';
 import { addStyles } from '@fnara/ui-primitives';
-import { isSafe } from './blocks.js';
+import { isSafe, openPage } from './blocks.js';
+import type { Detail } from './detail.js';
 import { button, el } from './dom.js';
 import { createBar, PROGRESS } from './finished-items.js';
+import type { News } from './news.js';
 import type { PlayerContext } from './players.js';
 import { ARTICLE_CSS, ARTICLE_WORDS, createArticles } from './resource-articles.js';
 import { checklistOf, sectionsOf } from './resource-sections.js';
+import { createUpdates, UPDATE_CSS, UPDATE_WORDS } from './resource-updates.js';
 import { createSearch } from './search.js';
 import { createTexts } from './texts.js';
 
 const WORDS = {
-  en: { ...ARTICLE_WORDS.en, progress: PROGRESS.en, newTab: 'opens in a new tab', search: 'Search', results: 'Results: {n}', nothing: 'Nothing found for “{text}”.', advice: 'Check the spelling, or try fewer or other words.', all: 'Show everything' },
-  ar: { ...ARTICLE_WORDS.ar, progress: PROGRESS.ar, newTab: 'يفتح في علامة تبويب جديدة', search: 'بحث', results: 'النتائج: {n}', nothing: 'لا توجد نتائج لـ «{text}».', advice: 'تحقق من الإملاء، أو جرّب كلمات أقل أو أخرى.', all: 'عرض الكل' },
-  fr: { ...ARTICLE_WORDS.fr, progress: PROGRESS.fr, newTab: 's’ouvre dans un nouvel onglet', search: 'Rechercher', results: 'Résultats : {n}', nothing: 'Aucun résultat pour « {text} ».', advice: 'Vérifiez l’orthographe, ou essayez moins de mots ou d’autres mots.', all: 'Tout afficher' },
+  en: { ...ARTICLE_WORDS.en, ...UPDATE_WORDS.en, progress: PROGRESS.en, newTab: 'opens in a new tab', search: 'Search', results: 'Results: {n}', nothing: 'Nothing found for “{text}”.', advice: 'Check the spelling, or try fewer or other words.', all: 'Show everything' },
+  ar: { ...ARTICLE_WORDS.ar, ...UPDATE_WORDS.ar, progress: PROGRESS.ar, newTab: 'يفتح في علامة تبويب جديدة', search: 'بحث', results: 'النتائج: {n}', nothing: 'لا توجد نتائج لـ «{text}».', advice: 'تحقق من الإملاء، أو جرّب كلمات أقل أو أخرى.', all: 'عرض الكل' },
+  fr: { ...ARTICLE_WORDS.fr, ...UPDATE_WORDS.fr, progress: PROGRESS.fr, newTab: 's’ouvre dans un nouvel onglet', search: 'Rechercher', results: 'Résultats : {n}', nothing: 'Aucun résultat pour « {text} ».', advice: 'Vérifiez l’orthographe, ou essayez moins de mots ou d’autres mots.', all: 'Tout afficher' },
 };
 
 const CSS = `
@@ -41,7 +44,7 @@ input:focus-visible{outline:2px solid;outline-offset:1px}
 .panel .item>span{flex:1}
 /* On a phone it is the whole screen, and the browser keeps the page behind it out of reach. */
 .corner>.panel:modal{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border-radius:0}
-${ARTICLE_CSS}`;
+${ARTICLE_CSS}${UPDATE_CSS}`;
 
 /** The search waits this long for the next letter. */
 const TYPING_MS = 120;
@@ -53,9 +56,11 @@ const IS_SMALL = '(max-width:600px),(max-height:440px)';
 export interface PanelState {
   tab: string;
   text: string;
-  articleId?: string | undefined;
+  /** The article or update that was open. */
+  detail?: { kind: 'article' | 'update'; id: string } | undefined;
   scrollTop: number;
-  answers: Map<string, boolean>;
+  /** What the person said about articles and updates. */
+  answers: Map<string, unknown>;
 }
 
 interface Options {
@@ -63,6 +68,9 @@ interface Options {
   context: PlayerContext;
   safe<A extends unknown[]>(action: (...args: A) => void): (...args: A) => void;
   close(takesFocus: boolean): void;
+  news: News;
+  /** The list of updates was on view. */
+  newsSeen(): void;
   /** Go on from here. */
   state?: PanelState | undefined;
 }
@@ -70,7 +78,7 @@ interface Options {
 export type Panel = ReturnType<typeof createPanel>;
 
 /** What the button of the resource center opens. */
-export function createPanel({ flow, context, safe, close, state }: Options) {
+export function createPanel({ flow, context, safe, close, news, newsSeen, state }: Options) {
   const { content } = flow;
   const texts = createTexts(context.release, flow, WORDS);
   const { words, write } = texts;
@@ -119,25 +127,39 @@ export function createPanel({ flow, context, safe, close, state }: Options) {
     return label;
   }
 
-  const answers = state?.answers ?? new Map<string, boolean>();
-  const articles = createArticles({ context, texts, safe, answers, back: leaveArticle, startFlow: start });
+  const answers = state?.answers ?? new Map<string, unknown>();
+  function act(action: ButtonAction): void {
+    if (action.type === 'open_page') openPage(action);
+    else if (action.type === 'start_flow') start(action.flowId);
+    else leaveDetail();
+  }
+  const shared = { context, texts, safe, answers, back: leaveDetail, act };
+  const articles = createArticles(shared);
+  const productUpdates = createUpdates({ ...shared, news });
+  const details = { article: articles, update: productUpdates };
+  /** Is on view in place of the sections. */
+  let detail: Detail | undefined;
   const main = el('div', 'view');
-  /** What was pressed to open the article, and how far the list was. */
+  /** What was pressed to open the detail, and how far the list was. */
   let cameFrom: { element: Element | null; scrollTop: number } | undefined;
 
-  function openArticle(id: string, restore?: PanelState): void {
+  function openDetail(kind: keyof typeof details, id: string, restore?: PanelState): void {
+    detail = details[kind];
+    const { view, body: inside } = detail;
     cameFrom = { element: (panel.getRootNode() as ShadowRoot).activeElement, scrollTop: body.scrollTop };
     main.hidden = true;
-    articles.view.hidden = false;
-    void articles.open(id, !!restore).then(safe(() => {
-      if (restore) articles.body.scrollTop = restore.scrollTop;
+    view.hidden = false;
+    void detail.open(id, !!restore).then(safe(() => {
+      if (restore) inside.scrollTop = restore.scrollTop;
       settle();
     }));
   }
 
-  function leaveArticle(): void {
-    articles.leave();
-    articles.view.hidden = true;
+  function leaveDetail(): void {
+    if (!detail) return;
+    detail.leave();
+    detail.view.hidden = true;
+    detail = undefined;
     main.hidden = false;
     body.scrollTop = cameFrom?.scrollTop ?? 0;
     const { element } = cameFrom ?? {};
@@ -221,7 +243,15 @@ export function createPanel({ flow, context, safe, close, state }: Options) {
         return [section.text ? write(el('p'), `${path}.text`, section.text) : undefined, action];
       }
       case 'articles':
-        return articles.list((id) => openArticle(id));
+        return articles.list((id) => openDetail('article', id));
+      case 'updates':
+        updates.push(productUpdates.mark);
+        return [
+          listOf(productUpdates.lines((id) => {
+            clicked(section, id);
+            openDetail('update', id);
+          })),
+        ];
       default:
         return [];
     }
@@ -245,9 +275,14 @@ export function createPanel({ flow, context, safe, close, state }: Options) {
       part.append(name);
     }
     part.append(...inside);
-    return { id: section.id, name, part };
+    return { id: section.id, type: section.type, name, part };
   });
   let current = parts.find(({ id }) => id === state?.tab)?.id ?? parts[0]!.id;
+
+  /** Tells when the updates are on view. */
+  function look(): void {
+    if (!panel.hidden && parts.some(({ id, type }) => type === 'updates' && (!hasTabs || id === current))) newsSeen();
+  }
 
   function select(id: string): void {
     current = id;
@@ -258,6 +293,7 @@ export function createPanel({ flow, context, safe, close, state }: Options) {
       part.hidden = other !== id;
     }
     body.scrollTop = 0;
+    look();
   }
 
   if (hasTabs) {
@@ -285,7 +321,7 @@ export function createPanel({ flow, context, safe, close, state }: Options) {
   said.setAttribute('role', 'status');
   body.append(everything, results);
   main.append(head, ...(hasTabs ? [tabs] : []), body);
-  panel.append(closeButton, said, main, articles.view);
+  panel.append(closeButton, said, main, articles.view, productUpdates.view);
 
   type Found = { entry: ArticleEntry } | { section: ResourceSection; item: { id: string; flowId: string; title: string; text?: string } };
   const input = el('input');
@@ -325,7 +361,7 @@ export function createPanel({ flow, context, safe, close, state }: Options) {
     const found = search!(text).slice(0, MAX_RESULTS);
     if (found.length) {
       said.textContent = words.results.replace('{n}', `${found.length}`);
-      results.replaceChildren(listOf(found.map((one) => ('entry' in one ? articles.line(one.entry, (id) => openArticle(id)) : guide(one.section, one.item)))));
+      results.replaceChildren(listOf(found.map((one) => ('entry' in one ? articles.line(one.entry, (id) => openDetail('article', id)) : guide(one.section, one.item)))));
     } else {
       // A function: the text may have a `$` in it.
       const nothing = el('p', '', words.nothing.replace('{text}', () => text));
@@ -378,10 +414,10 @@ export function createPanel({ flow, context, safe, close, state }: Options) {
   }));
   // The browser closes it by itself, for example with the back button of a phone.
   panel.addEventListener('cancel', (event) => {
-    // Back leaves the article first.
-    if (event.target !== panel || articles.view.hidden) return;
+    // Back leaves the article or update first.
+    if (event.target !== panel || !detail) return;
     event.preventDefault();
-    safe(leaveArticle)();
+    safe(leaveDetail)();
   });
   panel.addEventListener('close', safe(() => {
     if (!panel.open) close(true);
@@ -393,7 +429,7 @@ export function createPanel({ flow, context, safe, close, state }: Options) {
 
   /** The keyboard can scroll it only when it can have the focus. */
   function settle(): void {
-    const seen = main.hidden ? articles.body : body;
+    const seen = detail?.body ?? body;
     if (seen.scrollHeight > seen.clientHeight) seen.tabIndex = 0;
     else seen.removeAttribute('tabindex');
   }
@@ -403,7 +439,11 @@ export function createPanel({ flow, context, safe, close, state }: Options) {
     isOpen,
     isModal,
     update,
-    state: (): PanelState => ({ tab: current, text: input.value, articleId: articles.current(), scrollTop: articles.body.scrollTop, answers }),
+    state(): PanelState {
+      const id = detail?.current();
+      const kind = detail === productUpdates ? 'update' : 'article';
+      return { tab: current, text: input.value, detail: id === undefined ? undefined : { kind, id }, scrollTop: detail?.body.scrollTop ?? 0, answers };
+    },
     open(takesFocus: boolean): void {
       addStyles(panel.getRootNode() as ShadowRoot, CSS);
       update();
@@ -411,9 +451,10 @@ export function createPanel({ flow, context, safe, close, state }: Options) {
       if (panel.showModal && matchMedia(IS_SMALL).matches) panel.showModal();
       else panel.setAttribute('open', '');
       if (takesFocus) panel.focus({ preventScroll: true });
+      look();
       if (!state) return;
       if (state.text) showResults();
-      if (state.articleId !== undefined) openArticle(state.articleId, state);
+      if (state.detail) openDetail(state.detail.kind, state.detail.id, state);
       state = undefined;
     },
     close(): void {
