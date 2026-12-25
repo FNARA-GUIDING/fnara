@@ -77,13 +77,15 @@ export class TriggerField {
     this.setElement({ selectors: [{ kind, value } as Selector], grade: 'fragile' });
   }
 
+  /** A key can still reach the field of a trigger that was just changed, before the page has removed it. */
   protected name(name: string): void {
-    this.trigger.set({ type: 'event', name });
+    if (this.trigger().type === 'event') this.trigger.set({ type: 'event', name });
   }
 
   /** The kind as it is now: the one on the page can be a moment old. */
   protected write(value: string): void {
-    this.find(this.selector()!.kind, value);
+    const selector = this.selector();
+    if (selector) this.find(selector.kind, value);
   }
 
   protected forget(): void {

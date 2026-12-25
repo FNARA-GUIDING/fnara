@@ -273,18 +273,30 @@ for (const [trait, control, type] of [['signedUp', 'INPUT', 'date'], ['beta', 'S
 }
 
 /**
- * Clicks into the value and presses a key at once, as somebody does whose computer is busy: both wait in the queue,
- * and nothing is drawn between them.
+ * Keeps the page from drawing until the function it gives back is called, as on a computer that is busy: what is
+ * pressed in between still reaches the old fields. Angular draws from a frame or from a timer without a delay.
  */
+const holdDrawing = async (page: Page) => {
+  const drawing = await page.evaluateHandle(() => {
+    const { setTimeout: later, requestAnimationFrame: frame } = window;
+    const waiting: (() => void)[] = [];
+    window.setTimeout = ((run: () => void, ms?: number) => (ms ? later(run, ms) : waiting.push(run) && 0)) as typeof window.setTimeout;
+    window.requestAnimationFrame = (run) => waiting.push(() => run(performance.now())) && 0;
+    return () => {
+      Object.assign(window, { setTimeout: later, requestAnimationFrame: frame });
+      for (const run of waiting) later(run);
+    };
+  });
+  return () => drawing.evaluate((draw) => draw());
+};
+
+/** Clicks into the value and presses a key at once, with nothing drawn in between. */
 const clickAndPress = async (page: Page, value: Locator, key: string) => {
   const box = (await value.boundingBox())!;
-  await page.mouse.move(box.x + 20, box.y + box.height / 2);
-  await page.evaluate(() => void setTimeout(() => {
-    const end = performance.now() + 800;
-    while (performance.now() < end);
-  }));
-  await page.waitForTimeout(100);
-  await Promise.all([page.mouse.down(), page.mouse.up(), page.keyboard.press(key)]);
+  const draw = await holdDrawing(page);
+  await page.mouse.click(box.x + 20, box.y + box.height / 2);
+  await page.keyboard.press(key);
+  await draw();
 };
 
 const openRule = async (page: Page, rule: PersonRules['rules'][number]) => {
@@ -302,12 +314,13 @@ test('the focus that somebody moved on stays there when the field is swapped', a
   await expect(button(page, 'Remove user rule 1')).toBeFocused();
 });
 
-const today = new Date().toISOString().slice(0, 10);
-const swaps: [PersonRules['rules'][number], string, string, string, PersonRules['rules'][number]][] = [
-  [{ trait: 'plan', op: 'is', value: 'pro' }, 'signedUp', 'x', 'date', { trait: 'signedUp', op: 'greater_than', value: today }],
-  [{ trait: 'beta', op: 'is', value: true }, 'plan', 'n', 'text', { trait: 'plan', op: 'is', value: '' }],
-  [{ trait: 'seats', op: 'is', value: 5 }, 'plan', 'ArrowUp', 'text', { trait: 'plan', op: 'is', value: '' }],
-  [{ trait: 'signedUp', op: 'greater_than', value: '2026-01-02' }, 'plan', 'ArrowUp', 'text', { trait: 'plan', op: 'is', value: '' }],
+/** The day that the dashboard starts a date rule with. */
+const today = () => new Date().toISOString().slice(0, 10);
+const swaps: [PersonRules['rules'][number], string, string, string, () => PersonRules['rules'][number]][] = [
+  [{ trait: 'plan', op: 'is', value: 'pro' }, 'signedUp', 'x', 'date', () => ({ trait: 'signedUp', op: 'greater_than', value: today() })],
+  [{ trait: 'beta', op: 'is', value: true }, 'plan', 'n', 'text', () => ({ trait: 'plan', op: 'is', value: '' })],
+  [{ trait: 'seats', op: 'is', value: 5 }, 'plan', 'ArrowUp', 'text', () => ({ trait: 'plan', op: 'is', value: '' })],
+  [{ trait: 'signedUp', op: 'greater_than', value: '2026-01-02' }, 'plan', 'ArrowUp', 'text', () => ({ trait: 'plan', op: 'is', value: '' })],
 ];
 for (const [rule, trait, key, type, saved] of swaps) {
   test(`a key that reaches the old field of ${rule.trait} writes nothing into ${trait}`, async ({ page }) => {
@@ -316,9 +329,44 @@ for (const [rule, trait, key, type, saved] of swaps) {
     const value = userRule(page, 1).getByLabel('Value');
     await clickAndPress(page, value, key);
     await expect(value).toHaveJSProperty('type', type);
-    await expect.poll(() => backend.targeting().people.rules).toEqual([saved]);
+    await expect.poll(() => backend.targeting().people.rules).toEqual([saved()]);
   });
 }
+
+for (const [from, trigger, field] of [
+  ['an event', { type: 'event', name: 'trip_saved' }, 'Name of the event'],
+  ['an element', { type: 'click', element: { selectors: [{ kind: 'text', value: 'New trip' }], grade: 'fragile' } }, 'Element'],
+] as const) {
+  test(`a key that reaches the field of ${from} after another trigger was chosen changes nothing`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('console', (message) => message.type() === 'error' && message.text().includes('TypeError') && errors.push(message.text()));
+    const backend = await open(page, { trigger });
+    const old = page.getByLabel(field, { exact: true });
+    const draw = await holdDrawing(page);
+    await page.getByLabel('What starts it').selectOption('page_load');
+    await old.press('x');
+    await draw();
+    await expect(old).toHaveCount(0);
+    await expect(page.locator('app-guide-page span[role=status]')).toContainText('Saved');
+    expect(backend.targeting().trigger).toEqual({ type: 'page_load' });
+    expect(errors).toEqual([]);
+  });
+}
+
+test('a typed value has to fit also when its comparison is changed after the type arrived', async ({ page }) => {
+  const { backend, answer } = await openWithLateTypes(page);
+  await button(page, 'Add user rule').click();
+  const rule = userRule(page, 1);
+  await rule.getByLabel('Attribute').fill('seats');
+  await rule.getByLabel('Comparison').selectOption('contains');
+  await rule.getByLabel('Value').fill('abc');
+  await rule.getByLabel('Value').blur();
+  answer();
+  await expect(page.locator('#known-attributes option')).toHaveCount(attributes.length);
+  await rule.getByLabel('Comparison').selectOption('is');
+  await expect(rule).toContainText('Write a number, like 12.');
+  await expect.poll(() => backend.targeting().people.rules).toEqual([{ trait: 'seats', op: 'is', value: '' }]);
+});
 
 test('a newer version of the rules lets go of the field that had the focus', async ({ page }) => {
   const backend = await open(page, { people: { match: 'all', rules: [{ trait: 'seats', op: 'is', value: 1 }] } });

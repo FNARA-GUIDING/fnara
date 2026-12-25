@@ -107,7 +107,9 @@ export class PersonRulesField {
 
   protected compare(index: number, comparison: Comparison): void {
     const { rule, type } = this.rows()[index]!;
-    this.replace(index, compareWith(rule, comparison, type));
+    const next = compareWith(rule, comparison, type);
+    // "contains" takes any text: with another comparison, a typed one has to fit the type.
+    this.replace(index, this.typed.has(rule) ? fitValue(next, type) : next);
   }
 
   protected write(index: number, kind: ValueField, value: string | number | boolean): void {
