@@ -1,4 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
+import AxeBuilder from './axe';
 import { expect, test, type Page } from '@playwright/test';
 import { Backend, at, tidemark } from './backend';
 
@@ -262,25 +262,23 @@ test('a page can be checked while the first answer is still on its way', async (
   await expect(dialog(page)).toContainText('This page fits.');
 });
 
-test('going to another person from the search box shows only that person', async ({ page }) => {
-  const backend = await open(page, `users/${omar.id}`);
-  backend.found = { people: [{ id: visitor.id, name: 'Visitor', email: null }] };
-  await expect(page.getByRole('heading', { level: 1, name: 'Omar Saleh' })).toBeVisible();
-  await page.keyboard.press('Control+k');
-  await page.keyboard.type('visitor');
-  await page.getByRole('option', { name: 'Visitor' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Visitor 1a2b3c4d' })).toBeVisible();
-  await expect(page.getByText('u-omar')).toHaveCount(0);
-});
-
 /** From one person to another with the search box. The page is the same one, so Back keeps it too. */
 const jumpTo = async (page: Page, backend: PeopleBackend, person: { id: string }, name: string) => {
   backend.found = { people: [{ id: person.id, name, email: null }] };
   await page.keyboard.press('Control+k');
+  // The box is drawn a moment later. What is typed before it has the focus is lost.
+  await expect(page.getByRole('combobox', { name: 'Search or jump to' })).toBeFocused();
   await page.keyboard.type(name);
   await page.getByRole('option', { name }).click();
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
 };
+
+test('going to another person from the search box shows only that person', async ({ page }) => {
+  const backend = await open(page, `users/${omar.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Omar Saleh' })).toBeVisible();
+  await jumpTo(page, backend, visitor, 'Visitor 1a2b3c4d');
+  await expect(page.getByText('u-omar')).toHaveCount(0);
+});
 
 test('Back answers an open delete question with no', async ({ page }) => {
   const backend = await open(page, `users/${omar.id}`);
