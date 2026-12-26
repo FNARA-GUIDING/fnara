@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { TranslatedLine } from '@fnara/contracts';
+import type { Guide, TranslatedLine, Update } from '@fnara/contracts';
 import { ButtonModule } from 'primeng/button';
 import { TextareaModule } from 'primeng/textarea';
 import { CurrentWorkspace } from '../../core/workspaces/current-workspace';
@@ -9,11 +9,11 @@ import { Badge } from '../../ui/badge/badge';
 import { EmptyState } from '../../ui/empty-state/empty-state';
 import { LoadState } from '../../ui/load-state/load-state';
 import { Panel } from '../../ui/panel/panel';
-import { GuideEditor } from '../guide-editor';
-import { type LineState, type SourceLine, linesOf, stateOf } from './translation-lines';
+import { DraftEditor } from '../guide-editor';
+import { type LineState, type SourceLine, linesOf, linesOfUpdate, stateOf } from './translation-lines';
 import { Translations } from './translations';
 
-/** The "Languages" tab: each text of the guide next to its translation. */
+/** The "Languages" tab: each text of the guide or update next to its translation. */
 @Component({
   selector: 'app-languages-tab',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -22,14 +22,15 @@ import { Translations } from './translations';
   host: { class: 'grid min-w-0 gap-5' },
 })
 export class LanguagesTab {
-  private readonly editor = inject(GuideEditor);
+  protected readonly editor = inject<DraftEditor<Guide | Update>>(DraftEditor);
   protected readonly current = inject(CurrentWorkspace);
   protected readonly translations = inject(Translations);
   protected readonly nameOf = languageName;
 
   private readonly groups = computed(() => {
-    const { type, id } = this.editor.guide()!;
-    return linesOf(type, id, this.editor.draft());
+    const item = this.editor.item()!;
+    const draft = this.editor.draft();
+    return 'type' in item ? linesOf(item.type, item.id, draft as Guide['draft']) : linesOfUpdate(item.id, draft);
   });
   private readonly all = computed(() => this.groups().flatMap(({ lines }) => lines));
 

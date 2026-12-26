@@ -14,3 +14,9 @@
     <p-button class="mt-3 block" size="small" severity="secondary" label="Save again" (onClick)="editor().flush()" />
   </app-callout>
 }
+@if (translations().problem(); as problem) {
+  <app-callout tone="danger">
+    <p>{{ problem }} Your translations are not saved, so keep this page open.</p>
+    <p-button class="mt-3 block" size="small" severity="secondary" label="Save again" (onClick)="translations().flush()" />
+  </app-callout>
+}

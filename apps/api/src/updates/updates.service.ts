@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import type { CreateUpdate, DiscardChanges, GuideChanges, GuideVersion, SaveGuideDraft, Update, UpdateDraft, UpdateFilters, UpdateSummary } from '@fnara/contracts';
+import type { CreateUpdate, DiscardChanges, GuideChanges, GuideTranslations, GuideVersion, SaveGuideDraft, SaveTranslation, Update, UpdateDraft, UpdateFilters, UpdateSummary } from '@fnara/contracts';
 import { checkDraft, finishedUpdateSchema } from '@fnara/contracts/schemas';
-import { changedFields, changeStage, listVersions, liveNumber, lockItem, markDiscarded, missing, replaceDraft, SAVED, type StageAction, versionBody } from '../content/items.js';
+import { changedFields, changeStage, listVersions, liveNumber, lockItem, markDiscarded, missing, replaceDraft, SAVED, type StageAction, translateItem, versionBody } from '../content/items.js';
+import { changedLanguages, IN_USE, loadTranslations, type Texts, TRANSLATED } from '../content/translations.js';
 import { Database, type Queryable } from '../database.js';
 import { invalidInput } from '../http/input.pipe.js';
 import { lockProject, requestRelease } from '../releases/release-requests.js';
@@ -67,6 +68,18 @@ export class UpdatesService {
     });
   }
 
+  async translations(projectId: string, id: string): Promise<GuideTranslations> {
+    await this.one(projectId, id);
+    return loadTranslations(this.db, projectId, id);
+  }
+
+  saveTranslation(projectId: string, id: string, language: string, { lines }: SaveTranslation): Promise<Update> {
+    return this.db.transaction(async (tx) => {
+      await translateItem(tx, projectId, 'update', id, language, lines);
+      return this.one(projectId, id, tx);
+    });
+  }
+
   /** A label or picture that is gone by now is left out. */
   restore(projectId: string, accountId: string, id: string, number: number, revision: number): Promise<Update> {
     return this.db.transaction(async (tx) => {
@@ -104,19 +117,19 @@ export class UpdatesService {
   }
 
   async changes(projectId: string, id: string): Promise<GuideChanges> {
-    const [update] = await this.db.query<{ draft: UpdateDraft; live: UpdateDraft | null }>(
-      `select ${DRAFT} as draft,
+    const [update] = await this.db.query<{ draft: UpdateDraft; live: UpdateDraft | null; texts: Texts; liveTexts: Texts }>(
+      `select ${DRAFT} as draft, ${IN_USE(TRANSLATED)} as texts, ${IN_USE('v.translations')} as "liveTexts",
          -- A deleted label is gone from what people see too.
          v.body || jsonb_build_object('labelIds', (select coalesce(jsonb_agg(id), '[]') from update_labels where project_id = $1 and v.body -> 'labelIds' ? id::text)) as live
        from ${UPDATES} where i.project_id = $1 and i.id = $2`,
       [projectId, id],
     );
     if (!update) throw missing('update');
-    const { draft, live } = update;
+    const { draft, live, texts, liveTexts } = update;
     // Without a date, the one that people see stays. In both, labels can be in another order.
     const comparable = (body: UpdateDraft) => ({ ...body, publishAt: draft.publishAt && body.publishAt, labelIds: [...body.labelIds].sort() });
     const words = { title: 'title', summary: 'summary', blocks: 'content', cover: 'cover picture', labelIds: 'labels', publishAt: 'date' };
-    return { changes: changedFields(live && comparable(live), comparable(draft), words) };
+    return { changes: [...changedFields(live && comparable(live), comparable(draft), words), ...(live ? changedLanguages(liveTexts, texts) : [])] };
   }
 
   versions(projectId: string, id: string): Promise<GuideVersion[]> {

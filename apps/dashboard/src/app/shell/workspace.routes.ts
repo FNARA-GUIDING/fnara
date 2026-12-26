@@ -32,6 +32,11 @@ export const workspaceRoutes: Routes = [
     data: { flush: true },
     canDeactivate: [(page: UpdatePage | null) => page?.canLeave() ?? true],
     loadComponent: () => import('../updates/update-page/update-page').then((m) => m.UpdatePage),
+    children: [
+      { path: '', pathMatch: 'full', children: [] },
+      { path: 'languages', title: 'Languages · Fnara', loadComponent: () => import('../guides/translations/languages-tab').then((m) => m.LanguagesTab) },
+      { path: '**', redirectTo: '' },
+    ],
   },
   { path: 'users', loadChildren: () => import('../people/people.routes').then((m) => m.peopleRoutes) },
   soon('install', 'Install', 'You will find the snippet for your app here.'),

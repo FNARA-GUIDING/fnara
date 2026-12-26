@@ -1,6 +1,6 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
-import type { Account, CreateUpdate, GuideChanges, GuideVersion, DiscardChanges, RestoreGuideVersion, SaveGuideDraft, Update, UpdateFilters, UpdateSummary } from '@fnara/contracts';
-import { createUpdateSchema, discardChangesSchema, restoreGuideVersionSchema, saveGuideDraftSchema, updateFiltersSchema } from '@fnara/contracts/schemas';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import type { Account, CreateUpdate, GuideChanges, GuideTranslations, GuideVersion, DiscardChanges, RestoreGuideVersion, SaveGuideDraft, SaveTranslation, Update, UpdateFilters, UpdateSummary } from '@fnara/contracts';
+import { createUpdateSchema, discardChangesSchema, languageCodeSchema, restoreGuideVersionSchema, saveGuideDraftSchema, saveTranslationSchema, updateFiltersSchema } from '@fnara/contracts/schemas';
 import { z } from 'zod';
 import { CurrentAccount, CurrentProjectId } from '../access/access.js';
 import type { StageAction } from '../content/items.js';
@@ -43,6 +43,22 @@ export class UpdatesController {
     @Body({ schema: saveGuideDraftSchema }) save: SaveGuideDraft,
   ): Promise<Update> {
     return this.updates.saveDraft(projectId, me.id, id, save);
+  }
+
+  @Get(':updateId/translations')
+  translations(@CurrentProjectId() projectId: string, @UpdateId() id: string): Promise<GuideTranslations> {
+    return this.updates.translations(projectId, id);
+  }
+
+  /** Only the lines that changed, as for a guide. */
+  @Patch(':updateId/translations/:language')
+  saveTranslation(
+    @CurrentProjectId() projectId: string,
+    @UpdateId() id: string,
+    @Param('language', { schema: languageCodeSchema }) language: string,
+    @Body({ schema: saveTranslationSchema }) save: SaveTranslation,
+  ): Promise<Update> {
+    return this.updates.saveTranslation(projectId, id, language, save);
   }
 
   @Get(':updateId/changes')

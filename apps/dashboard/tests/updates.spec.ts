@@ -103,6 +103,14 @@ class UpdatesBackend extends Backend {
     }
     const found = this.updates.find((entry) => entry.id === itemId);
     if (!found) return fail(404, 'not_found', 'This update does not exist.');
+    if (action === 'translations') {
+      return route.fulfill({ json: { main: { code: 'en', direction: 'ltr' }, languages: this.languages.map((language) => ({ ...language, lines: this.translations[language.code] ?? {} })) } });
+    }
+    if (action?.startsWith('translations/')) {
+      const code = action.slice('translations/'.length);
+      this.translations[code] = { ...this.translations[code], ...body.lines };
+      Object.assign(found, { hasUnpublishedChanges: found.stage !== 'draft', savedAt: new Date().toISOString() });
+    }
     if (action === 'changes') return route.fulfill({ json: { changes: ['Changed the title'] } });
     if (action === 'draft') {
       if (body.revision !== found.revision) return fail(409, 'conflict', 'Kim saved this update after you opened it. Reload to get the latest version.');
@@ -204,6 +212,44 @@ test('a date in the future says the time zone, and publishing says when people s
   await date.fill('');
   await date.blur();
   await expect.poll(() => draftOf(backend, 3).publishAt).toBe(null);
+});
+
+test('an update is translated next to its text, and what is typed is kept between the tabs', async ({ page }) => {
+  const backend = await start(page, `updates/${id(2)}`, (backend) => {
+    backend.languages = [{ code: 'ar', direction: 'rtl' }];
+    backend.updates[1]!.hasUnpublishedChanges = false;
+  });
+  const go = (name: string) => page.getByRole('navigation', { name: 'Update sections' }).getByRole('link', { name }).click();
+  await expect(page.getByRole('button', { name: 'Published' })).toBeDisabled();
+  await page.getByLabel('Title', { exact: true }).fill('Night mode');
+  await go('Languages');
+  await expect(page.getByLabel('When people see it')).toHaveCount(0);
+  const title = page.getByRole('textbox', { name: 'Title and summary, Title, Arabic' });
+  await expect(title).toHaveAttribute('dir', 'rtl');
+  await expect(title).toHaveAccessibleDescription('Night mode');
+  await title.fill('الوضع الليلي');
+  await go('Content');
+  await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Night mode');
+  await expect.poll(() => backend.translations['ar']).toEqual({ [`updates.${id(2)}.title`]: { text: 'الوضع الليلي', source: 'Night mode' } });
+  expect(draftOf(backend, 2).title).toBe('Night mode');
+  await expect(page.getByRole('button', { name: 'Publish changes' })).toBeVisible();
+
+  await page.goto(at(tidemark, `updates/${id(2)}/languages`));
+  await expect(title).toHaveValue('الوضع الليلي');
+  await expect(page.getByRole('link', { name: 'Languages', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByText('go live when you publish the update.')).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+  // Only in this page until the server has it, so leaving asks.
+  backend.down = true;
+  await title.fill('ليل');
+  await expect(page.getByText('Your translations are not saved, so keep this page open.')).toBeVisible();
+  await page.getByRole('link', { name: 'All updates' }).click();
+  await expect(page.getByRole('heading', { name: 'Leave without saving?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  backend.down = false;
+  await page.getByRole('button', { name: 'Save again' }).click();
+  await expect.poll(() => backend.translations['ar']![`updates.${id(2)}.title`]!.text).toBe('ليل');
 });
 
 test('what stands in the way of publishing is said, and links back', async ({ page }) => {

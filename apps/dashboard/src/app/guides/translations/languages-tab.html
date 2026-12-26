@@ -21,7 +21,7 @@
         }
       </div>
       <p class="hint">
-        Where a text is not translated, people see it in {{ nameOf(main.code) }}. An outdated translation is still shown. Translations go live when you publish the guide.
+        Where a text is not translated, people see it in {{ nameOf(main.code) }}. An outdated translation is still shown. Translations go live when you publish the {{ editor.kind }}.
       </p>
       <label class="flex w-fit items-center gap-2">
         <input #only type="checkbox" class="size-5 shrink-0 accent-primary" [checked]="onlyOpen()" (change)="onlyOpen.set(only.checked)" />
@@ -84,12 +84,12 @@
       <app-empty-state
         icon="languages"
         [heading]="language.total ? 'Everything is translated' : 'Nothing to translate yet'"
-        [text]="language.total ? 'No text is missing or outdated in ' + name + '.' : 'Write the guide first. Its texts then appear here.'"
+        [text]="language.total ? 'No text is missing or outdated in ' + name + '.' : 'Write the ' + editor.kind + ' first. Its texts then appear here.'"
       />
     }
   }
 } @else if (translations.loaded.hasValue()) {
-  <app-empty-state icon="languages" heading="No other languages yet" text="Add a language to the workspace, then translate this guide here.">
+  <app-empty-state icon="languages" heading="No other languages yet" [text]="'Add a language to the workspace, then translate this ' + editor.kind + ' here.'">
     <a pButton [routerLink]="current.url('settings/languages')">Add a language</a>
   </app-empty-state>
 } @else {

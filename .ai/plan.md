@@ -241,7 +241,7 @@ Publishing (`apps/api/src/releases`, for users of the API: `docs/publishing.md`)
 - **`buildRelease`** reads only live versions and drops links to guides that are not live. Articles are only listed in it.
 - Translations are published with the item, under the keys of `Translation` in the contracts. An outdated line is still used.
 - **Translations of a draft** (`apps/api/src/content/translations.ts`) are lines with the text they were translated from. They are saved line by line, without a revision: for the same line, the last save wins.
-  An item also has unpublished changes when they differ from the live ones, in the languages that the workspace has now. Only guides have endpoints for them so far.
+  An item also has unpublished changes when they differ from the live ones, in the languages that the workspace has now. Guides and updates have endpoints for them, articles not yet.
 
 `pnpm test` runs without Docker. `*.int-spec.ts` runs against the local stack with `pnpm test:api`, one file after another, because a release worker takes the builds of every project.
 
