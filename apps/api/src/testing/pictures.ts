@@ -1,3 +1,4 @@
+import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
 
 /** The start of a Windows program. */
@@ -6,6 +7,16 @@ export const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox=
 export const SCRIPT_SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
 
 export const plain = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: '#6847f5' } });
+
+/** A tiny PNG that says it is this large. Drawing a picture of that size takes seconds on a busy machine. */
+export async function pngOfSize(width: number, height: number): Promise<Buffer> {
+  const file = await plain(10, 10).png().toBuffer();
+  // The first chunk of a PNG is its header, from byte 12: name, width, height, five settings, then the checksum of all that.
+  file.writeUInt32BE(width, 16);
+  file.writeUInt32BE(height, 20);
+  file.writeUInt32BE(crc32(file.subarray(12, 29)), 29);
+  return file;
+}
 
 export async function animation(format: 'gif' | 'webp', frames = 3): Promise<Buffer> {
   const [width, height] = [400, 20];
