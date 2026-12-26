@@ -108,6 +108,19 @@ describe('findElement', () => {
     expect(findElement(target({ kind: 'css', value: 'button' }))).toEqual(missing);
   });
 
+  it('searches a shadow root of the website, also when its id starts like ours', () => {
+    page('<div id="fnara-demo"></div>');
+    const inner = pick('div').attachShadow({ mode: 'open' });
+    inner.innerHTML = '<button></button>';
+    expect(findElement(target({ kind: 'css', value: 'button' })).element).toBe(pick('button', inner));
+  });
+
+  it('ignores a shadow root that this bundle made, whatever its id', () => {
+    page('');
+    ensureShadowRoot('fnara-studio-root').append(document.createElement('button'));
+    expect(findElement(target({ kind: 'css', value: 'button' }))).toEqual(missing);
+  });
+
   it('counts a button and the span that fills it once', () => {
     page('<button><span> Save\n draft </span></button><script>Save draft</script>');
     expect(findElement(target({ kind: 'text', value: 'Save draft' })).element).toBe(pick('span'));

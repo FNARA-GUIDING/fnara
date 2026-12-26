@@ -1,3 +1,4 @@
+import { isOwnHost } from '@fnara/ui-primitives';
 type Side = 'top' | 'bottom';
 
 /** The site may add a header, or fix one while the person scrolls. Not looked for more often than this. */
@@ -80,7 +81,7 @@ export function createPush(side: Side) {
     const found: [HTMLElement, number][] = [];
     for (const element of document.body.querySelectorAll<HTMLElement>('*')) {
       // Not a drawing: those are never fixed.
-      if (moved.has(element) || !element.style || element.id.startsWith('fnara-')) continue;
+      if (moved.has(element) || !element.style || isOwnHost(element)) continue;
       const at = distance(element, side);
       if (at !== undefined) found.push([element, at]);
     }

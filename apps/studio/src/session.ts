@@ -1,5 +1,6 @@
 /** The session of a studio link: how it starts, goes on after a reload, and ends. See `docs/studio.md`. */
-import type { StudioGuide, StudioSession, StudioStart } from '@fnara/contracts';
+import type { StudioElement, StudioGuide, StudioSession, StudioStart } from '@fnara/contracts';
+import { savedAt } from './draft.js';
 
 const TIMEOUT_MS = 10_000;
 /** Waits before asking again, when something that can pass stopped an answer. */
@@ -17,7 +18,13 @@ export type State =
   | { name: 'active'; studio: StudioGuide; endsAt: number };
 
 /** `dead`: the link or session does not work, and never will again. `later`: it may work next time. */
-type Answer<T> = { result: 'ok'; body: T } | { result: 'dead' | 'later' };
+type Answer<T> = { result: 'ok'; body: T } | { result: 'dead' | 'later'; status?: number };
+
+/**
+ * What became of a pick. `invalid` and `conflict` are answers about it. `not_saved`: Fnara did not get it.
+ * `unreachable`: it may or may not be saved. `over`: the session is over, and the state says so.
+ */
+export type SaveResult = 'saved' | 'invalid' | 'conflict' | 'not_saved' | 'unreachable' | 'over';
 
 export function createSession({ projectKey, apiUrl, token, storageKey }: StudioStart, show: (state: State) => void, leave: () => void) {
   let state: State = { name: 'connecting' };
@@ -59,8 +66,9 @@ export function createSession({ projectKey, apiUrl, token, storageKey }: StudioS
         keepalive,
       });
       // 400: a token or session that was cut or changed.
-      if (response.status === 401 || response.status === 400) return { result: 'dead' };
-      if (!response.ok) return { result: 'later' };
+      const { status } = response;
+      if (status === 401 || status === 400) return { result: 'dead', status };
+      if (!response.ok) return { result: 'later', status };
       return { result: 'ok', body: (response.status === 204 ? undefined : await response.json()) as T };
     } catch {
       return { result: 'later' };
@@ -91,18 +99,24 @@ export function createSession({ projectKey, apiUrl, token, storageKey }: StudioS
     } else set({ name: answer.result === 'dead' ? 'bad_link' : 'unreachable' });
   }
 
+  /** The server says that the session does not work any more. */
+  function expire(): void {
+    keep(undefined);
+    set({ name: 'ended' });
+  }
+
   /** Asks for the guide of the session. It also tells whether the session still holds. */
-  async function refresh(): Promise<void> {
+  async function refresh(): Promise<StudioGuide | undefined> {
     for (let tries = 0; ; tries++) {
       const answer = await post<StudioGuide>('guide', { session });
       if (isOver()) return;
-      if (answer.result === 'ok') return active(answer.body);
-      if (answer.result === 'dead') {
-        keep(undefined);
-        return set({ name: 'ended' });
+      if (answer.result === 'ok') {
+        active(answer.body);
+        return answer.body;
       }
+      if (answer.result === 'dead') return void expire();
       const wait = RETRY_MS[tries];
-      if (wait === undefined) return set({ name: 'unreachable' });
+      if (wait === undefined) return void set({ name: 'unreachable' });
       await new Promise((resolve) => setTimeout(resolve, wait));
       if (isOver()) return;
     }
@@ -117,6 +131,27 @@ export function createSession({ projectKey, apiUrl, token, storageKey }: StudioS
     } finally {
       busy = false;
     }
+  }
+
+  /** Saves the pick to the draft. See `docs/studio.md` for how the answers are taken. */
+  async function save(element: StudioElement): Promise<SaveResult> {
+    if (state.name !== 'active') return 'over';
+    const answer = await post<StudioGuide>('element', { session, element });
+    if (isOver()) return 'over';
+    if (answer.result === 'ok') {
+      active(answer.body);
+      return 'saved';
+    }
+    if (answer.status === 401) {
+      expire();
+      return 'over';
+    }
+    if (answer.status === 400) return 'invalid';
+    if (answer.status === 409) return 'conflict';
+    // The answer may have got lost on its way back, so the draft says whether it was saved.
+    const guide = await refresh();
+    if (!guide) return (state.name as State['name']) === 'unreachable' ? 'unreachable' : 'over';
+    return savedAt(guide, element) ? 'saved' : 'not_saved';
   }
 
   /** Loads the page again without the studio, so it has its guides. */
@@ -138,6 +173,7 @@ export function createSession({ projectKey, apiUrl, token, storageKey }: StudioS
   }
 
   return {
+    save,
     open(): void | Promise<void> {
       // With a new link, the session this tab may still have waits in storage until the link worked.
       if (token === undefined) session = stored();

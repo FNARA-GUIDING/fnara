@@ -1,5 +1,6 @@
 import type { ElementGrade, ElementTarget, Selector } from '@fnara/contracts';
-import { BANNER_ROOT_ID, OVERLAY_ROOT_ID } from './root-ids.js';
+import { attribute, read, rootOf } from './dom.js';
+import { isOwnHost } from './root-ids.js';
 
 /**
  * `grade` belongs to the selector that matched, so it can be lower than the grade saved with the target.
@@ -45,12 +46,12 @@ const ANY_ROLE = `[role],${IMPLICIT_ROLES.map(([, css]) => css).join()}`;
 
 const clean = (text: string | null | undefined): string => (text ?? '').replace(/\s+/g, ' ').trim();
 
-const isElement = (node: Node): node is Element => node.nodeType === 1;
+const isElement = (node: Node): node is Element => read(node, 'nodeType') === 1;
 
 /** Not `el.matches`: on a form that can be a field with that name. */
 const matchesCss = (el: Element, css: string): boolean => Element.prototype.matches.call(el, css);
 
-const hidesText = (el: Element): boolean => matchesCss(el, NO_TEXT) || (el as HTMLElement).isContentEditable;
+const hidesText = (el: Element): boolean => matchesCss(el, NO_TEXT) || read(el as HTMLElement, 'isContentEditable');
 
 /**
  * True for a field and for everything in it, also across shadow roots. Not for the options of a listbox:
@@ -59,14 +60,14 @@ const hidesText = (el: Element): boolean => matchesCss(el, NO_TEXT) || (el as HT
 export function inField(el: Element): boolean {
   const nearest = Element.prototype.closest.call(el, `${FIELD},[role=listbox]`);
   if (nearest) return matchesCss(nearest, FIELD);
-  const { host } = el.getRootNode() as Partial<ShadowRoot>;
+  const { host } = rootOf(el) as Partial<ShadowRoot>;
   return !!host && inField(host);
 }
 
 function rawText(node: Node): string {
   if (!isElement(node)) return node.nodeType === 3 ? (node.nodeValue ?? '') : '';
   if (hidesText(node)) return '';
-  return [...node.childNodes].map(rawText).join('');
+  return [...read(node, 'childNodes')].map(rawText).join('');
 }
 
 /** The text of an element, without anything a person may have typed or chosen in it or around it. */
@@ -76,7 +77,7 @@ export function textOf(el: Element): string {
 }
 
 export function roleOf(el: Element): string | undefined {
-  return clean(el.getAttribute('role')).split(' ')[0] || IMPLICIT_ROLES.find(([, css]) => matchesCss(el, css))?.[0];
+  return clean(attribute(el, 'role')).split(' ')[0] || IMPLICIT_ROLES.find(([, css]) => matchesCss(el, css))?.[0];
 }
 
 /**
@@ -96,22 +97,22 @@ function labelsIn(root: Root): Map<Element, Element[]> {
  * A short version of the accessible name rules. Never returns what a person typed into a field.
  * To name many elements, pass the labels of their root, so they are collected once.
  */
-export function nameOf(el: Element, labels = labelsIn(el.getRootNode() as Root)): string {
+export function nameOf(el: Element, labels = labelsIn(rootOf(el))): string {
   const { type, value } = el as HTMLInputElement;
-  const labelledBy = clean(el.getAttribute('aria-labelledby'))
+  const labelledBy = clean(attribute(el, 'aria-labelledby'))
     .split(' ')
     .map((id) => {
-      const label = id && (el.getRootNode() as Root).getElementById?.(id);
+      const label = id && rootOf(el).getElementById?.(id);
       return label ? textOf(label) : '';
     });
   return (
     clean(labelledBy.join(' ')) ||
-    clean(el.getAttribute('aria-label')) ||
+    clean(attribute(el, 'aria-label')) ||
     clean(labels.get(el)?.map(textOf).join(' ')) ||
-    clean(el.getAttribute('alt')) ||
-    (el.localName === 'input' && /^(button|submit|reset)$/.test(type) && clean(value)) ||
+    clean(attribute(el, 'alt')) ||
+    (read(el, 'localName') === 'input' && /^(button|submit|reset)$/.test(type) && clean(value)) ||
     textOf(el) ||
-    clean(el.getAttribute('title'))
+    clean(attribute(el, 'title'))
   );
 }
 
@@ -119,8 +120,8 @@ export function nameOf(el: Element, labels = labelsIn(el.getRootNode() as Root))
 export function searchRoots(root: Root): Root[] {
   const roots = [root];
   for (const el of root.querySelectorAll('*')) {
-    if (el.id === OVERLAY_ROOT_ID || el.id === BANNER_ROOT_ID) continue;
-    const inner = el.shadowRoot ?? (el.localName === 'iframe' && (el as HTMLIFrameElement).contentDocument);
+    if (isOwnHost(el)) continue;
+    const inner = read(el, 'shadowRoot') ?? (read(el, 'localName') === 'iframe' && (el as HTMLIFrameElement).contentDocument);
     if (inner) roots.push(...searchRoots(inner));
   }
   return roots;
@@ -136,13 +137,13 @@ function withText(root: Root, text: string): Element[] {
    * Same as `rawText`, but `undefined` once the text is too long: then no element around it can match.
    * Also looks inside elements that hide their text, such as a listbox.
    */
-  const read = (node: Node): string | undefined => {
+  const textUnder = (node: Node): string | undefined => {
     if (node.nodeType === 3) return node.nodeValue ?? '';
     let raw: string | undefined = '';
     let filledByChild = false;
     // Not `node.children`: on a form that can be a field with that name.
-    for (const child of node.childNodes) {
-      const part = read(child);
+    for (const child of read(node, 'childNodes')) {
+      const part = textUnder(child);
       raw = raw === undefined || part === undefined ? undefined : raw + part;
       filledByChild ||= isElement(child) && part !== undefined && clean(part) === text;
     }
@@ -151,7 +152,7 @@ function withText(root: Root, text: string): Element[] {
     if (!filledByChild && clean(raw) === text && !inField(node)) found.push(node);
     return raw;
   };
-  read(root);
+  textUnder(root);
   return found;
 }
 
@@ -159,7 +160,7 @@ function matchesIn(root: Root, selector: Selector): Element[] {
   const { kind, value } = selector;
   if (kind === 'text') return withText(root, clean(value));
   if (kind === 'testid') {
-    return [...root.querySelectorAll('[data-testid]')].filter((el) => el.getAttribute('data-testid') === value);
+    return [...root.querySelectorAll('[data-testid]')].filter((el) => attribute(el, 'data-testid') === value);
   }
   if (kind === 'role') {
     const name = clean(selector.name);
@@ -262,7 +263,7 @@ export function waitForElement(target: ElementTarget, options: WaitOptions = {})
         for (const el of root.querySelectorAll(':not(:defined)')) {
           if (undefinedSeen.has(el)) continue;
           undefinedSeen.add(el);
-          el.ownerDocument.defaultView?.customElements.whenDefined(el.localName).then(changed, () => {});
+          read(el, 'ownerDocument').defaultView?.customElements.whenDefined(read(el, 'localName')).then(changed, () => {});
         }
       }
       lastSearchMs = performance.now() - start;
