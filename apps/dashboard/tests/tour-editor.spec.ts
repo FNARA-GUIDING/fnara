@@ -1,4 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
+import AxeBuilder from './axe';
 import type { TourContent, TourStep } from '@fnara/contracts';
 import { checkGuideDraft, finishedGuideSchemas } from '@fnara/contracts/schemas';
 import { expect, test, type Locator, type Page } from '@playwright/test';

@@ -1,4 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
+import AxeBuilder from './axe';
 import { checkGuideDraft, targetingSchema } from '@fnara/contracts/schemas';
 import type { PersonRules, Targeting } from '@fnara/contracts';
 import { expect, test, type Locator, type Page } from '@playwright/test';

@@ -1,4 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
+import AxeBuilder from './axe';
 import { expect, test, type Page } from '@playwright/test';
 import { Backend, at, staging, tidemark, user } from './backend';
 
@@ -93,7 +93,8 @@ test('a workspace is deleted after typing its name, and another one opens', asyn
   await expect(confirm).toBeEnabled();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(at(staging));
-  expect(backend.sent).toEqual(['DELETE']);
+  // The search is from the overview that opens: it asks whether there are people.
+  await expect.poll(() => backend.sent).toEqual(['DELETE', 'POST people/search {}']);
   await expect(page.getByRole('heading', { name: 'You have no access to this workspace' })).toHaveCount(0);
 });
 

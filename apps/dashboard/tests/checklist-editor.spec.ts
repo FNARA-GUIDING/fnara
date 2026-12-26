@@ -1,4 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
+import AxeBuilder from './axe';
 import type { ChecklistContent } from '@fnara/contracts';
 import { checkGuideDraft, finishedGuideSchemas } from '@fnara/contracts/schemas';
 import { expect, test, type Page } from '@playwright/test';
