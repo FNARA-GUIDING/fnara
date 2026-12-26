@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { animation, EXE, plain, SCRIPT_SVG, SVG } from '../testing/pictures.js';
+import { animation, EXE, plain, pngOfSize, SCRIPT_SVG, SVG } from '../testing/pictures.js';
 import { checkPicture, PictureRefused } from './picture.js';
 
 const refused = (file: Buffer, message: RegExp) =>
@@ -26,8 +26,8 @@ describe('checkPicture', () => {
   });
 
   it('refuses a small file with a huge picture in it', async () => {
-    await refused(await plain(10_000, 5_001).png().toBuffer(), /too many pixels/);
-    await refused(await plain(16_384, 10).png().toBuffer(), /too many pixels/);
+    await refused(await pngOfSize(10_000, 5_001), /too many pixels/);
+    await refused(await pngOfSize(16_384, 10), /too many pixels/);
   });
 
   it('makes smaller copies, never larger ones', async () => {
